@@ -1,7 +1,5 @@
 # Changelog
 
-All notable changes to SquareDeck, newest first. The launcher's update page reads this file and shows every
-version newer than the one installed (each section starts at its "## version" heading).
 
 ## 9.0.21
 
