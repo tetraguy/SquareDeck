@@ -70,7 +70,7 @@ public sealed partial class SettingsScreen : ListScreen
         ["looks"] = new[] { ("looks", (string[]?)null) },
         ["look"] = new[] { ("look", (string[]?)new[] { "Colors", "Background", "Font", "Your looks", "Profile" }), ("look", new[] { "Top bar", "Display", "Settings view and unlockables", "Switch 2 style pages", "Unlockables" }) },
         // 9.0.28: game art, covers and the corner icon sit with the rest of Home (Artwork and Home touches came from Look and feel).
-        ["home"] = new[] { ("home", (string[]?)new[] { "Home row and buttons", "Buttons under the games" }), ("look", new[] { "Artwork" }), ("home", new[] { "Covers and companion" }),
+        ["home"] = new[] { ("home", (string[]?)new[] { "Layout", "Home row and buttons", "Buttons under the games" }), ("look", new[] { "Artwork" }), ("home", new[] { "Covers and companion" }),
                            ("look", new[] { "Home touches" }), ("home", new[] { "Animations", "Moving background", "Screen saver", "Starting and closing" }) },
         ["sound"] = new[] { ("sound", (string[]?)null) },
         ["gaming"] = new[] { ("games", (string[]?)new[] { "Launching games", "While playing" }), ("power", new[] { "Charger", "Performance Boost", "Performance overlay" }), ("games", new[] { "Cloud gaming" }),
@@ -1049,6 +1049,9 @@ public sealed partial class SettingsScreen : ListScreen
         AddRow("Match theme, wallpaper, sounds and music to the style", OnOff(s.StyleMatching), "\uE790",
             click: () => Toggle(() => s.StyleMatching = !s.StyleMatching),
             subtitle: "Off keeps your own theme, wallpaper, sounds, music and highlight color when you change style");
+        // 9.0.34: the layout is a row away from the styles too (its home is Settings > Home screen > Layout).
+        AddRow("UI layout", UiLayouts.CurrentLayout.Name, "\uE8A1", click: () => Host.Push(new UiLayoutScreen()),
+            subtitle: "How Home and the rest of SquareDeck are arranged; the style gives it its colors, fonts and sounds");
         // Basic: the styles drawn by SquareDeck (and yours). Advanced: styles made from UI kits, with their own
         // panels, buttons, switches, pointer and icons.
         // 9.0.29: Legendary and Mythical are one tab, Themes (every ready-made style: the Mythical ones first, then the Legendary).

@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 9.0.34
+
+- **Fixed: UI layout didn't appear in Settings > Home screen.** Its Layout group was left off the section's list of groups to show, so it was built and then hidden. It now sits at the top of Home screen, and Search finds it.
+- **UI layout is also in Settings > Themes**, under "Match theme, wallpaper, sounds and music to the style", since the layout and the style work together.
+
 ## 9.0.33
 
 - **UI layout is out of Experimental.** It's now a regular setting under **Settings > Home screen > Layout > UI layout**, at the top of the page. It opens the same picker with a drawing of every layout. Classic stays the layout everyone starts with, and nothing changes until you pick another.
