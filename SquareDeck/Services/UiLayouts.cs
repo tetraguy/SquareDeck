@@ -33,15 +33,27 @@ public static class UiLayouts
         new("ps", "Console Home", "Inspired by the PlayStation 5 home: the buttons as tabs at the top left, a small row of game icons under them, the game's artwork filling the screen and its logo large with Play, More and favorite", "large", "column"),
         new("xbox", "Dashboard", "Inspired by the Xbox dashboard: the artwork across the top, a big row of tiles and the buttons as wide labeled pins in a grid under it", "compact", "panes"),
         new("bigpicture", "Big Screen", "Inspired by Steam's Big Picture mode: a row of tall game posters, the game's details with a green Play button under them, and the buttons in a menu that slides in from the left", "posters", "panes"),
+        // 9.0.35: four more, from modern TV and console home screens.
+        new("topshelf", "Top Shelf", "Inspired by Apple TV: the buttons as tabs centered at the top, the game's artwork sharp across the top half and a row of rounded icons under it", "showcase", "column"),
+        new("living", "Living Room", "Inspired by Google TV and Netflix on a TV: a slim rail of buttons on the left and three shelves (your games, favorites, apps) under the game's artwork; Up and Down move between them", "shelves", "panes"),
+        new("orbit", "Orbit", "Your covers ride round a 3D ring: the highlighted one big at the front, the rest shrinking away round the back as it turns", "posters", "column"),
+        new("spatial", "Spatial", "Inspired by mixed-reality headsets: a floating window of frosted glass with your covers and the game's details, and the buttons in a glass dock under it", "large", "tiles"),
         new("wall", "Game Wall", "A wall of covers, three rows deep, to see lots of games at once: move up, down, left and right through it", "mini", "tiles"),
     };
 
     /// <summary>The layout in use (Settings > Home screen > UI layout; out of Experimental since 9.0.33, Classic to start with).</summary>
+    /// <summary>
+    /// 9.0.37: layouts are made for the Switch UI style. With any other style SquareDeck stays Classic and the layout
+    /// settings are hidden, so a style's own design and a layout never clash. The layout you picked is kept for when
+    /// you're back on Switch.
+    /// </summary>
+    public static bool Available => UiStyles.Current.Id == "switch";
+
     public static string Current
     {
         get
         {
-            if (!Labs.On(Lab)) return "classic";
+            if (!Labs.On(Lab) || !Available) return "classic";
             string id = Labs.Get("uilayout.id", "classic");
             return All.Any(l => l.Id == id) ? id : "classic";
         }

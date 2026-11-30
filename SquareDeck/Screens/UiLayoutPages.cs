@@ -20,7 +20,7 @@ internal static class UiLayoutPages
     /// <summary>The width of the sections pane for this layout (Side Rail and Game Wall slimmer, Library List wider).</summary>
     public static double NavWidth(double asked) => !On ? asked : UiLayouts.Current switch
     {
-        "rail" or "wall" => Math.Min(asked, 222),
+        "rail" or "wall" or "living" => Math.Min(asked, 222),
         "list" => Math.Max(asked, 300),
         _ => asked
     };
@@ -47,6 +47,30 @@ internal static class UiLayoutPages
 
         switch (UiLayouts.Current)
         {
+            case "topshelf":
+                // A soft rounded panel behind the sections, a band of the highlight color across the top of the page.
+                Behind(Panel(A(circle, 0x70), new CornerRadius(26), new Thickness(-10, 0, 8, 10)), 0);
+                Behind(new Border { Height = 140, VerticalAlignment = VerticalAlignment.Top, Background = new LinearGradientBrush(A(accent, 0x28), A(accent, 0), 90) }, 2);
+                divider.Visibility = Visibility.Hidden;
+                break;
+            case "orbit":
+                // A faint ring behind the page.
+                Behind(new Ellipse { Width = 900, Height = 260, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+                                     Margin = new Thickness(0, 0, 0, -60), Stroke = new SolidColorBrush(A(accent, 0x40)), StrokeThickness = 2,
+                                     Fill = new RadialGradientBrush(A(accent, 0x1C), A(accent, 0)) }, 2);
+                break;
+            case "spatial":
+                // Both panes as frosted glass.
+                foreach (var col in new[] { 0, 2 })
+                {
+                    var pane = Panel(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF), new CornerRadius(28), col == 0 ? new Thickness(-10, 0, 8, 10) : new Thickness(-4, 0, 0, 10));
+                    pane.BorderBrush = new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF));
+                    pane.BorderThickness = new Thickness(1);
+                    Behind(pane, col);
+                }
+                divider.Visibility = Visibility.Hidden;
+                break;
+            case "living":
             case "rail":
                 // A solid rail behind the sections, the accent bar at its edge.
                 Behind(Panel(A(circle, 0xC8), new CornerRadius(0, 18, 18, 0), new Thickness(-26, -4, 6, 0)), 0);

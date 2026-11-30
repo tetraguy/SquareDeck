@@ -1,6 +1,65 @@
 # Changelog
 
 
+## 9.1.0
+
+- **Version 9.1.0.** It brings together everything since 9.0.30: UI layouts (Classic and eighteen others, for the Switch UI style, in Settings and setup), game logos instead of names, the Steam friend notification settings, and the controller and Settings navigation fixes.
+
+## 9.0.38
+
+- **Fixed: B (back) sometimes did nothing.**
+  - **Cause:** the controller was only read on the UI thread's timer (every 16 ms, 50 ms while resting). XInput only reports what's held at that moment, and the timer runs late while the UI is busy, for example while a Settings section is being drawn. A quick tap could start and end between two reads and never be seen.
+  - **Fix:** a small background reader now samples the controller every 8 ms and keeps every press until it's handled. Quick taps of B, A, the other buttons and the d-pad all count now, even while SquareDeck is busy. It slows down while SquareDeck isn't in front.
+  - B in Settings' right pane always goes back to the list of sections. If that section's name can't take the highlight, the first one that can does.
+- **Fixed: moving down the list of sections in Settings sometimes jumped into a section's settings on its own.**
+  - **Cause:** on an ROG Ally, the device's section checks in the background whether Armoury Crate SE is installed. When the answer came back, the section was redrawn and the highlight moved to the row you'd last used on the right, with no button pressed.
+  - **Fix:** a page that redraws itself now leaves the highlight where it is if it's somewhere else on the page that's still there, such as Settings' list of sections or a page's tabs. The Armoury Crate check fills in quietly too.
+
+## 9.0.37
+
+- **UI layouts now work only with the Switch UI style.** Layouts are designed around the Switch style. Other styles have their own designs, and the two mixed can clash.
+  - With any other style, SquareDeck stays Classic, and the UI layout rows in Settings > Home screen and Settings > Themes are hidden.
+  - Setup skips its Layout step when another style was picked in the Style step, and the Ready page leaves the layout out.
+  - The layout you picked is kept: switch back to the Switch style and it comes back.
+
+## 9.0.36
+
+- **New in Settings > System: Steam friends**, under Notifications. It controls which friend pop-ups you get:
+  - **Friend notifications:** everyone, pinned friends only, or off. This is the same choice as Y on the Friends page, now in Settings too.
+  - **When a friend comes online:** on or off.
+  - **When a friend starts a game:** on or off. This also covers switching to another game.
+  - **While you're playing:** show them, or keep them quiet. Quiet means no pop-ups over your game; they wait in the notification center instead.
+  - **Keep them in the notification center:** off lets friend pop-ups come and go without being kept under the bell.
+  - The last four are hidden while friend notifications are off.
+
+## 9.0.35
+
+- **Four more UI layouts** (Settings > Home screen > UI layout), from modern TV and console home screens. That's eighteen besides Classic:
+  - **Top Shelf** (Apple TV-inspired):
+    - The buttons are tabs centred at the top, between your profile and the status icons.
+    - The game's artwork is sharp across the top half, with its name and details over it.
+    - A row of rounded icons sits under it.
+  - **Living Room** (Google TV / Netflix on a TV-inspired):
+    - A slim rail of round buttons runs down the left, with the artwork in the top right and the details over it.
+    - Three shelves sit under it: Your games, Favorites and Apps. The one you're on is large with the highlight; the others are smaller previews.
+    - Up and Down move between the shelves, and a tap on a preview goes to it.
+  - **Orbit:**
+    - Up to nine covers ride round a 3D ring. The highlighted one is big at the front, and the others shrink and fade round the back.
+    - The game's details and the buttons are centred under it.
+  - **Spatial** (mixed-reality headset-inspired):
+    - A floating window of frosted glass over the blurred artwork, with covers four across on the left and the highlighted game's details on the right.
+    - The buttons sit in a glass dock under it. Move up, down, left and right through the covers.
+- The Game library, Settings, the pages with sections down the left and every other page follow these layouts too:
+  - Top Shelf: a rounded panel and a band of the highlight color.
+  - Living Room: the slim rail.
+  - Orbit: a faint ring.
+  - Spatial: frosted glass panes.
+- **New in Settings > Themes: "Game logos instead of names".** Each game's logo from SteamGridDB takes the place of its name on Home:
+  - In Classic, over the highlighted game.
+  - In the big title of the layouts that have one.
+  - On the cards of the card layouts: Bento Grid, Minimal Light, Library List's preview, Card Stack, Game Wall and Spatial.
+  - The name shows until the logo arrives, and games without a logo keep their name. Off by default.
+
 ## 9.0.34
 
 - **Fixed: UI layout didn't appear in Settings > Home screen.** Its Layout group was left off the section's list of groups to show, so it was built and then hidden. It now sits at the top of Home screen, and Search finds it.

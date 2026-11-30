@@ -332,7 +332,8 @@ public partial class MainWindow
     {
         if (TabsOnTop || (SidebarNav && !UiRail))
         {
-            ButtonRow.LayoutTransform = Transform.Identity;
+            // Top Shelf's tabs are a little smaller, to sit between your profile and the status icons.
+            ButtonRow.LayoutTransform = UiLayouts.Active && UiId == "topshelf" ? new ScaleTransform(0.86, 0.86) : Transform.Identity;
             return;
         }
         double width = 0, tallest = 0;

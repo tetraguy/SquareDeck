@@ -145,8 +145,11 @@
 
                                         <!-- Title sits above the selected tile; Canvas lets it overflow sideways -->
                                         <Canvas x:Name="TitleHost" Visibility="Hidden" Opacity="{DynamicResource TileTitleOpacity}">
-                                            <TextBlock Canvas.Left="8" Canvas.Top="6" Text="{Binding Name}" FontSize="26"
+                                            <TextBlock Canvas.Left="8" Canvas.Top="6" Text="{Binding TitleName}" FontSize="26"
                                                        Foreground="{DynamicResource AccentBrush}"/>
+                                            <!-- 9.0.35: the game's logo in place of its name (Settings > Themes) -->
+                                            <Image Canvas.Left="8" Canvas.Top="0" Source="{Binding TitleLogo}" MaxHeight="46" MaxWidth="420"
+                                                   Stretch="Uniform" HorizontalAlignment="Left"/>
                                         </Canvas>
 
                                         <!-- The tile itself (ring and cover), turned as one by Experimental "Cover styles" (8.5.81) -->

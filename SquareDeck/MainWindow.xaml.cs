@@ -139,6 +139,7 @@ public partial class MainWindow : Window
 
         _padTimer.Tick += (_, _) => PollGamepad();
         _padTimer.Start();
+        _gamepad.StartSampler(); // 9.0.38: quick taps between polls still count
         Deactivated += (_, _) => _gamepad.Reset();
 
         _runningTimer.Tick += (_, _) => PollRunning();
@@ -2075,6 +2076,7 @@ public partial class MainWindow : Window
         // A web page (streaming, browser, cloud) is its own window inside ours: while it has the keyboard focus WPF can
         // report the launcher as not active even though it's in front, so the foreground window decides too.
         bool active = IsActive || WindowActivator.IsInFront(this);
+        _gamepad.Fast = active;
         if (CloudGameScreen.Active is { } cloud && active)
         {
             cloud.PollController(_gamepad);

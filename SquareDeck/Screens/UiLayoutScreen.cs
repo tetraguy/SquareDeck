@@ -262,6 +262,46 @@ public sealed class UiLayoutScreen : ListScreen
                 Canvas.SetLeft(play, 14); Canvas.SetTop(play, 98); c.Children.Add(play);
                 Box(0, 40, 6, 30, panel, 3);
                 break;
+            case "topshelf":
+                Art(0, 0, W, 70, 0);
+                Box(0, 44, W, 30, Res("BgBrush"), 0, null, 0.5);
+                Dot(12, 10, 10, accent);
+                Box(84, 6, 22, 8, Brushes.White, 4, null, 0.9); for (int i = 0; i < 5; i++) Dot(116 + i * 9, 10, 5, faint);
+                Box(W - 46, 7, 36, 5, faint, 2, null, 0.8);
+                Box(14, 46, 80, 10, Brushes.White, 3, null, 0.95); Box(14, 60, 56, 3, faint, 1);
+                Art(14, 76, 30, 30, 8, true); for (int i = 1; i < 7; i++) Art(16 + i * 33, 78, 27, 27, 7);
+                break;
+            case "living":
+                Art(80, 0, W - 80, 64, 0);
+                Box(80, 0, 80, 64, Res("BgBrush"), 0, null, 0.6);
+                Box(0, 0, 22, H - 18, panel, 0, null, 0.9);
+                Dot(11, 10, 10, accent);
+                for (int i = 0; i < 7; i++) Dot(11, 28 + i * 12, 6, i == 0 ? accent : faint);
+                Box(32, 18, 70, 9, ink, 3, null, 0.9); Box(32, 31, 50, 3, faint, 1);
+                Box(32, 44, 34, 3, ink, 1, null, 0.8);
+                Art(32, 50, 24, 24, 3, true); for (int i = 1; i < 7; i++) Art(32 + i * 28, 50, 24, 24);
+                Box(32, 80, 26, 3, faint, 1);
+                for (int i = 0; i < 9; i++) Box(32 + i * 20, 86, 16, 12, panel, 2, null, 0.6);
+                break;
+            case "orbit":
+                Status();
+                var ring = new Ellipse { Width = 196, Height = 56, Stroke = accent, StrokeThickness = 1, Opacity = 0.4 };
+                Canvas.SetLeft(ring, 20); Canvas.SetTop(ring, 22); c.Children.Add(ring);
+                foreach (var (x, y, s, o) in new[] { (36.0, 26.0, 18.0, 0.35), (186, 26, 18, 0.35), (58, 40, 26, 0.6), (154, 40, 26, 0.6) })
+                    Box(x, y, s, s, Gradient(), 3, null, o);
+                Art(90, 34, 54, 54, 4, true);
+                Box(84, 92, 68, 6, accent, 2);
+                Buttons(66, 106, 9, 7, 5);
+                break;
+            case "spatial":
+                c.Background = new LinearGradientBrush(Color.FromRgb(0x2A, 0x34, 0x50), Color.FromRgb(0x50, 0x34, 0x58), 30);
+                Status();
+                Box(26, 18, 184, 76, Brushes.White, 12, Brushes.White, 0.16);
+                for (int r = 0; r < 2; r++) for (int i = 0; i < 4; i++) Art(34 + i * 22, 30 + r * 24, 19, 19, 5, r == 0 && i == 0);
+                Box(130, 40, 66, 8, Brushes.White, 3, null, 0.9); Box(130, 54, 48, 3, Brushes.White, 1, null, 0.5);
+                Box(70, 100, 96, 12, Brushes.White, 6, Brushes.White, 0.2);
+                for (int i = 0; i < 8; i++) Dot(78 + i * 11.4, 106, 7, Brushes.White);
+                break;
             case "wall":
                 Status();
                 Box(14, 20, 60, 6, ink, 2, null, 0.85); Box(80, 22, 50, 3, faint, 1);

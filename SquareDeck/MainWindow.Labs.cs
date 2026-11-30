@@ -413,7 +413,8 @@ public partial class MainWindow
         if (index != _labsLastIndex) CompanionNoticeSelection();
         _labsLastIndex = index;
         if (CoverStyles.On) UpdateCoverPoses();
-        OnUiLayoutSelection(); // 9.0.30: Experimental > UI layout
+        OnUiLayoutSelection(); // 9.0.30: UI layout
+        if (Settings.GameLogos) _ = UpdateTileLogoAsync(); // 9.0.35: the logo in place of the name
         if (!Labs.On("genresound")) return;
         _genreTimer.Stop();
         _genreTimer.Start(); // waits a moment, so scrolling past tiles doesn't flip the music each step

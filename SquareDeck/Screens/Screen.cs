@@ -399,6 +399,23 @@ public abstract class Screen : UserControl
         }
         switch (UiLayouts.Current)
         {
+            case "topshelf":
+                Add(new Border { Height = 104, VerticalAlignment = VerticalAlignment.Top,
+                                 Background = new System.Windows.Media.LinearGradientBrush(A(0x38), A(0x00), 90) }, 0, 1);
+                return 0;
+            case "orbit":
+                Add(new System.Windows.Shapes.Ellipse { Width = 520, Height = 150, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                                                        Margin = new Thickness(0, -40, -120, 0), Stroke = new System.Windows.Media.SolidColorBrush(A(0x50)), StrokeThickness = 1.5 }, 0, 1);
+                return 0;
+            case "spatial":
+            {
+                var glass = new Border { CornerRadius = new CornerRadius(24), Margin = new Thickness(40, 18, 40, 4), BorderThickness = new Thickness(1),
+                                         Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF)),
+                                         BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)) };
+                Add(glass, 0, 1);
+                return 0;
+            }
+            case "living":
             case "rail":
             {
                 var rail = new Border { Width = 46, HorizontalAlignment = HorizontalAlignment.Left, Opacity = 0.85,
@@ -749,6 +766,10 @@ public abstract class ListScreen : Screen
 
         buttons = Rows.Children.OfType<Button>().ToList();
         if (buttons.Count == 0 || SuppressAutoFocus) return;
+        // 9.0.38: the highlight is somewhere else on this page that's still there (Settings' list of sections on the
+        // left, a page's tabs): leave it there. A section filling in on its own (a check that finishes in the
+        // background) used to pull the highlight over into its rows with no button pressed.
+        if (System.Windows.Input.Keyboard.FocusedElement is UIElement { IsVisible: true } held && IsAncestorOf(held) && !Rows.IsAncestorOf(held)) return;
         // The same row as before (by name, as rows can come and go), at the same scroll position.
         if (FocusLabel == null && label != null && buttons.FirstOrDefault(b => LabelOf(b)?.Label == label) is { } same)
         {

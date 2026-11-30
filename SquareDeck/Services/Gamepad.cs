@@ -136,6 +136,70 @@ public sealed class Gamepad
 
     private static ushort Mask(char button) => button switch { 'A' => A, 'B' => B, 'X' => X, _ => Y };
 
+    // ---------------------------------------------------------------- 9.0.38: presses between polls aren't lost
+
+    // XInput only says what's held at the moment it's asked. Poll runs on the UI thread's timer (every 16 ms, 50 ms
+    // while resting), and while the UI is busy (a Settings section being drawn) the timer runs late: a quick tap of B
+    // could start and end between two polls and never be seen ("the back button sometimes doesn't work"). A small
+    // background thread samples the buttons every 8 ms on its own and keeps every press it sees until Poll takes it.
+    private readonly object _latchLock = new();
+    private ushort _latched, _samplePrevious;
+    private Thread? _sampler;
+
+    /// <summary>Starts the background sampler (once; it stops with the app).</summary>
+    public void StartSampler()
+    {
+        if (_sampler != null || !_available) return;
+        _sampler = new Thread(SampleLoop) { IsBackground = true, Name = "SquareDeck controller sampler", Priority = ThreadPriority.AboveNormal };
+        _sampler.Start();
+    }
+
+    /// <summary>Whether SquareDeck is the one being used (in front): sample fast; otherwise slowly (presses are thrown away then anyway).</summary>
+    public bool Fast { get; set; } = true;
+
+    private void SampleLoop()
+    {
+        while (_available)
+        {
+            try
+            {
+                ushort buttons = 0;
+                var now = DateTime.UtcNow;
+                for (uint i = 0; i < 4; i++)
+                {
+                    if (now < _emptyUntil[i]) continue; // an empty slot (Poll keeps this up to date): asking it is slow
+                    uint result;
+                    XInputState state;
+                    try { result = _extended ? XInputGetStateEx(i, out state) : XInputGetState(i, out state); }
+                    catch (EntryPointNotFoundException) { result = XInputGetState(i, out state); }
+                    if (result != 0) continue;
+                    var pad = state.Gamepad;
+                    buttons |= pad.Buttons;
+                    if (pad.ThumbLX < -StickThreshold) buttons |= DpadLeft;
+                    if (pad.ThumbLX > StickThreshold) buttons |= DpadRight;
+                    if (pad.ThumbLY > StickThreshold) buttons |= DpadUp;
+                    if (pad.ThumbLY < -StickThreshold) buttons |= DpadDown;
+                }
+                ushort down = (ushort)(buttons & ~_samplePrevious);
+                _samplePrevious = buttons;
+                if (down != 0) lock (_latchLock) _latched |= down;
+            }
+            catch (Exception) { }
+            Thread.Sleep(Fast ? 8 : 60);
+        }
+    }
+
+    /// <summary>The presses the sampler saw since the last call (and forgets them).</summary>
+    private ushort TakeLatched()
+    {
+        lock (_latchLock)
+        {
+            ushort l = _latched;
+            _latched = 0;
+            return l;
+        }
+    }
+
     /// <summary>Call on a timer. Returns actions triggered since the last poll.</summary>
     public IReadOnlyList<NavAction> Poll()
     {
@@ -176,7 +240,9 @@ public sealed class Gamepad
             return actions;
         }
 
-        ushort pressed = (ushort)(buttons & ~_previous);
+        // Pressed since the last poll: held now and not before, or tapped and let go in between (seen by the sampler).
+        ushort latched = TakeLatched();
+        ushort pressed = (ushort)((buttons | latched) & ~_previous);
         _previous = buttons;
 
         // Face buttons follow the user's mapping (Settings > Controller buttons).
@@ -202,6 +268,16 @@ public sealed class Gamepad
             (buttons & DpadDown) != 0 ? NavAction.Down : null;
 
         var now = DateTime.UtcNow;
+        if (direction == null && !_waitForNeutral && _heldDirection == null)
+        {
+            // A quick tap of the d-pad (or flick of the stick), already let go: one move.
+            NavAction? tapped =
+                (pressed & DpadLeft) != 0 ? NavAction.Left :
+                (pressed & DpadRight) != 0 ? NavAction.Right :
+                (pressed & DpadUp) != 0 ? NavAction.Up :
+                (pressed & DpadDown) != 0 ? NavAction.Down : null;
+            if (tapped != null) actions.Add(tapped.Value);
+        }
         if (direction == null)
         {
             _heldDirection = null;
@@ -232,6 +308,7 @@ public sealed class Gamepad
     public void Reset()
     {
         _previous = 0xFFFF; // treat everything as already held so nothing fires on return
+        TakeLatched();      // and nothing pressed meanwhile (over a game) counts either
         _heldDirection = null;
         _waitForNeutral = true;
         _leftTriggerHeld = _rightTriggerHeld = true;

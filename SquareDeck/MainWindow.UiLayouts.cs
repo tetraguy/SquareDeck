@@ -30,17 +30,18 @@ public partial class MainWindow
     private double _uiNavScale = 1;
 
     private string UiId => UiLayouts.Current;
-    private bool UiRail => UiId == "rail";
-    private bool UiBoard => UiId is "bento" or "list" or "light" or "stack" or "wall";
+    /// <summary>A slim rail of round buttons down the left (Side Rail, Living Room).</summary>
+    private bool UiRail => UiId is "rail" or "living";
+    private bool UiBoard => UiId is "bento" or "list" or "light" or "stack" or "wall" or "living" or "orbit" or "spatial";
 
     /// <summary>How the round buttons are reached in this UI layout: "side" (a column), "tabs" (in the top bar) or "round".</summary>
-    private string UiNav => UiId switch { "rail" or "bigpicture" => "side", "bento" or "list" or "ps" => "tabs", _ => "round" };
+    private string UiNav => UiId switch { "rail" or "bigpicture" or "living" => "side", "bento" or "list" or "ps" or "topshelf" => "tabs", _ => "round" };
 
     /// <summary>Play, More and favorite under the game's details (Console Home, Big Screen).</summary>
     private bool UiActions => UiId is "ps" or "bigpicture";
 
     /// <summary>Layouts that show the game's artwork sharp, in <see cref="_uiArt"/>.</summary>
-    private bool UiArtLayout => _uiApplied is "diagonal" or "cinema" or "ps" or "xbox";
+    private bool UiArtLayout => _uiApplied is "diagonal" or "cinema" or "ps" or "xbox" or "topshelf" or "living";
 
     /// <summary>Play's color in the layouts that set their own: white (Console Home) or green (Big Screen).</summary>
     private (Brush, Color)? UiPlayFill()
@@ -59,7 +60,7 @@ public partial class MainWindow
     private bool UiCenterRow => UiId is "coverflow" or "arc";
 
     /// <summary>"Continue where you left off" over the most recently played game.</summary>
-    private bool UiKicker => UiId is "rail" or "hero" or "coverflow" or "diagonal" or "cinema";
+    private bool UiKicker => UiId is "rail" or "hero" or "coverflow" or "diagonal" or "cinema" or "topshelf" or "living";
 
     private void EnsureUiParts()
     {
@@ -215,6 +216,7 @@ public partial class MainWindow
         switch (id)
         {
             case "rail":
+            case "living":
             {
                 // A slim rail down the left: your profile at the top, the buttons under it.
                 _sidebar!.Visibility = Visibility.Visible;
@@ -227,6 +229,22 @@ public partial class MainWindow
                 TopBar.Margin = new Thickness(13, 22, 56, 0);
                 ButtonRow.Orientation = Orientation.Vertical;
                 Pin(ButtonRow, 0, 112);
+                if (id == "living")
+                {
+                    // Living Room: the artwork top right, the details over it, three shelves under them.
+                    ArtBehind(bg, left: 0.58, bottom: 0.26, top: 0.2, fadeTo: 0.5);
+                    Pin(StylePanel, 120, 92);
+                    StyleTitle.FontSize = 40;
+                    StyleTitle.MaxWidth = 700;
+                    StyleInfo.MaxWidth = 640;
+                    GameList.Visibility = Visibility.Hidden;
+                    _uiBoard.Visibility = Visibility.Visible;
+                    Pin(_uiBoard, 112, 216, HorizontalAlignment.Stretch, VerticalAlignment.Top, 0, 0);
+                    _uiBoard.Height = Math.Max(300, H - 72 - 216 - 4);
+                    _uiBoard.ClipToBounds = true;
+                    RenderBoard();
+                    break;
+                }
                 GameList.Margin = new Thickness(84, 0, 0, 0);
                 Pin(StylePanel, 84 + 42, RowTop(2) + 4);
                 StyleTitle.FontSize = 36;
@@ -426,6 +444,57 @@ public partial class MainWindow
                 SetDrawer(_buttonIndex >= 0);
                 break;
             }
+            case "topshelf":
+            {
+                // Top Shelf: tabs centered at the top, the artwork across the top half, rounded icons in a row under it.
+                ArtBehind(bg, left: 0.5, bottom: 0.32, top: 0.22, fadeTo: 0.6);
+                ButtonRow.HorizontalAlignment = HorizontalAlignment.Center;
+                ButtonRow.Margin = new Thickness(0, 16, 0, 0);
+                Pin(StylePanel, 80, 222);
+                StyleTitle.FontSize = 52;
+                StyleTitle.MaxWidth = 760;
+                StyleInfo.MaxWidth = 640;
+                StyleInfo.TextWrapping = TextWrapping.Wrap;
+                ScaleRow(0.52);
+                Pin(GameList, 0, 392, HorizontalAlignment.Stretch);
+                break;
+            }
+            case "orbit":
+            {
+                // Orbit: the covers on a turning ring; the game's details and the buttons centered under it.
+                GameList.Visibility = Visibility.Hidden;
+                _uiBoard.Visibility = Visibility.Visible;
+                Pin(_uiBoard, 0, 92, HorizontalAlignment.Stretch, VerticalAlignment.Top, 0, 0);
+                _uiBoard.Height = 384;
+                Pin(StylePanel, 0, 482, HorizontalAlignment.Center);
+                CenterDetails();
+                StyleTitle.FontSize = 34;
+                Pin(ButtonRow, 0, Math.Min(570, H - 72 - 60), HorizontalAlignment.Center);
+                _uiNavScale = 0.72;
+                var accent = (res["AccentBrush"] as SolidColorBrush)?.Color ?? Colors.SteelBlue;
+                _uiDecor!.Visibility = Visibility.Visible;
+                Place(_uiDecor, 0, 7);
+                _uiDecor.Children.Add(new Ellipse { Width = 1060, Height = 300, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+                                                    Margin = new Thickness(0, 140, 0, 0), Stroke = new SolidColorBrush(Color.FromArgb(0x38, accent.R, accent.G, accent.B)), StrokeThickness = 2,
+                                                    Fill = new RadialGradientBrush(Color.FromArgb(0x26, accent.R, accent.G, accent.B), Color.FromArgb(0, accent.R, accent.G, accent.B)) });
+                RenderBoard();
+                break;
+            }
+            case "spatial":
+            {
+                // Spatial: a window of frosted glass floating over the blurred artwork; a glass dock of buttons under it.
+                GameList.Visibility = Visibility.Hidden;
+                _uiBoard.Visibility = Visibility.Visible;
+                Pin(_uiBoard, 120, 104, HorizontalAlignment.Stretch, VerticalAlignment.Top, 120, 0);
+                _uiBoard.Height = 404;
+                Pin(ButtonRow, 0, Math.Min(546, H - 72 - 64), HorizontalAlignment.Center);
+                _uiNavScale = 0.72;
+                ShowPill(bg);
+                _uiPill.Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+                _uiPill.BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF));
+                RenderBoard();
+                break;
+            }
             case "stack":
             {
                 // The deck of covers and the details beside it; the buttons centered under them.
@@ -479,7 +548,8 @@ public partial class MainWindow
                 break;
             }
         }
-        if (id is not ("light" or "stack" or "wall")) _uiBoard.Height = double.NaN;
+        if (id is not ("light" or "stack" or "wall" or "living" or "orbit" or "spatial")) _uiBoard.Height = double.NaN;
+        if (id != "living") _uiBoard.ClipToBounds = false;
         if (UiCenterRow)
         {
             double k = GameList.LayoutTransform is ScaleTransform t ? t.ScaleX : _tileScale;
@@ -744,6 +814,15 @@ public partial class MainWindow
             case "stack":
                 RenderStack(sel, count, onGames);
                 break;
+            case "living":
+                RenderLiving(sel, count, onGames);
+                break;
+            case "orbit":
+                RenderOrbit(sel, count, onGames);
+                break;
+            case "spatial":
+                RenderSpatial(sel, count, onGames);
+                break;
             case "wall":
                 RenderWall(sel, count, onGames);
                 break;
@@ -817,7 +896,7 @@ public partial class MainWindow
         name.TextWrapping = TextWrapping.Wrap;
         name.TextTrimming = TextTrimming.CharacterEllipsis;
         name.MaxHeight = 136;
-        words.Children.Add(name);
+        words.Children.Add(NameOrLogo(name, item, 130, 460));
         if (item.InfoLine.Length > 0)
         {
             var info = Ui.Text(item.InfoLine, 16, "SubtleBrush");
@@ -830,6 +909,156 @@ public partial class MainWindow
         place.Opacity = 0.8;
         words.Children.Add(place);
         _uiBoard.Children.Add(words);
+    }
+
+    // ---------------------------------------------------------------- Living Room, Orbit, Spatial (9.0.35)
+
+    private static readonly HomeView[] LivingShelves = { HomeView.Games, HomeView.Favorites, HomeView.Apps };
+
+    /// <summary>
+    /// Living Room: three shelves, one per home view. The one you're on is the row itself, large, with the highlight;
+    /// the others are smaller and dimmed, a preview of what's there (Up / Down, or a tap, moves to them).
+    /// </summary>
+    private void RenderLiving(int sel, int count, bool ring)
+    {
+        var shelves = new StackPanel();
+        foreach (var view in LivingShelves)
+        {
+            bool active = view == _mode;
+            string label = view == HomeView.Games ? "Your games" : view == HomeView.Favorites ? "Favorites" : "Apps";
+            var heading = Ui.Text(label, active ? 17 : 14, active ? "FgBrush" : "SubtleBrush", bold: active);
+            heading.Margin = new Thickness(4, active ? 4 : 10, 0, 8);
+            shelves.Children.Add(heading);
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            if (active)
+            {
+                const double size = 132;
+                int fit = Math.Max(3, (int)((RootGrid.Width - 112 - 40) / (size + 14)));
+                int first = Math.Clamp(sel - 1, 0, Math.Max(0, count - fit));
+                for (int i = first; i < first + fit && i < count; i++)
+                {
+                    bool on = i == sel;
+                    var card = on ? CoverCard(_view[i], i, ring, 14) : SmallCard(_view[i], i, wide: false, 14);
+                    card.Width = card.Height = size + (on && ring ? 18 : 0);
+                    card.Margin = new Thickness(on && ring ? -9 : 0, on && ring ? -9 : 0, on && ring ? 5 : 14, on && ring ? -9 : 0);
+                    row.Children.Add(card);
+                }
+            }
+            else
+            {
+                IEnumerable<Game> items = view switch
+                {
+                    HomeView.Favorites => AllGames.Where(g => g.IsFavorite && !g.OnWishlist),
+                    HomeView.Apps => AllGames.Where(g => g.Kind == ItemKind.App),
+                    _ => AllGames.Where(g => g.IsGame && !g.OnWishlist).OrderByDescending(g => g.RecentAt)
+                };
+                var list = items.Take(12).ToList();
+                if (list.Count == 0)
+                {
+                    var none = Ui.Text(view == HomeView.Favorites ? "No favorites yet" : "Nothing here yet", 14, "SubtleBrush");
+                    none.Margin = new Thickness(6, 0, 0, 0);
+                    row.Children.Add(none);
+                }
+                foreach (var g in list)
+                {
+                    var art = new Border { Width = 74, Height = 74, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 10, 0), Opacity = 0.55, Cursor = Cursors.Hand };
+                    art.SetResourceReference(Border.BackgroundProperty, "TileBrush");
+                    if (g.Cover != null) art.Background = new ImageBrush(g.Cover) { Stretch = Stretch.UniformToFill };
+                    var target = view;
+                    art.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (_screens.Count == 0) { UiSound.Select(); SetButtonIndex(-1); SetMode(target); } };
+                    art.TouchUp += (_, e) => { e.Handled = true; if (_screens.Count == 0) { SetButtonIndex(-1); SetMode(target); } };
+                    row.Children.Add(art);
+                }
+            }
+            shelves.Children.Add(row);
+        }
+        _uiBoard!.Children.Add(shelves);
+    }
+
+    /// <summary>Orbit: up to nine covers round an ellipse, the highlighted one at the front; nearer is bigger, brighter and on top.</summary>
+    private void RenderOrbit(int sel, int count, bool ring)
+    {
+        var stage = new Canvas();
+        int span = Math.Min(9, count);
+        int from = -(span - 1) / 2, to = span / 2;
+        double cx = RootGrid.Width / 2, cy = 150, rx = 470, ry = 112;
+        double step = 2 * Math.PI / Math.Max(9, span);
+        var placed = new List<(double Depth, FrameworkElement Card)>();
+        for (int d = from; d <= to; d++)
+        {
+            int index = ((sel + d) % count + count) % count;
+            double angle = d * step;
+            double depth = (Math.Cos(angle) + 1) / 2; // 1 at the front, 0 at the back
+            double size = 104 + 128 * depth;
+            bool on = d == 0;
+            var card = on ? CoverCard(_view[index], index, ring, 18) : SmallCard(_view[index], index, wide: false, 14);
+            double grow = on && ring ? 9 : 0;
+            card.Width = card.Height = size + 2 * grow;
+            Canvas.SetLeft(card, cx + rx * Math.Sin(angle) - size / 2 - grow);
+            Canvas.SetTop(card, cy + ry * Math.Cos(angle) - size / 2 - grow);
+            card.Opacity = on ? 1 : 0.3 + 0.6 * depth;
+            placed.Add((depth, card));
+        }
+        foreach (var (_, card) in placed.OrderBy(p => p.Depth)) stage.Children.Add(card);
+        _uiBoard!.Children.Add(stage);
+    }
+
+    private const int SpatialColumns = 4;
+
+    /// <summary>Spatial: a frosted glass window; covers four across on the left, the highlighted game's details on the right.</summary>
+    private void RenderSpatial(int sel, int count, bool ring)
+    {
+        var glass = new Border
+        {
+            CornerRadius = new CornerRadius(34), Padding = new Thickness(30, 24, 30, 24), BorderThickness = new Thickness(1.2),
+            Background = new LinearGradientBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF), 45),
+            BorderBrush = new LinearGradientBrush(Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF), 45)
+        };
+        if (!Perf.Active) glass.Effect = new DropShadowEffect { BlurRadius = 40, ShadowDepth = 10, Opacity = 0.35 };
+        var inside = new Grid();
+        inside.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        inside.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+        inside.ColumnDefinitions.Add(new ColumnDefinition());
+        const double tile = 128, stepXY = 144;
+        int rows = (count + SpatialColumns - 1) / SpatialColumns;
+        int first = Math.Clamp(sel / SpatialColumns - 1, 0, Math.Max(0, rows - 2));
+        var grid = new Canvas { Width = SpatialColumns * stepXY - (stepXY - tile), Height = 2 * stepXY - (stepXY - tile) + 30, VerticalAlignment = VerticalAlignment.Top };
+        var label = Ui.Text(_mode == HomeView.Apps ? "Apps" : _mode == HomeView.Favorites ? "Favorites" : "Library", 15, "SubtleBrush", bold: true);
+        grid.Children.Add(label);
+        for (int r = 0; r < 2; r++)
+            for (int c = 0; c < SpatialColumns; c++)
+            {
+                int i = (first + r) * SpatialColumns + c;
+                if (i >= count) break;
+                bool on = i == sel;
+                var card = on ? CoverCard(_view[i], i, ring, 22) : SmallCard(_view[i], i, wide: false, 22);
+                double grow = on && ring ? 9 : 0;
+                card.Width = card.Height = tile + 2 * grow;
+                Canvas.SetLeft(card, c * stepXY - grow);
+                Canvas.SetTop(card, 30 + r * stepXY - grow);
+                grid.Children.Add(card);
+            }
+        inside.Children.Add(grid);
+        var item = _view[sel];
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        if (IsLatest(item))
+        {
+            var kicker = new TextBlock { Text = "CONTINUE WHERE YOU LEFT OFF", FontSize = 13, Margin = new Thickness(2, 0, 0, 8) };
+            kicker.SetResourceReference(TextBlock.ForegroundProperty, "AccentOnDarkBrush");
+            words.Children.Add(kicker);
+        }
+        var name = new TextBlock { Text = item.Name, FontSize = 40, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, MaxHeight = 110,
+                                   TextTrimming = TextTrimming.CharacterEllipsis };
+        words.Children.Add(NameOrLogo(name, item, 110, 380));
+        if (item.InfoLine.Length > 0)
+            words.Children.Add(new TextBlock { Text = item.InfoLine, FontSize = 15, Foreground = new SolidColorBrush(Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF)),
+                                               TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 10, 0, 0) });
+        var place = new TextBlock { Text = $"{sel + 1} of {count}", FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(2, 14, 0, 0) };
+        words.Children.Add(place);
+        Grid.SetColumn(words, 2);
+        inside.Children.Add(words);
+        glass.Child = inside;
+        _uiBoard!.Children.Add(glass);
     }
 
     /// <summary>Game Wall: covers in rows across the screen, three rows showing, the highlighted game's name over them.</summary>
@@ -846,7 +1075,7 @@ public partial class MainWindow
         var name = Ui.Text(item.Name, 30, "FgBrush");
         name.VerticalAlignment = VerticalAlignment.Bottom;
         name.MaxWidth = 640;
-        head.Children.Add(name);
+        head.Children.Add(NameOrLogo(name, item, 44, 360));
         string info = IsLatest(item) ? "Continue where you left off  ·  " + item.InfoLine : item.InfoLine;
         if (info.Length > 0)
         {
@@ -901,6 +1130,30 @@ public partial class MainWindow
         return Card(art, item, index, ring, corner, big: true);
     }
 
+    /// <summary>
+    /// A game's name, or its logo in its place with Settings > Themes > "Game logos instead of names" on (the name shows
+    /// until the logo arrives, and stays for games without one).
+    /// </summary>
+    private FrameworkElement NameOrLogo(TextBlock name, Game item, double logoHeight, double logoWidth)
+    {
+        var host = new Grid { HorizontalAlignment = name.HorizontalAlignment };
+        host.Children.Add(name);
+        if (!Settings.GameLogos || !item.Actual.IsGame) return host;
+        var picture = new Image { MaxHeight = logoHeight, MaxWidth = logoWidth, Stretch = Stretch.Uniform, HorizontalAlignment = name.HorizontalAlignment,
+                                  VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 4, 0, 6) };
+        if (!Perf.Active) picture.Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 0, Opacity = 0.55 };
+        void Show(ImageSource? logo)
+        {
+            if (logo == null) return;
+            picture.Source = logo;
+            name.Visibility = Visibility.Collapsed;
+            if (!host.Children.Contains(picture)) host.Children.Add(picture);
+        }
+        if (_logoCache.TryGetValue(item.Actual.Key, out var known)) Show(known);
+        else _ = LogoAsync(item.Actual).ContinueWith(t => Show(t.Result), TaskScheduler.FromCurrentSynchronizationContext());
+        return host;
+    }
+
     private bool IsLatest(Game item)
     {
         var game = item.Actual;
@@ -949,8 +1202,8 @@ public partial class MainWindow
             kicker.SetResourceReference(TextBlock.ForegroundProperty, "AccentOnDarkBrush");
             words.Children.Add(kicker);
         }
-        words.Children.Add(new TextBlock { Text = item.Name, FontSize = 46, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis,
-                                           Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 0, Opacity = 0.6 } });
+        words.Children.Add(NameOrLogo(new TextBlock { Text = item.Name, FontSize = 46, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis,
+                                                      Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 0, Opacity = 0.6 } }, item, 120, 460));
         if (item.InfoLine.Length > 0)
             words.Children.Add(new TextBlock { Text = item.InfoLine, FontSize = 16, Foreground = new SolidColorBrush(Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF)),
                                                Margin = new Thickness(2, 6, 0, 0), TextWrapping = TextWrapping.Wrap, MaxHeight = 46 });
@@ -1159,6 +1412,28 @@ public partial class MainWindow
                 case NavAction.Up: SetButtonIndex(viewButton); return true;
                 case NavAction.Down:
                     if (FooterButtons().Count > 0) { _stopReturnIndex = -1; SetStopFocus(true); }
+                    return true;
+            }
+            return false;
+        }
+
+        if (id == "living" && onGames)
+        {
+            // Up / Down: the shelf above or below (your games, favorites, apps); past the top, the status icons; past the bottom, the footer.
+            int at = Array.IndexOf(LivingShelves, _mode);
+            if (action == NavAction.Up && at > 0) { UiSound.Page(); SetMode(LivingShelves[at - 1]); return true; }
+            if (action == NavAction.Down && at >= 0 && at < LivingShelves.Length - 1) { UiSound.Page(); SetMode(LivingShelves[at + 1]); return true; }
+            return false;
+        }
+
+        if (id == "spatial" && onGames)
+        {
+            int sel = GameList.SelectedIndex, n = _view.Count;
+            switch (action)
+            {
+                case NavAction.Up when sel >= SpatialColumns: MoveSelection(-SpatialColumns); return true;
+                case NavAction.Down when sel / SpatialColumns < (n - 1) / SpatialColumns:
+                    GameList.SelectedIndex = Math.Min(n - 1, sel + SpatialColumns);
                     return true;
             }
             return false;

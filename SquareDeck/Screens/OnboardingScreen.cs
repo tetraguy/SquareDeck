@@ -203,6 +203,7 @@ public sealed class OnboardingScreen : Screen
         _nav.Children.Add(count);
         for (int i = 0; i < Steps.Length; i++)
         {
+            if (Steps[i].Id == "layout" && !UiLayouts.Available) continue; // 9.0.37: Switch UI style only
             int index = i;
             // Not in the controller's path (Back / Next move through the steps), but a tap or click goes straight there.
             var item = Switch2Pages.NavItem(Steps[i].Name, i < _step ? "✓" : null, i == _step, () => Go(index), focusable: false);
@@ -229,6 +230,8 @@ public sealed class OnboardingScreen : Screen
     private void Go(int step, bool keep = false)
     {
         int from = _step;
+        // 9.0.37: the Layout step only with the Switch UI style; past it the other way otherwise.
+        if (step >= 0 && step < Steps.Length && Steps[step].Id == "layout" && !UiLayouts.Available) step += step >= _step ? 1 : -1;
         var focusedTag = keep ? (Keyboard.FocusedElement as FrameworkElement)?.Tag as string : null;
         double scroll = keep ? _stage.FindDescendants<ScrollViewer>().FirstOrDefault()?.VerticalOffset ?? 0 : 0;
         _step = Math.Clamp(step, 0, Steps.Length - 1);
@@ -1274,7 +1277,7 @@ public sealed class OnboardingScreen : Screen
         if (Handheld.IsHandheld)
             Chosen("\uE781", "Lights", StyleLights.On ? "Match the UI style" : AllyControl.LightModes.FirstOrDefault(m => m.Id == s.AllyLights).Name ?? "As they are", "device");
         Chosen("\uE790", "Style", UiStyles.Current.Name, "look");
-        Chosen("\uE8A1", "Layout", UiLayouts.CurrentLayout.Name, "layout");
+        if (UiLayouts.Available) Chosen("\uE8A1", "Layout", UiLayouts.CurrentLayout.Name, "layout");
         Chosen("\uE767", "Sound", !s.UiSounds ? "Silent" : s.NavSoundSet.Length > 0 ? UiSound.SetName(s.NavSoundSet) : UiSound.SetName(s.SoundSet), "sound");
         Chosen("\uE8D6", "Music", BackgroundMusic.NameOf(s.MenuMusic), "sound");
         Chosen("\uE80F", "Covers", CoverStyles.On ? CoverStyles.Shapes.FirstOrDefault(x => x.Id == CoverStyles.Read("home").Shape).Name ?? "Rounded" : "Rounded", "home");

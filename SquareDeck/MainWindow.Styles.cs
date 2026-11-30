@@ -417,6 +417,46 @@ public partial class MainWindow
     }
 
     private readonly Dictionary<string, ImageSource?> _logoCache = new();
+
+    /// <summary>A game's logo from SteamGridDB (null if it has none), fetched once and kept.</summary>
+    internal async Task<ImageSource?> LogoAsync(Game actual)
+    {
+        if (_logoCache.TryGetValue(actual.Key, out var known)) return known;
+        ImageSource? logo;
+        try
+        {
+            logo = await Task.Run(async () =>
+            {
+                using var client = new SteamGridDbClient(Settings.SteamGridDbApiKey);
+                var path = await client.GetLogoAsync(actual, CancellationToken.None);
+                return path == null ? null : (ImageSource?)ImageLoader.FromFile(path, 900);
+            });
+        }
+        catch (Exception) { logo = null; }
+        _logoCache[actual.Key] = logo;
+        return logo;
+    }
+
+    /// <summary>
+    /// 9.0.35: Settings > Themes > "Game logos instead of names": the highlighted tile's name (Classic), the big title and
+    /// the card layouts' names show the game's logo; turned off, the names come back.
+    /// </summary>
+    public void ApplyGameLogos()
+    {
+        foreach (var g in _view) g.TitleLogo = null;
+        _logoKey = null;
+        UpdateStyleTitle();
+        _ = UpdateTileLogoAsync();
+        if (UiLayouts.Active && UiBoard) RenderBoard();
+    }
+
+    /// <summary>The logo over the highlighted tile in place of its name (only the highlighted tile shows its name).</summary>
+    private async Task UpdateTileLogoAsync()
+    {
+        if (!Settings.GameLogos || GameList.SelectedItem is not Game item || !item.Actual.IsGame) return;
+        var logo = await LogoAsync(item.Actual);
+        if (Settings.GameLogos && ReferenceEquals(GameList.SelectedItem, item)) item.TitleLogo = logo;
+    }
     private string? _logoKey;
 
     /// <summary>After a tall grid, hero or logo was picked for a game: shows the new one wherever it is on screen.</summary>
@@ -459,7 +499,7 @@ public partial class MainWindow
     private async Task ShowStyleLogoAsync(Game? game)
     {
         var actual = game?.Actual;
-        if (!(UiStyles.Current.TitleLogo || (UiLayouts.Active && UiId == "ps")) || actual == null || !actual.IsGame) // Console Home: the logo
+        if (!(UiStyles.Current.TitleLogo || Settings.GameLogos || (UiLayouts.Active && UiId == "ps")) || actual == null || !actual.IsGame) // Console Home and Settings > Themes: the logo
         {
             _logoKey = null;
             StyleLogo.Visibility = Visibility.Collapsed;
@@ -474,17 +514,7 @@ public partial class MainWindow
         {
             StyleLogo.Visibility = Visibility.Collapsed;
             StyleTitle.Visibility = Visibility.Visible;
-            try
-            {
-                logo = await Task.Run(async () =>
-                {
-                    using var client = new SteamGridDbClient(Settings.SteamGridDbApiKey);
-                    var path = await client.GetLogoAsync(actual, CancellationToken.None);
-                    return path == null ? null : (ImageSource?)ImageLoader.FromFile(path, 900);
-                });
-            }
-            catch (Exception) { logo = null; }
-            _logoCache[key] = logo;
+            logo = await LogoAsync(actual);
             if (_logoKey != key) return; // the highlight moved on meanwhile
         }
 

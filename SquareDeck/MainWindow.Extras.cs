@@ -632,16 +632,24 @@ public partial class MainWindow
             var now = friends.ToDictionary(f => f.Id, f => (f.IsOnline, f.Game));
             if (_friendStates != null) // the first look only sets the baseline
             {
+                bool playing = AllGames.Any(g => g.IsRunning);
                 foreach (var f in friends)
                 {
                     _friendStates.TryGetValue(f.Id, out var before);
-                    string? news = f.InGame && before.Game != f.Game ? "is playing " + f.Game
-                        : f.IsOnline && !before.Online ? "is now online" : null;
+                    // 9.0.36: each kind of news can be turned off (Settings > System > Steam friends).
+                    string? news = f.InGame && before.Game != f.Game ? (Settings.FriendAlertPlaying ? "is playing " + f.Game : null)
+                        : f.IsOnline && !before.Online ? (Settings.FriendAlertOnline ? "is now online" : null) : null;
                     if (news == null) continue;
                     if (Settings.FriendAlerts == "off" ||
                         (Settings.FriendAlerts == "pinned" && !Settings.PinnedFriends.Contains(f.Id))) continue;
+                    if (playing && !Settings.FriendAlertsInGame)
+                    {
+                        // Quiet while you play: no pop-up, just a note in the notification center (unless that's off too).
+                        if (Settings.FriendAlertsKept) { Notifications.Add("friend", f.Name, news, f.Avatar, ""); UpdateBell(); }
+                        continue;
+                    }
                     // Their profile picture is fetched first, so it is already there when the pop-up appears.
-                    ShowToast("FRIEND", f.Name, news, f.Avatar, "friend", await FriendPictureAsync(f.Avatar));
+                    ShowToast("FRIEND", f.Name, news, f.Avatar, "friend", await FriendPictureAsync(f.Avatar), remember: Settings.FriendAlertsKept);
                 }
             }
             _friendStates = now;

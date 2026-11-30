@@ -245,6 +245,8 @@ public sealed class Settings
 
     /// <summary>Large "Continue playing" tile at the start of the home row.</summary>
     public bool ContinueTile { get; set; } = true;
+    /// <summary>9.0.35: games show their logo (SteamGridDB) in place of their name wherever the name is big (Settings > Themes).</summary>
+    public bool GameLogos { get; set; }
 
     /// <summary>Pop-up when a game you just closed gave you new achievements.</summary>
     public bool AchievementToasts { get; set; } = true;
@@ -729,6 +731,16 @@ public sealed class Settings
 
     /// <summary>Pop-ups when friends come online or start a game: "all", "pinned" or "off".</summary>
     public string FriendAlerts { get; set; } = "all";
+
+    // 9.0.36: which friend pop-ups (Settings > System > Steam friends).
+    /// <summary>A pop-up when a friend comes online.</summary>
+    public bool FriendAlertOnline { get; set; } = true;
+    /// <summary>A pop-up when a friend starts a game (or switches to another).</summary>
+    public bool FriendAlertPlaying { get; set; } = true;
+    /// <summary>Friend pop-ups while you're playing a game; off keeps them quiet until you're back (they still go to the notification center).</summary>
+    public bool FriendAlertsInGame { get; set; } = true;
+    /// <summary>Friend news kept in the notification center (the bell).</summary>
+    public bool FriendAlertsKept { get; set; } = true;
 
     /// <summary>Controller buttons for Select, Back, Details, Options, in that order.</summary>
     public string ButtonMap { get; set; } = "ABXY";

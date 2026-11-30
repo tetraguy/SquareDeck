@@ -359,7 +359,13 @@ public sealed partial class SettingsScreen : ListScreen
         // Two panes: from the settings back to the list of sections, then out.
         if (_panes)
         {
-            if (Rows.IsKeyboardFocusWithin && NavRow(_category) is { } nav) { nav.Focus(); return true; }
+            if (Rows.IsKeyboardFocusWithin)
+            {
+                // 9.0.38: back to the section's name on the left; if that can't take the highlight, the first one that can
+                // (B never just does nothing).
+                if (NavRow(_category) is { } nav && nav.Focus()) { nav.BringIntoView(); return true; }
+                if (_nav.Children.OfType<Button>().FirstOrDefault(b => b.IsVisible && b.Focusable) is { } any && any.Focus()) return true;
+            }
             return false;
         }
         if (_category != "overview")
@@ -1050,8 +1056,15 @@ public sealed partial class SettingsScreen : ListScreen
             click: () => Toggle(() => s.StyleMatching = !s.StyleMatching),
             subtitle: "Off keeps your own theme, wallpaper, sounds, music and highlight color when you change style");
         // 9.0.34: the layout is a row away from the styles too (its home is Settings > Home screen > Layout).
-        AddRow("UI layout", UiLayouts.CurrentLayout.Name, "\uE8A1", click: () => Host.Push(new UiLayoutScreen()),
-            subtitle: "How Home and the rest of SquareDeck are arranged; the style gives it its colors, fonts and sounds");
+        if (UiLayouts.Available) // 9.0.37: the Switch UI style only
+            AddRow("UI layout", UiLayouts.CurrentLayout.Name, "\uE8A1", click: () => Host.Push(new UiLayoutScreen()),
+                subtitle: "How Home and the rest of SquareDeck are arranged, for the Switch UI style; the style gives it its colors, fonts and sounds");
+        // 9.0.35
+        AddRow("Game logos instead of names", OnOff(s.GameLogos), "\uE8D2", click: () =>
+        {
+            Toggle(() => s.GameLogos = !s.GameLogos);
+            Host.ApplyGameLogos();
+        }, subtitle: "Each game's logo from SteamGridDB takes the place of its name on Home: over the highlighted game, in the big title and on the cards. Games without one keep their name");
         // Basic: the styles drawn by SquareDeck (and yours). Advanced: styles made from UI kits, with their own
         // panels, buttons, switches, pointer and icons.
         // 9.0.29: Legendary and Mythical are one tab, Themes (every ready-made style: the Mythical ones first, then the Legendary).
@@ -1744,9 +1757,13 @@ public sealed partial class SettingsScreen : ListScreen
     private void BuildHome(Settings s)
     {
         // 9.0.33: out of Experimental.
-        AddHeader("Layout");
-        AddRow("UI layout", UiLayouts.CurrentLayout.Name, "\uE8A1", click: () => Host.Push(new UiLayoutScreen()),
-            subtitle: "How Home and the rest of SquareDeck are arranged: Classic or fourteen others, each with a picture of it");
+        // 9.0.37: only with the Switch UI style (other styles keep their own design, so Classic).
+        if (UiLayouts.Available)
+        {
+            AddHeader("Layout");
+            AddRow("UI layout", UiLayouts.CurrentLayout.Name, "\uE8A1", click: () => Host.Push(new UiLayoutScreen()),
+                subtitle: "How Home and the rest of SquareDeck are arranged: Classic or eighteen others, each with a picture of it");
+        }
 
         AddHeader("Home row and buttons");
         AddRow("Game art", UiStyles.TileArts.FirstOrDefault(x => x.Id == s.TileArt).Name ?? "Default", "\uE91B",
@@ -2789,7 +2806,15 @@ public sealed partial class SettingsScreen : ListScreen
         // ---- ASUS software: Armoury Crate SE (install or remove it with ASUS's own tools), and the ASUS Optimization service
         AddHeader("ASUS software");
         if (_armouryInstalled == null)
-            _ = Task.Run(ArmouryCrate.IsInstalled).ContinueWith(r => Dispatcher.Invoke(() => { _armouryInstalled = r.Result; Rebuild(); }));
+            _ = Task.Run(ArmouryCrate.IsInstalled).ContinueWith(r => Dispatcher.Invoke(() =>
+            {
+                _armouryInstalled = r.Result;
+                // 9.0.38: filling in the answer leaves the highlight where it is (on the left, while moving through the sections).
+                bool quiet = !Rows.IsKeyboardFocusWithin;
+                if (quiet) SuppressAutoFocus = true;
+                Rebuild();
+                if (quiet) SuppressAutoFocus = false;
+            }));
         AddRow(_armouryInstalled == true ? "Uninstall Armoury Crate SE" : "Install Armoury Crate SE",
             _armouryInstalled == null ? "Checking…" : _armouryInstalled == true ? "Installed" : "Not installed", _armouryInstalled == true ? "\uE74D" : "\uE896",
             click: () => _ = RunArmouryCrateToolAsync(uninstall: _armouryInstalled == true),
@@ -3392,6 +3417,30 @@ public sealed partial class SettingsScreen : ListScreen
         AddRow("Notifications", Host.Notifications.Unread > 0 ? Host.Notifications.Unread + " new" : null, "\uEA8F",
             click: () => Host.Push(new NotificationsScreen()));
         AddFeature("drivenotice");
+
+        // 9.0.36: Steam friend pop-ups, each kind on its own (the Friends page's Y still picks who).
+        AddHeader("Steam friends");
+        string who = s.FriendAlerts switch { "pinned" => "Pinned friends only", "off" => "Off", _ => "Everyone" };
+        AddRow("Friend notifications", who, "\uE716", click: async () =>
+        {
+            string[] ids = { "all", "pinned", "off" };
+            int choice = await Host.AskAsync("Friend notifications", "Pop-ups about your Steam friends. Pin friends on the Friends page to hear only about them.",
+                new[] { "Everyone", "Pinned friends only", "Off" });
+            if (choice < 0) return;
+            Toggle(() => s.FriendAlerts = ids[choice]);
+        }, subtitle: s.SteamWebApiKey.Length == 0 ? "Needs your Steam Web API key (Settings > Library and stores), the same as the Friends page" : "Everyone, only the friends you've pinned, or none");
+        if (s.FriendAlerts != "off")
+        {
+            AddRow("When a friend comes online", OnOff(s.FriendAlertOnline), "\uE8FA",
+                click: () => Toggle(() => s.FriendAlertOnline = !s.FriendAlertOnline), subtitle: "\"is now online\"");
+            AddRow("When a friend starts a game", OnOff(s.FriendAlertPlaying), "\uE7FC",
+                click: () => Toggle(() => s.FriendAlertPlaying = !s.FriendAlertPlaying), subtitle: "\"is playing ...\", and again when they switch games");
+            AddRow("While you're playing", s.FriendAlertsInGame ? "Show them" : "Keep them quiet", "\uE7E8",
+                click: () => Toggle(() => s.FriendAlertsInGame = !s.FriendAlertsInGame),
+                subtitle: "Quiet: no pop-ups over your game; they wait in the notification center instead");
+            AddRow("Keep them in the notification center", OnOff(s.FriendAlertsKept), "\uEA8F",
+                click: () => Toggle(() => s.FriendAlertsKept = !s.FriendAlertsKept), subtitle: "Off: friend pop-ups come and go without being kept under the bell");
+        }
 
         AddHeader("Maintenance");
         AddRow("Disk cleanup", glyph: "\uE74D", click: () => Host.Push(new DiskCleanupScreen()),

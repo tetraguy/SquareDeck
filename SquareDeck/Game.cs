@@ -251,8 +251,23 @@ public sealed class Game : INotifyPropertyChanged
     public string Name
     {
         get => _name;
-        set { _name = value; Changed(); }
+        set { _name = value; Changed(); Changed(nameof(TitleName)); }
     }
+
+    private ImageSource? _titleLogo;
+
+    /// <summary>
+    /// 9.0.35: the game's logo, shown in place of its name over the highlighted tile with Settings > Themes > "Game logos
+    /// instead of names" on. Null shows the name.
+    /// </summary>
+    public ImageSource? TitleLogo
+    {
+        get => _titleLogo;
+        set { if (ReferenceEquals(_titleLogo, value)) return; _titleLogo = value; Changed(); Changed(nameof(TitleName)); }
+    }
+
+    /// <summary>The name over the highlighted tile: empty while the logo stands in for it.</summary>
+    public string TitleName => _titleLogo != null ? "" : _name;
 
     /// <summary>Square cover art. Null until loaded (or if none exists).</summary>
     private ImageSource? _dust;
