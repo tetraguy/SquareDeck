@@ -2387,6 +2387,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        // 9.0.30: moves that Experimental > UI layout changes (Diagonal Split's grid of buttons, Library List going up and down).
+        if (HandleUiLayoutNav(action, viewButtonIndex)) return;
+
         if (_buttonIndex >= 0)
         {
             // Sidebar (Desktop): the list goes up and down; Right goes back to the games.
@@ -2541,8 +2544,10 @@ public partial class MainWindow : Window
     private void SetButtonIndex(int index)
     {
         if (index >= 0 && index != _buttonIndex) Rumble();
+        bool was = _buttonIndex >= 0;
         _buttonIndex = index;
         UpdateButtonHighlight();
+        if (was != index >= 0) UiFocusMoved(); // 9.0.30: the card layouts' ring
     }
 
     private void UpdateButtonHighlight()
@@ -2698,7 +2703,7 @@ public partial class MainWindow : Window
         double viewport = _scroll.ViewportWidth;
         double target = _scrollTarget;
 
-        if (LayoutName == "stage") target = (left + right) / 2 - viewport / 2; // Stage: the selected game sits in the middle
+        if (LayoutName == "stage" || (UiLayouts.Active && UiCenterRow)) target = (left + right) / 2 - viewport / 2; // Stage: the selected game sits in the middle
         else if (left - side < target) target = left - side;
         else if (right + side > target + viewport) target = right + side - viewport;
 

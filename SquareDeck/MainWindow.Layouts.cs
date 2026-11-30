@@ -25,10 +25,10 @@ public partial class MainWindow
     private string LayoutName => UiStyles.Current.Layout;
 
     /// <summary>The main buttons sit in the top bar as tabs (Up from the games reaches them).</summary>
-    private bool TabsOnTop => UiStyles.Current.NavTabs;
+    private bool TabsOnTop => UiLayouts.Active ? UiNav == "tabs" : UiStyles.Current.NavTabs;
 
     /// <summary>The main buttons are a list in a sidebar (Left from the first game reaches them).</summary>
-    private bool SidebarNav => LayoutName == "sidebar";
+    private bool SidebarNav => UiLayouts.Active ? UiNav == "side" : LayoutName == "sidebar";
 
     private void EnsureLayoutParts()
     {
@@ -119,7 +119,8 @@ public partial class MainWindow
         foreach (UIElement e in new UIElement[] { _kicker!, _subtitle!, _actions, _dots!, _infoPill! }) e.Visibility = Visibility.Collapsed;
         _rowSide = RowSideMargin;
 
-        string kindStyle = TabsOnTop ? "tabs" : SidebarNav ? "side" : "round";
+        // Side Rail keeps round buttons; Dashboard's pins are the sidebar's labeled buttons, set out as a grid.
+        string kindStyle = TabsOnTop ? "tabs" : (SidebarNav && !UiRail) || UiId == "xbox" ? "side" : "round";
         foreach (var b in ButtonRow.Children.OfType<Button>())
         {
             bool primary = b == HomeBtn || b == FavBtn || b == AppsBtn;
@@ -144,11 +145,13 @@ public partial class MainWindow
         double inset = 2 * (s.TileGap + s.RingThickness + 4);
         double posterWidth = Math.Round((270 - inset) / 1.5 + inset);
         double wideWidth = Math.Round((270 - inset) * 460 / 215 + inset);
-        bool shapeChanged = Game.Portrait != s.Portrait || Game.Wide != s.Wide || (s.Portrait && Math.Abs(Game.PortraitWidth - posterWidth) > 0.5)
-                            || (s.Wide && Math.Abs(Game.WideWidth - wideWidth) > 0.5);
-        Game.Portrait = s.Portrait;
+        // 9.0.32: Big Screen (UI layout) shows tall posters whatever the style's tiles are.
+        bool posters = s.Portrait || UiId == "bigpicture", widen = s.Wide && UiId != "bigpicture";
+        bool shapeChanged = Game.Portrait != posters || Game.Wide != widen || (posters && Math.Abs(Game.PortraitWidth - posterWidth) > 0.5)
+                            || (widen && Math.Abs(Game.WideWidth - wideWidth) > 0.5);
+        Game.Portrait = posters;
         Game.PortraitWidth = posterWidth;
-        Game.Wide = s.Wide;
+        Game.Wide = widen;
         Game.WideWidth = wideWidth;
         if (shapeChanged)
         {
@@ -182,7 +185,9 @@ public partial class MainWindow
             _topFill.BorderThickness = new Thickness(0, 0, 0, 1);
         }
 
-        switch (s.Layout)
+        // 9.0.30: Experimental > UI layout (undoes itself first, so this runs for Classic too).
+        ApplyUiLayout(s);
+        if (!UiLayouts.Active) switch (s.Layout)
         {
             case "hero":
                 // Big logo, details and Play over the artwork; the library row along the bottom.
@@ -269,7 +274,7 @@ public partial class MainWindow
         FitButtonRow();
         UpdateLayoutDetails();
         QueueFitStylePanel();
-        if (s.Portrait) StartPortraits();
+        if (posters) StartPortraits();
     }
 
     private bool _stylePanelHooked, _stylePanelQueued;
@@ -325,7 +330,7 @@ public partial class MainWindow
     /// </summary>
     public void FitButtonRow()
     {
-        if (TabsOnTop || SidebarNav)
+        if (TabsOnTop || (SidebarNav && !UiRail))
         {
             ButtonRow.LayoutTransform = Transform.Identity;
             return;
@@ -346,6 +351,7 @@ public partial class MainWindow
         if (Grid.GetRowSpan(ButtonRow) == 1 && row < RootGrid.RowDefinitions.Count && RootGrid.RowDefinitions[row].Height is { IsAbsolute: true } h
             && h.Value > 0 && tallest > 0)
             k = Math.Min(k, (h.Value - ButtonRow.Margin.Top - ButtonRow.Margin.Bottom - 4) / tallest);
+        if (FitUiButtons(k)) { SizeDockToButtons(null, null); return; } // 9.0.30: the UI layout sizes them
         ButtonRow.LayoutTransform = k < 0.999 ? new ScaleTransform(k, k) : Transform.Identity;
         SizeDockToButtons(null, null);
     }
@@ -409,11 +415,11 @@ public partial class MainWindow
         }
 
         // "Continue where you left off" over the most recently played game.
-        if (s.Layout is "hero" && game is { IsGame: true })
+        if ((UiLayouts.Active ? UiKicker : s.Layout is "hero") && game is { IsGame: true })
         {
             var latest = AllGames.Where(g => g.IsGame).OrderByDescending(g => g.RecentAt).FirstOrDefault();
             bool continuing = latest != null && latest.Key == game.Key;
-            _kicker!.Text = "Continue where you left off";
+            _kicker!.Text = UiLayouts.Active ? "CONTINUE WHERE YOU LEFT OFF" : "Continue where you left off";
             _kicker.Visibility = continuing ? Visibility.Visible : Visibility.Collapsed;
         }
         else _kicker!.Visibility = Visibility.Collapsed;
@@ -456,9 +462,11 @@ public partial class MainWindow
     private void BuildActions(UiStyle s, Game? item)
     {
         _actions!.Children.Clear();
-        if (s.Actions.Length == 0 || item == null || item.IsActionTile)
+        // 9.0.32: the UI layouts decide (Console Home and Big Screen show Play, More and favorite; the others none).
+        string actionsKind = UiLayouts.Active ? (UiActions ? "icons" : "") : s.Actions;
+        if (actionsKind.Length == 0 || item == null || item.IsActionTile)
         {
-            if (s.Actions.Length > 0) _actions.Visibility = Visibility.Collapsed;
+            if (actionsKind.Length > 0 || UiLayouts.Active) _actions.Visibility = Visibility.Collapsed;
             if (_actionIndex >= 0) { _actionIndex = -1; UpdateHomeRing(); } // nothing left to highlight: back to the games
             return;
         }
@@ -470,7 +478,8 @@ public partial class MainWindow
         Brush fill;
         Color first;
         var res = Application.Current.Resources;
-        if (s.PlayColors is { Length: > 0 } colors && Theme.TryParseArgb(colors[0], out first))
+        if (UiPlayFill() is { } layoutFill) (fill, first) = layoutFill;
+        else if (s.PlayColors is { Length: > 0 } colors && Theme.TryParseArgb(colors[0], out first))
         {
             fill = colors.Length > 1 && Theme.TryParseArgb(colors[1], out var second)
                 ? new LinearGradientBrush(first, second, 0) : new SolidColorBrush(first);
@@ -496,14 +505,14 @@ public partial class MainWindow
                                    Child = new TextBlock { Text = Hints.KeyLabel("Select"), FontSize = 13, Foreground = ink } };
             playRow.Children.Add(key);
         }
-        else if (s.Actions == "icons")
+        else if (actionsKind == "icons")
         {
-            playRow.Children.Add(new TextBlock { Text = "", FontFamily = Ui.IconFont, FontSize = 18, Foreground = ink,
+            playRow.Children.Add(new TextBlock { Text = "\uE768", FontFamily = Ui.IconFont, FontSize = 18, Foreground = ink,
                                                  VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
         }
         playRow.Children.Add(new TextBlock { Text = playText, FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = ink, VerticalAlignment = VerticalAlignment.Center });
 
-        bool words = s.Actions == "words";
+        bool words = actionsKind == "words";
         double height = words ? 48 : 54;
         var play = ActionButton(playRow, fill, height, words ? 190 : s.Layout == "toprow" ? 270 : 210, height / 2, () => _ = ActivateAsync(item));
         if (s.Glow && !Perf.Active)
@@ -520,9 +529,9 @@ public partial class MainWindow
         }
         else
         {
-            _actions.Children.Add(ActionButton(Glyph(""), dark, height, height, height / 2, () => _ = OpenOptionsAsync(item)));
+            _actions.Children.Add(ActionButton(Glyph("\uE712"), dark, height, height, height / 2, () => _ = OpenOptionsAsync(item)));
             if (game.IsGame && s.Layout != "toprow")
-                _actions.Children.Add(ActionButton(Glyph(game.IsFavorite ? "" : ""), dark, height, height, height / 2,
+                _actions.Children.Add(ActionButton(Glyph(game.IsFavorite ? "\uE735" : "\uE734"), dark, height, height, height / 2,
                     () => { ToggleFavorite(game); UpdateLayoutDetails(); }));
         }
 

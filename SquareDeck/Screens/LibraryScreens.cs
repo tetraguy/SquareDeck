@@ -43,8 +43,8 @@ public sealed class ArtPickerScreen : GridScreen
         else Body.Children.Insert(0, ArtTabs.Bar(item, kind, tab => ArtTabs.Switch(Host, this, item, tab)));
 
         bool hasPick = SteamGridDbClient.FindChosenArt(item, kind) != null;
-        AddTile(GlyphBox(_w, _h, ""), "Choose a file…", _w, Browse);
-        AddTile(GlyphBox(_w, _h, ""), hasPick ? "Use the default" : "Default (in use)", _w, () => Finish(null));
+        AddTile(GlyphBox(_w, _h, "\uE8E5"), "Choose a file…", _w, Browse);
+        AddTile(GlyphBox(_w, _h, "\uE777"), hasPick ? "Use the default" : "Default (in use)", _w, () => Finish(null));
     }
 
     public override void OnShown() => _ = LoadAsync();
@@ -231,8 +231,8 @@ public sealed class CoverPickerScreen : GridScreen
         }
         else if (_tab != null) Body.Children.Insert(0, ArtTabs.Bar(item, _tab, t => ArtTabs.Switch(Host, this, item, t)));
 
-        AddTile(GlyphBox(TileSize, TileSize, ""), "Choose a file…", TileSize, Browse);
-        AddTile(GlyphBox(TileSize, TileSize, ""), "Use the default", TileSize, () => Finish(null));
+        AddTile(GlyphBox(TileSize, TileSize, "\uE8E5"), "Choose a file…", TileSize, Browse);
+        AddTile(GlyphBox(TileSize, TileSize, "\uE777"), "Use the default", TileSize, () => Finish(null));
     }
 
     public override bool OnAction(NavAction action) => _tab != null && ArtTabs.Step(action, Host, this, _item, _tab);
@@ -439,8 +439,8 @@ public static class ArtTabs
 
     public static readonly (string Id, string Name, string Glyph)[] Tabs =
     {
-        ("covers", "Square covers", ""), ("icons", "Icons", ""), ("grids", "Tall grids", ""),
-        ("headers", "Header capsules", ""), ("heroes", "Hero images", ""), ("logos", "Logos", ""),
+        ("covers", "Square covers", "\uE8B9"), ("icons", "Icons", "\uE790"), ("grids", "Tall grids", "\uE8A9"),
+        ("headers", "Header capsules", "\uE7F4"), ("heroes", "Hero images", "\uEB9F"), ("logos", "Logos", "\uE8D2"),
     };
 
     public static Screen Create(Game item, string tab) => tab switch
@@ -1495,37 +1495,37 @@ public sealed class DetailsScreen : Screen
     {
         _actions.Children.Clear();
         string play = _game.IsRunning ? "Return to game" : _game.OnWishlist ? "View in store" : !_game.IsInstalled ? "Install" : "Play";
-        string playGlyph = _game.IsRunning ? "" : _game.OnWishlist ? "" : !_game.IsInstalled ? "" : "";
+        string playGlyph = _game.IsRunning ? "\uE8A7" : _game.OnWishlist ? "\uE7BF" : !_game.IsInstalled ? "\uE896" : "\uE768";
         var main = new Button { Style = Looks.PlayStyle(), Content = GlyphLabel(playGlyph, play, 20), Margin = new Thickness(0, 0, 14, 10) };
         main.Click += (_, _) => _ = Host.ActivateAsync(_game);
         Watch(main, "action:play", play);
         _actions.Children.Add(main);
 
         if (_game.IsRunning)
-            Pill("", "Stop", "Stop game", async () =>
+            Pill("\uE7E8", "Stop", "Stop game", async () =>
             {
                 await Host.StopGameAsync(_game, confirm: true);
                 BuildActions();
                 BuildBadges();
             });
-        Pill(_game.IsFavorite ? "" : "", _game.IsFavorite ? "Favorite" : "Favorite", _game.IsFavorite ? "Remove from favorites" : "Add to favorites", () =>
+        Pill(_game.IsFavorite ? "\uEB52" : "\uEB51", _game.IsFavorite ? "Favorite" : "Favorite", _game.IsFavorite ? "Remove from favorites" : "Add to favorites", () =>
         {
             Host.ToggleFavorite(_game, this);
             BuildActions();
         }, highlight: _game.IsFavorite);
         int inCollections = Host.Library.Collections.Count(c => c.Games.Contains(_game.Key));
-        Pill("", inCollections == 0 ? "Collections" : $"Collections ({inCollections})",
+        Pill("\uE8F1", inCollections == 0 ? "Collections" : $"Collections ({inCollections})",
             inCollections == 0 ? "Add to a collection" : $"In {inCollections} {(inCollections == 1 ? "collection" : "collections")}", () => _ = CollectionsAsync());
         // Experimental: Game Genie, questions and answers about the game by Google Gemini.
         if (Labs.On("gamegenie") && _game.IsGame)
             Pill("", Ask.Button, Ask.UseCompanion ? "Questions and answers about this game, found by " + CompanionArt.Name : "Questions and answers about this game, by Game Genie", () => Host.Push(new GameGenieScreen(_game, _details, _wiki)), wand: true);
-        if (_details is { Trailers.Count: > 0 }) Pill("", "Trailer", "Watch the trailer", WatchTrailer);
-        Pill("", "Notebook", "Notebook, rating and status", () => Host.Push(new GameNotesScreen(_game)));
+        if (_details is { Trailers.Count: > 0 }) Pill("\uE714", "Trailer", "Watch the trailer", WatchTrailer);
+        Pill("\uE734", "Notebook", "Notebook, rating and status", () => Host.Push(new GameNotesScreen(_game)));
         if (_storeId > 0) Pill("\uE719", "Store", _game.IsSteam ? "Open the Steam store page" : "Open its page on the Steam store", () => ProcessUtil.Open("steam://store/" + _storeId));
         if (_wiki?.Url is { Length: > 0 } wikiUrl) Pill("\uE774", "Wikipedia", "Read the full article", () => Host.Push(BrowserScreen.Open(Host, wikiUrl)));
         if (!_game.IsSteam && InstallFolder() is string dir)
             Pill("\uE838", "Files", "Open the install folder", () => Host.Push(new ExplorerScreen(dir)));
-        if (_game.IsGame && !_game.OnWishlist) Pill("", "More", "More options", () => _ = Host.OpenOptionsAsync(_game));
+        if (_game.IsGame && !_game.OnWishlist) Pill("\uE712", "More", "More options", () => _ = Host.OpenOptionsAsync(_game));
 
         var target = _actions.Children.OfType<Button>().FirstOrDefault(b => _focusId != null && b.DataContext as string == _focusId)
                      ?? _actions.Children.OfType<Button>().First();
@@ -1689,17 +1689,17 @@ public sealed class DetailsScreen : Screen
         }
 
         double minutes = _game.IsSteam ? SteamLibrary.GetPlaytimeMinutes(_game.AppId) ?? 0 : Host.Playtime.TotalSeconds(_game.Key) / 60;
-        if (minutes >= 1) Stat("", minutes < 60 ? $"{minutes:0} min" : $"{minutes / 60:0.#} h", "Time played");
+        if (minutes >= 1) Stat("\uE823", minutes < 60 ? $"{minutes:0} min" : $"{minutes / 60:0.#} h", "Time played");
         var last = _game.LastPlayed ?? (_game.RecentAt.Year > 2000 ? _game.RecentAt : null);
-        if (last is DateTime played) Stat("", Ui.Ago(played), "Last played");
+        if (last is DateTime played) Stat("\uE787", Ui.Ago(played), "Last played");
         if (_progress is { Total: > 0 } p)
-            Stat("", $"{p.Unlocked} / {p.Total}", $"Achievements  ·  {100.0 * p.Unlocked / p.Total:0}%", (double)p.Unlocked / p.Total);
+            Stat("\uE734", $"{p.Unlocked} / {p.Total}", $"Achievements  ·  {100.0 * p.Unlocked / p.Total:0}%", (double)p.Unlocked / p.Total);
         else if (_details is { AchievementTotal: > 0 })
-            Stat("", _details.AchievementTotal.ToString(), "Achievements");
-        if (_reviews != null) Stat("", _reviews.Split(',')[0], "Steam reviews" + (_reviews.Contains(',') ? "  ·  " + _reviews[(_reviews.IndexOf(',') + 1)..].Trim() : ""));
+            Stat("\uE734", _details.AchievementTotal.ToString(), "Achievements");
+        if (_reviews != null) Stat("\uE8E1", _reviews.Split(',')[0], "Steam reviews" + (_reviews.Contains(',') ? "  ·  " + _reviews[(_reviews.IndexOf(',') + 1)..].Trim() : ""));
         long size = _game.SizeOnDisk > 0 ? _game.SizeOnDisk : Math.Abs(_folderSize);
         if (size > 0) Stat("\uEDA2", (_folderSize < 0 ? "≥ " : "") + (size >= 1L << 30 ? $"{size / 1024d / 1024d / 1024d:0.0} GB" : $"{size / 1024d / 1024d:0} MB"), "Size on disk");
-        if (_game.HasUpdate) Stat("", "Update", _game.UpdateText);
+        if (_game.HasUpdate) Stat("\uE777", "Update", _game.UpdateText);
         // How long the battery should last in this game, from its own sessions on battery (Settings > Games > While playing).
         if (Host.Settings.BatteryEstimate && SessionLog.Insight(_game.Key) is { PercentPerHour: double perHour } && perHour > 0)
         {
@@ -2286,9 +2286,9 @@ public sealed class DetailsScreen : Screen
             wrap.Children.Add(CardButton(card, id, click));
         }
         foreach (var (name, installed, id) in dlc.OrderByDescending(d => d.Installed))
-            Chip("", name, installed ? "Installed" : "Not installed", !installed, "dlc:" + id, () => ProcessUtil.Open("steam://store/" + id));
+            Chip("\uE7B8", name, installed ? "Installed" : "Not installed", !installed, "dlc:" + id, () => ProcessUtil.Open("steam://store/" + id));
         foreach (var mod in mods)
-            Chip("", mod, "Workshop mod", false, "mod:" + mod, () => ProcessUtil.Open($"steam://url/SteamWorkshopPage/{_game.AppId}"));
+            Chip("\uE8B1", mod, "Workshop mod", false, "mod:" + mod, () => ProcessUtil.Open($"steam://url/SteamWorkshopPage/{_game.AppId}"));
 
         _sections.Children.Add(SectionTitle(mods.Count > 0 ? "DLC and mods" : "DLC"));
         _sections.Children.Add(wrap);
@@ -2414,7 +2414,7 @@ public sealed class DetailsScreen : Screen
 
             if (a.Unlocked is bool unlocked)
             {
-                var state = Ui.Glyph(unlocked ? "" : "", 18, unlocked ? "AccentBrush" : "SubtleBrush");
+                var state = Ui.Glyph(unlocked ? "\uE73E" : "\uE72E", 18, unlocked ? "AccentBrush" : "SubtleBrush");
                 state.VerticalAlignment = VerticalAlignment.Center;
                 state.Margin = new Thickness(10, 0, 0, 0);
                 DockPanel.SetDock(state, Dock.Right);
@@ -2501,8 +2501,8 @@ public sealed class AddAppScreen : ListScreen
         var ct = _iconCts.Token;
 
         AddHeader("Microsoft Store");
-        AddRow("Search the Microsoft Store and install…", glyph: "", click: SearchStore);
-        AddRow("Open the Microsoft Store app", glyph: "", click: () => ProcessUtil.Open("ms-windows-store://home"));
+        AddRow("Search the Microsoft Store and install…", glyph: "\uE721", click: SearchStore);
+        AddRow("Open the Microsoft Store app", glyph: "\uE719", click: () => ProcessUtil.Open("ms-windows-store://home"));
 
         AddHeader("Your own");
         AddRow("Choose a program…", null, "\uE8E5", click: ChooseProgram, subtitle: "Any program, shortcut or script on this PC, even if it isn't in the Start menu");
@@ -2617,7 +2617,7 @@ public sealed class StoreSearchScreen : ListScreen
 
     protected override void Build()
     {
-        AddRow("Show these results in the Microsoft Store app", glyph: "",
+        AddRow("Show these results in the Microsoft Store app", glyph: "\uE719",
             click: () => ProcessUtil.Open("ms-windows-store://search/?query=" + Uri.EscapeDataString(_query)));
 
         if (_installing) { AddNote("Installing… this can take a few minutes. You can keep using the launcher."); }
@@ -2628,7 +2628,7 @@ public sealed class StoreSearchScreen : ListScreen
         foreach (var r in _results)
         {
             var result = r;
-            AddRow(r.Name, "Install", "", click: () => Install(result));
+            AddRow(r.Name, "Install", "\uE896", click: () => Install(result));
         }
     }
 
@@ -2700,7 +2700,8 @@ public sealed partial class LibraryScreen : Screen
         ("timeline", "Timeline", "Rows by when you last played: today, this week, this month, earlier, never"),
     };
 
-    private string Layout => Layouts.Any(l => l.Id == Host.Settings.LibraryLayout) ? Host.Settings.LibraryLayout : "sidebar";
+    // 9.0.30: Experimental > UI layout picks a library layout to go with it (unless turned off on its page).
+    private string Layout => UiLayouts.LibraryOverride ?? (Layouts.Any(l => l.Id == Host.Settings.LibraryLayout) ? Host.Settings.LibraryLayout : "sidebar");
     private readonly Border _spotlight = new() { Margin = new Thickness(0, 0, 4, 14), Height = 250, Visibility = Visibility.Collapsed };
     private const string Uncategorized = "Uncategorized";
     private const int MaxNotInstalledShown = 400;
@@ -3473,15 +3474,15 @@ public sealed partial class LibraryScreen : Screen
             tab.GotKeyboardFocus += (_, _) => _lastFocus = id;
             _tabs.Children.Add(tab);
         }
-        Tab("all", "", installed.Count);
-        Tab("favorites", "", everything.Count(g => g.IsFavorite));
+        Tab("all", "\uE7FC", installed.Count);
+        Tab("favorites", "\uE734", everything.Count(g => g.IsFavorite));
         int recent = installed.Count(g => Matches(g, "recent"));
-        if (recent > 0) Tab("recent", "", recent);
-        Tab("notinstalled", "", Host.OwnedGamesState == "ready" ? Host.NotInstalledGames.Count : null);
-        Tab("wishlist", "", Host.WishlistState == "ready" ? Host.WishlistGames.Count : null);
+        if (recent > 0) Tab("recent", "\uE823", recent);
+        Tab("notinstalled", "\uE896", Host.OwnedGamesState == "ready" ? Host.NotInstalledGames.Count : null);
+        Tab("wishlist", "\uE7BF", Host.WishlistState == "ready" ? Host.WishlistGames.Count : null);
         int updates = installed.Count(g => g.HasUpdate);
-        if (updates > 0 || _filter == "updates") Tab("updates", "", updates);
-        Tab("collections", "", Host.Library.Collections.Count);
+        if (updates > 0 || _filter == "updates") Tab("updates", "\uE777", updates);
+        Tab("collections", "\uE8F1", Host.Library.Collections.Count);
 
         // Next to Collections: the mood picker, the backlog boss and your passport (each opens its own page).
         void Action(string glyph, string label, string tip, Func<Screen> page, UIElement? icon = null)
@@ -3526,12 +3527,12 @@ public sealed partial class LibraryScreen : Screen
 
         if (_filter.StartsWith("col:"))
         {
-            var back = Chip("", "All collections", null, false);
+            var back = Chip("\uE72B", "All collections", null, false);
             back.DataContext = "chip:collections";
             back.Click += (_, _) => SelectFilter("collections", "col-tile:" + _filter[4..]);
             back.GotKeyboardFocus += (_, _) => _lastFocus = "chip:collections";
             _chips.Children.Add(back);
-            Add(_filter, FilterName(_filter), null, "");
+            Add(_filter, FilterName(_filter), null, "\uE8F1");
         }
         else if (TabOf(_filter) == "all")
         {
@@ -3545,9 +3546,9 @@ public sealed partial class LibraryScreen : Screen
                 Add("all", "Everything", null);
                 if (sources.Count > 1)
                     foreach (var s in sources) Add("src:" + s, s, installed.Count(g => g.SourceName == s), logo: StoreLogos.For(s));
-                foreach (var c in categories) Add("cat:" + c, c, everything.Count(g => Matches(g, "cat:" + c)), "");
-                foreach (var st in statuses) Add("status:" + st, st, everything.Count(g => Matches(g, "status:" + st)), "");
-                if (anyRated) Add("rated", "4 stars and up", everything.Count(g => Matches(g, "rated")), "");
+                foreach (var c in categories) Add("cat:" + c, c, everything.Count(g => Matches(g, "cat:" + c)), "\uE8EC");
+                foreach (var st in statuses) Add("status:" + st, st, everything.Count(g => Matches(g, "status:" + st)), "\uE73E");
+                if (anyRated) Add("rated", "4 stars and up", everything.Count(g => Matches(g, "rated")), "\uE735");
             }
             AddEightChips(everything, (f, l, c, g) => Add(f, l, c, g));
         }
@@ -3572,8 +3573,8 @@ public sealed partial class LibraryScreen : Screen
     private async Task MoreAsync()
     {
         int choice = await Host.AskWithIconsAsync("Library", null,
-            ("Add a custom game", ""), ("Group by: " + Groupings.First(x => x.Id == _groupBy).Name, ""),
-            ("Play time", ""), ("Achievements", ""), ("Clear the search and filters", ""));
+            ("Add a custom game", "\uE710"), ("Group by: " + Groupings.First(x => x.Id == _groupBy).Name, "\uE8FD"),
+            ("Play time", "\uE823"), ("Achievements", "\uE7C1"), ("Clear the search and filters", "\uE894"));
         switch (choice)
         {
             case 0: Host.Push(new AddCustomGameScreen()); break;
@@ -4051,6 +4052,7 @@ public sealed partial class LibraryScreen : Screen
     {
         int choice = await Host.AskAsync("View", "How the games are laid out. Also in Settings > Games and library.", Layouts.Select(l => l.Name).ToArray());
         if (choice < 0 || Layouts[choice].Id == Layout) return;
+        if (UiLayouts.LibraryOverride != null) UiLayouts.LibraryFollows = false; // 9.0.30: your pick wins over the UI layout's
         Host.Settings.LibraryLayout = Layouts[choice].Id;
         if (Layout == "showcase") Host.Settings.LibraryView = "header"; // Showcase is rectangles
         Host.Settings.Save();
@@ -4320,12 +4322,12 @@ public sealed class AddCustomGameScreen : ListScreen
     protected override void Build()
     {
         AddHeader("Game");
-        AddRow("Title", _title.Length > 0 ? _title : "Not set", "", click: EditTitle);
-        AddRow("Game program", _program.Length > 0 ? Path.GetFileName(_program) : "Not set", "", click: ChooseProgram);
+        AddRow("Title", _title.Length > 0 ? _title : "Not set", "\uE8AC", click: EditTitle);
+        AddRow("Game program", _program.Length > 0 ? Path.GetFileName(_program) : "Not set", "\uE7FC", click: ChooseProgram);
 
         AddHeader("Square image (1:1)");
-        AddRow("Custom: choose an image file…", glyph: "", click: ChooseImageFile);
-        AddRow("Download: pick one from SteamGridDB…", glyph: "", click: Download);
+        AddRow("Custom: choose an image file…", glyph: "\uE8E5", click: ChooseImageFile);
+        AddRow("Download: pick one from SteamGridDB…", glyph: "\uE896", click: Download);
 
         if (_cover != null)
         {
@@ -4347,7 +4349,7 @@ public sealed class AddCustomGameScreen : ListScreen
         }
 
         AddHeader("Finish");
-        AddRow("Add to library", glyph: "", click: Finish);
+        AddRow("Add to library", glyph: "\uE710", click: Finish);
     }
 
     private async void EditTitle()
@@ -4448,17 +4450,17 @@ public sealed class EditCustomGameScreen : ListScreen
         string title = string.IsNullOrWhiteSpace(mine?.Title) ? entry.Name : mine!.Title!;
 
         AddHeader("Game");
-        AddRow("Title", title, "", click: EditTitle, subtitle: "The name on its tile and pages");
-        AddRow("Game program", Path.GetFileName(entry.Path), "", click: ChooseProgram, subtitle: entry.Path);
-        AddRow("Launch options", string.IsNullOrWhiteSpace(entry.Arguments) ? "None" : entry.Arguments, "", click: EditArguments,
+        AddRow("Title", title, "\uE70F", click: EditTitle, subtitle: "The name on its tile and pages");
+        AddRow("Game program", Path.GetFileName(entry.Path), "\uE756", click: ChooseProgram, subtitle: entry.Path);
+        AddRow("Launch options", string.IsNullOrWhiteSpace(entry.Arguments) ? "None" : entry.Arguments, "\uE943", click: EditArguments,
             subtitle: "Passed to the program when it starts, such as -windowed or -skipintro");
-        AddRow("Release year", entry.ReleaseYear?.ToString() ?? "Not set", "", click: EditYear);
+        AddRow("Release year", entry.ReleaseYear?.ToString() ?? "Not set", "\uE787", click: EditYear);
 
         AddHeader("Artwork");
-        AddRow("Change artwork", glyph: "", click: () => Host.Push(new CoverPickerScreen(_game)), subtitle: "Square cover, icon, tall grid, header capsule, hero and logo");
+        AddRow("Change artwork", glyph: "\uE8B9", click: () => Host.Push(new CoverPickerScreen(_game)), subtitle: "Square cover, icon, tall grid, header capsule, hero and logo");
 
         AddHeader("Folder");
-        AddRow("Show the program in its folder", glyph: "", click: () =>
+        AddRow("Show the program in its folder", glyph: "\uE838", click: () =>
         {
             if (File.Exists(entry.Path)) ProcessUtil.Open("explorer.exe", "/select,\"" + entry.Path + "\"");
         });

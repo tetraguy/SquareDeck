@@ -27,6 +27,7 @@ public sealed partial class SettingsScreen
     {
         get
         {
+            if (Handheld.Vendor == HandheldVendor.Msi) return ClawPages; // 9.0.23
             var lightingTabs = new List<AllyTab>();
             if (AllyControl.HasXboxLight) lightingTabs.Add(new("xbox", "XBOX Button", "The glow in the Xbox button: on or off, brightness, steady or breathing"));
             lightingTabs.Add(new("lighting", "Lighting", "The rings round the sticks: the effect, its colors, speed and brightness"));
@@ -103,6 +104,48 @@ public sealed partial class SettingsScreen
         }
     }
 
+    /// <summary>
+    /// 9.0.23, experimental: the MSI Claw A8's pages. Only what works on it: the buttons, the TDP (through MSI's firmware
+    /// by the TDP helper) and the device-independent pages. The Ally's firmware pages (lights, fans, sticks) aren't here.
+    /// </summary>
+    private static AllyPageInfo[] ClawPages => new AllyPageInfo[]
+    {
+        new("shortcuts", "MSI Buttons", "\uE765", "What the MSI and Quick Settings buttons do", new AllyTab[]
+        {
+            new("claw", "MSI Buttons", "What the MSI button and the Quick Settings button do, on a press and a hold"),
+        }),
+        new("general", "General", "\uE713", "The real-time monitor, device info and storage", new AllyTab[]
+        {
+            new("monitor", "Real-time Monitor", "Live temperatures, fans and power, and the performance overlay over your games"),
+            new("info", "Device Info", "What this device is and what SquareDeck can change on it"),
+            new("storage", "Storage", "Space, cleaning up and the drives"),
+        }),
+        new("performance", "Performance", "\uEC4A", "The TDP limit, system stats and the processor", new AllyTab[]
+        {
+            new("mode", "TDP", "SquareDeck's TDP limit, set through MSI's firmware"),
+            new("stats", "System Stats", "Live readings, and how each game does on battery"),
+            new("cpu", "CPU Settings", "CPU boost, speed, energy preference, cores and the Windows power mode"),
+            new("advanced", "Advanced", "The TDP helper, which sets the limits with administrator rights"),
+        }),
+        new("update", "Update Center", "\uE895", "Drivers, SquareDeck's own updates and Windows Update", new AllyTab[]
+        {
+            new("updates", "Updates", "Drivers, SquareDeck and Windows Update"),
+        }),
+        new("power", "Power Management", "\uE83F", "Battery saver and the battery's health", new AllyTab[]
+        {
+            new("eco", "Eco Assist", "Battery saver, and what each game costs on battery"),
+            new("charging", "Charging", "The battery's health, wear and charge cycles"),
+        }),
+        new("audio", "Audio", "\uE767", "SquareDeck EQ, interface sounds and the sound output", new AllyTab[]
+        {
+            new("audio", "Audio", "SquareDeck EQ, the interface sounds and where sound goes"),
+        }),
+        new("connection", "Connection", "\uE701", "Wi-Fi, Bluetooth and network troubleshooting", new AllyTab[]
+        {
+            new("network", "Connection", "Wi-Fi, Bluetooth, the speed test and troubleshooting"),
+        }),
+    };
+
     private static AllyPageInfo AllyInfo(string id) => AllyPages.FirstOrDefault(p => p.Id == id) ?? AllyPages[1];
     private static string AllyTitle(string id) => AllyInfo(id).Name;
     private static string AllyGlyph(string id) => AllyInfo(id).Glyph;
@@ -129,19 +172,24 @@ public sealed partial class SettingsScreen
         var a = (Application.Current.Resources["AccentBrush"] as SolidColorBrush)?.Color ?? Colors.DeepSkyBlue;
 
         // Control Mode: the device on the left, the words and Configure on the right. The whole card is the button.
-        var hero = new Grid { MinHeight = 300 };
+        var fg = (Application.Current.Resources["FgBrush"] as SolidColorBrush)?.Color ?? Colors.White;
+        var hero = new Grid { MinHeight = 250 };
         hero.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
         hero.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        if (MyDeviceScreen.DevicePhoto(420) is FrameworkElement photo)
+        // 9.0.22: smaller, so the whole device fits its side of the card instead of spilling past the edge.
+        if (MyDeviceScreen.DevicePhoto(310) is FrameworkElement photo)
         {
             photo.HorizontalAlignment = HorizontalAlignment.Center;
             photo.VerticalAlignment = VerticalAlignment.Center;
-            photo.Margin = new Thickness(10, 10, 10, 10);
+            photo.Margin = new Thickness(18, 18, 18, 22);
             hero.Children.Add(photo);
         }
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 18, 24, 18) };
-        words.Children.Add(Ui.Text("Control Mode", 34, "FgBrush", bold: true));
-        var lead = Ui.Text("Set up the built-in controller the way you like it: buttons, sticks, triggers, vibration, and what happens with another controller.", 17, "SubtleBrush");
+        bool claw = Handheld.Vendor == HandheldVendor.Msi;
+        words.Children.Add(Ui.Text(claw ? "MSI Buttons" : "Control Mode", 34, "FgBrush", bold: true));
+        var lead = Ui.Text(claw
+            ? "Choose what the MSI button and the Quick Settings button do: open SquareDeck, the task switcher, a screenshot and more. Experimental on the Claw A8."
+            : "Set up the built-in controller the way you like it: buttons, sticks, triggers, vibration, and what happens with another controller.", 17, "SubtleBrush");
         lead.TextWrapping = TextWrapping.Wrap;
         lead.Margin = new Thickness(0, 10, 0, 18);
         words.Children.Add(lead);
@@ -165,16 +213,17 @@ public sealed partial class SettingsScreen
         hero.Children.Add(words);
         var heroCard = new Button
         {
-            Style = Switch2Pages.TileStyle, Content = hero, Margin = new Thickness(0, 8, 0, 14), Tag = "pinned",
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Background = new LinearGradientBrush(Color.FromArgb(0x30, a.R, a.G, a.B), Color.FromArgb(0x06, a.R, a.G, a.B), 0),
+            Style = AllyTileStyle, Content = hero, Margin = new Thickness(0, 8, 0, 14), Tag = "pinned",
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8),
+            Background = new LinearGradientBrush(Color.FromArgb(0x30, a.R, a.G, a.B), Color.FromArgb(0x10, fg.R, fg.G, fg.B), 0),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, fg.R, fg.G, fg.B)),
         };
-        heroCard.Click += (_, _) => Host.Push(AllyPage("gamepad"));
+        heroCard.Click += (_, _) => Host.Push(AllyPage(claw ? "shortcuts" : "gamepad"));
         Rows.Children.Add(heroCard);
 
         // The pages, three to a row, as Armoury Crate lays them out.
         var grid = new UniformGrid { Columns = 3, Tag = "pinned", Margin = new Thickness(0, 0, 0, 6) };
-        foreach (var page in AllyPages.Where(p => p.Id != "gamepad"))
+        foreach (var page in AllyPages.Where(p => p.Id != "gamepad" && !(claw && p.Id == "shortcuts")))
         {
             var id = page.Id;
             var row = new DockPanel { LastChildFill = true };
@@ -183,14 +232,22 @@ public sealed partial class SettingsScreen
             glyph.Margin = new Thickness(0, 0, 16, 0);
             DockPanel.SetDock(glyph, Dock.Left);
             row.Children.Add(glyph);
+            // 9.0.22: a chevron on the right, so each tile reads as a button that opens a page.
+            var chevron = Ui.Glyph("\uE76C", 16, "SubtleBrush");
+            chevron.VerticalAlignment = VerticalAlignment.Center;
+            chevron.Margin = new Thickness(10, 0, 0, 0);
+            DockPanel.SetDock(chevron, Dock.Right);
+            row.Children.Add(chevron);
             var name = Ui.Text(page.Name, 20, "FgBrush");
             name.VerticalAlignment = VerticalAlignment.Center;
             name.TextTrimming = TextTrimming.CharacterEllipsis;
             row.Children.Add(name);
             var tile = new Button
             {
-                Style = Switch2Pages.TileStyle, Content = row, Height = 78, Margin = new Thickness(0, 0, 12, 12), Padding = new Thickness(22, 0, 16, 0),
-                HorizontalContentAlignment = HorizontalAlignment.Left, ToolTip = page.About, DataContext = "allypage:" + id,
+                Style = AllyTileStyle, Content = row, Height = 78, Margin = new Thickness(0, 0, 12, 12), Padding = new Thickness(20, 0, 16, 0),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, ToolTip = page.About, DataContext = "allypage:" + id,
+                Background = new SolidColorBrush(Color.FromArgb(0x1C, fg.R, fg.G, fg.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, fg.R, fg.G, fg.B)),
             };
             tile.Click += (_, _) => Host.Push(AllyPage(id));
             grid.Children.Add(tile);
@@ -206,6 +263,52 @@ public sealed partial class SettingsScreen
             Rows.Children.Add(book);
         }
     }
+
+    /// <summary>
+    /// 9.0.22: the device page's tiles as real buttons: a soft fill and a thin outline at rest (from the tile's own
+    /// Background and BorderBrush), and the style's focus card, rim and glow when chosen, like every other tile.
+    /// </summary>
+    private static Style? _allyTile;
+    private static Style AllyTileStyle => _allyTile ??= (Style)System.Windows.Markup.XamlReader.Parse(
+        """
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sd="clr-namespace:SquareDeck;assembly=SquareDeck" TargetType="Button">
+          <Setter Property="Foreground" Value="{DynamicResource FgBrush}"/>
+          <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+          <Setter Property="Cursor" Value="Hand"/>
+          <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+          <Setter Property="RenderTransform"><Setter.Value><ScaleTransform/></Setter.Value></Setter>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="Button">
+                <Grid>
+                  <Border x:Name="Card" CornerRadius="14" BorderThickness="1.5" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}"/>
+                  <Border Padding="{TemplateBinding Padding}">
+                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                  </Border>
+                </Grid>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource S2Card}"/>
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource S2Rim}"/>
+                    <Setter TargetName="Card" Property="BorderThickness" Value="3"/>
+                    <Setter TargetName="Card" Property="Effect" Value="{DynamicResource S2Glow}"/>
+                  </Trigger>
+                  <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                      <Condition Property="IsMouseOver" Value="True"/>
+                      <Condition Property="sd:PointerMode.Active" Value="True"/>
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource S2Card}"/>
+                  </MultiTrigger>
+                  <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97"/></Setter.Value></Setter>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+        """);
 
     /// <summary>9.0.19: the model's user manual page on ASUS's site, opened inside SquareDeck.</summary>
     private void AddManualRow()
@@ -302,8 +405,8 @@ public sealed partial class SettingsScreen
                 Keep(hardware, "External controller");
                 AddHeader("Other controllers");
                 AddRow("Bluetooth", glyph: "\uE702", click: () => Host.Push(new BluetoothScreen()), subtitle: "Pair a controller, headphones or a keyboard");
-                AddRow("Controller and Game Bar widget settings", glyph: "\uE7FC", click: () => Host.Push(new SettingsScreen("controller")),
-                    subtitle: "Button prompts, vibration in SquareDeck, typing and the Game Bar widget");
+                AddRow("Controller settings", glyph: "\uE7FC", click: () => Host.Push(new SettingsScreen("controller")),
+                    subtitle: "Button prompts, vibration in SquareDeck and typing. The Game Bar widget is in In-game menu and widget");
                 break;
 
             // ---- General
@@ -347,7 +450,11 @@ public sealed partial class SettingsScreen
                         await Host.AskAsync("Device helper", error ?? "Removed. Its background task and its folder in Program Files are gone.", "OK");
                         Rebuild();
                     }, subtitle: "An earlier version set it up for other handhelds. Removing it takes one Windows permission prompt");
-                if (!TdpControl.Installed && !DeviceHelper.Installed) AddNote("Nothing to set up here: the TDP is set through the Ally's firmware.");
+                if (ally && !TdpControl.Installed && !DeviceHelper.Installed) AddNote("Nothing to set up here: the TDP is set through the Ally's firmware.");
+                if (Handheld.Vendor == HandheldVendor.Msi)
+                    AddNote(!TdpControl.Installed ? "On the MSI Claw, set up the TDP helper above: it sets the limits through MSI's firmware, as MSI Center M does (one Windows permission prompt)."
+                        : !TdpControl.HelperHasMsi ? "Set the TDP helper up again so it can use MSI's firmware (it's using RyzenAdj for now)."
+                        : "The TDP is set through MSI's firmware by the helper. MSI Center M's own modes can still change it; SquareDeck puts yours back after sleep and on the charger.");
                 break;
 
             // ---- Update Center
@@ -433,16 +540,46 @@ public sealed partial class SettingsScreen
             // ---- Shortcuts and Key Binding
             case "shortcuts/actions": NotAlly(); Keep(hardware, "Button actions"); break;
             case "shortcuts/back": NotAlly(); Keep(hardware, "Back buttons"); break;
+            case "shortcuts/claw": BuildClawButtons(s); break;
 
             // ---- Devices
             case "devices/devices":
                 Keep(hardware, "External controller");
                 AddHeader("Devices");
                 AddRow("Bluetooth devices", glyph: "\uE702", click: () => Host.Push(new BluetoothScreen()), subtitle: "Controllers, headphones and keyboards");
-                AddRow("Game Bar widget", null, "\uE7FC", click: () => Host.Push(new SettingsScreen("controller") { FocusLabel = "Install the widget" }),
-                    subtitle: "SquareDeck in Game Bar, over your games (in Controller and Game Bar widget)");
+                AddRow("Game Bar widget", null, "\uE7FC", click: () => Host.Push(new SettingsScreen("ingame") { FocusLabel = "Install the widget" }),
+                    subtitle: "SquareDeck in Game Bar, over your games (in In-game menu and widget)");
                 break;
         }
+    }
+
+    /// <summary>9.0.23, experimental: the MSI Claw's MSI and Quick Settings buttons.</summary>
+    private void BuildClawButtons(Settings s)
+    {
+        var bindings = s.ClawBindings ??= MsiClaw.DefaultBindings();
+        var actions = MsiClaw.Actions.ToArray();
+        AddHeader("MSI buttons");
+        string status = MsiClaw.Listening ? "Listening" : MsiClaw.Problem.Length > 0 ? MsiClaw.Problem : bindings.Values.Any(v => v.Length > 0) ? "Starting…" : "Off (no actions chosen)";
+        AddRow("Buttons", status, "\uE765", click: () => Rebuild(),
+            subtitle: (MsiClaw.LastCode >= 0 ? $"Last button code seen: {MsiClaw.LastCode}. " : "") + "Experimental: made from MSI's documented events, not yet tested on a Claw A8");
+        foreach (var (id, name) in MsiClaw.Buttons)
+        {
+            string key = id;
+            string current = bindings.TryGetValue(key, out var a) ? a : "";
+            string label = actions.FirstOrDefault(x => x.Id == current).Name ?? "Nothing";
+            if (current.Length == 0) label = key.StartsWith("msi") ? "MSI Center M decides" : "MSI decides";
+            AddRow(name, label, key.StartsWith("msi") ? "\uE8A7" : "\uE713", click: () =>
+                AllyPick(name, actions, x => x.Name, x => bindings[key] = x.Id, () => Host.ApplyClawButtons()),
+                subtitle: key switch
+                {
+                    "msi" => "Opens MSI Center M out of the box",
+                    "qs" => "Opens MSI's Quick Settings out of the box. With an action chosen, MSI's still opens too",
+                    _ => "Held down",
+                });
+        }
+        AddRow("Take over the MSI button", OnOff(s.ClawTakeOver), "\uE7EF", click: () => { s.ClawTakeOver = !s.ClawTakeOver; s.Save(); Host.ApplyClawButtons(); Rebuild(); },
+            subtitle: "So MSI Center M doesn't open as well: SquareDeck pauses MSI's launcher while it runs and lets it go when it closes. Nothing of MSI's is changed");
+        AddRow("Open MSI Center M", null, "\uE8A7", click: MsiClaw.OpenMsiCenter, subtitle: "MSI's own app, for what SquareDeck doesn't do on the Claw yet (lights, sticks, fans)");
     }
 
     private void CalibrateRow(CalibrationScreen.Kind kind)

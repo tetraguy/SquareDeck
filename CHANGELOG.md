@@ -3,6 +3,158 @@
 All notable changes to SquareDeck, newest first. The launcher's update page reads this file and shows every
 version newer than the one installed (each section starts at its "## version" heading).
 
+## 9.0.33
+
+- **UI layout is out of Experimental.** It's now a regular setting under **Settings > Home screen > Layout > UI layout**, at the top of the page. It opens the same picker with a drawing of every layout. Classic stays the layout everyone starts with, and nothing changes until you pick another.
+- **New step in first-time setup: Layout.** It comes right after Style:
+  - A card for each of the fifteen layouts (Classic and fourteen others), with a drawing of its home screen in the style you just picked and a line about it.
+  - Picking one switches Home to it straight away, behind setup.
+  - The Ready page lists your layout with your other choices, and selecting it goes back to the step.
+
+## 9.0.32
+
+- **Three more UI layouts, inspired by the big console home screens** (Settings > Experimental > UI layout, now fourteen besides Classic). They copy the arrangement only, with no names, logos or sounds of theirs.
+  - **Console Home** (PlayStation 5-inspired):
+    - The buttons are tabs at the top left, with a small row of game icons under them.
+    - The game's artwork fills the screen, and its logo is large (or its name until the logo arrives).
+    - Under the details: a white Play pill, More and favorite. Down from the icons reaches them.
+  - **Dashboard** (Xbox-inspired):
+    - The artwork runs across the top, fading into the background, with the game's name over a big row of tiles.
+    - The buttons are wide labeled pins on cards, six across in a grid under the tiles. Down from the tiles goes into the grid, and Up from its top row goes back.
+  - **Big Screen** (Steam Big Picture-inspired):
+    - A "Recent games" (or Favorites / Apps) row of tall game posters.
+    - The game's details sit under it with a green Play, More and favorite.
+    - The buttons live in a menu that slides in from the left. Open it with Left from the first game, or the Menu tab at the left edge. Right or B closes it.
+- **The pages follow these layouts too:**
+
+  | Layout | Pages with sections down the left | Other pages |
+  |---|---|---|
+  | Console Home | Sections float over a soft glow | Glow and a fine line under the title |
+  | Dashboard | A dark see-through panel | A thin band of the highlight color along the top |
+  | Big Screen | A solid darker column edge to edge | A darker title bar |
+
+- Matching library layouts and Settings views:
+  - Console Home: Large grid with Single column.
+  - Dashboard: Compact grid with Two panes.
+  - Big Screen: Posters with Two panes.
+
+## 9.0.31
+
+- **Three more UI layouts** (Settings > Experimental > UI layout), for eleven besides Classic:
+  - **Cinema:** the game's artwork fills the whole screen like a film poster. Its name sits large at the bottom left, with a slim row of covers along the bottom and the buttons just above them on the right. Up from the covers reaches the buttons.
+  - **Card Stack:** the highlighted cover sits in front of a fanned-out deck of the next three games, with the one before slipping away on the left. Its details and "3 of 40" sit beside the deck, and the buttons are centred under it.
+  - **Game Wall:** a wall of covers, nine across and three rows deep, with the highlighted game's name above it. Move up, down, left and right through it. The top row leads to the status icons and the bottom row to the buttons.
+- **Pages with sections down the left now follow the layout too:** Stores, Captures, Multimedia, News, Friends, the Switch 2 style library, installed apps, notes and the play pages. The sections stay on the left, so moving through a page with the controller is unchanged. What changes is how the two panes are drawn:
+
+  | Layout | Sections pane | Page side |
+  |---|---|---|
+  | Side Rail | A solid, slimmer rail with an accent divider | — |
+  | Hero Spotlight | — | A glow from the top left |
+  | Bento Grid, Minimal Light | A rounded card | A rounded card |
+  | Coverflow | A divider that fades out at both ends | A floor of light |
+  | Library List | Wider, with a bold accent divider | — |
+  | Diagonal Split | A slanted pane | — |
+  | Arc Dock | A half pill | — |
+  | Cinema | Frosted glass | — |
+  | Card Stack | A small fanned deck of cards | — |
+  | Game Wall | Slimmer | A faint grid of squares |
+
+- Every other page also gets the new layouts' touch behind its title:
+  - Cinema: letterbox bands.
+  - Card Stack: a small fanned deck.
+  - Game Wall: a row of squares.
+
+## 9.0.30
+
+- **New experimental setting: UI layout** (Settings > Experimental > Looks and sound). It arranges the whole app another way. Classic (the layout you know) stays the default, and there are eight more:
+  - **Side Rail:** the buttons in a slim rail down the left, with your profile at the top of it.
+  - **Hero Spotlight:** the game's name large at the top, smaller covers under it, and the buttons in a floating pill.
+  - **Bento Grid:** the highlighted game as a big card with the next games in tiles beside it. The buttons become tabs in the top bar.
+  - **Coverflow:** the covers turned in 3D toward the middle, with the game's details and the buttons centred under it.
+  - **Library List:** your games as a list down the left (Up / Down moves through it, Left / Right jumps four) and a large preview of the highlighted one.
+  - **Diagonal Split:** a slanted panel holding the game's details and the buttons in a 5×2 grid, with the game's artwork filling the rest. The games sit at the bottom right.
+  - **Arc Dock:** the games across the middle and the buttons curving along an arc at the bottom.
+  - **Minimal Light:** a big card, tiles beside it and white buttons, with the whole app in its light colors.
+- Every layout keeps the same pieces: your profile, the status icons, the games, "Continue where you left off", the game's details, all the round buttons, the now-playing button and the button hints.
+- The Game library and Settings follow the chosen layout:
+  - Each layout comes with a matching library layout (Compact grid, Spotlight, Large grid, Posters, Spotlight list, Shelves, Banners or Grid) and Settings view (Two panes, Side drawer, Tiles, Single column or Wide).
+  - Other pages get a touch of the layout behind their title: the rail, a glow, a card, a floor, a tab bar, a slanted band or an arc.
+  - "Game library and Settings follow the layout" on the UI layout page turns this off. Picking a library layout yourself also keeps yours.
+- The picker shows a small drawing of each layout in your style's colors, and Home changes as soon as you pick one.
+- Colors, fonts, sounds and backgrounds still come from your UI style. Turning the experiment off puts Classic back.
+
+## 9.0.29
+
+- **Legendary and Mythical are now one tab, "Themes"** (Settings > Themes). The tabs are Themes, My own style and Unlockable, and LT / RT still step through them.
+  - The Themes tab works the same as before:
+    - Open the style gallery: now opening on every style.
+    - Surprise me: picks from every Mythical and Legendary style.
+    - Style schedule.
+    - See them as a list of pictures: the Mythical styles first, then the Legendary ones, each with its own heading.
+  - If you were on the Legendary or Mythical tab, you land on Themes.
+
+## 9.0.28
+
+- **Settings reorganized so things are where you'd look for them.** Nothing was removed; settings just moved. Search finds everything in its new place, and links from other pages go to the new spots.
+  - **New section: In-game menu and widget.** The summon buttons, the choice between SquareDeck's quick menu and the Xbox Game Bar widget, the quick menu's options, and all the widget's settings (install, look, cards, quick tiles) moved here from Controller, where they had grown to half the page.
+  - **Controller** is now just the controller: button names and pictures, LB / RB pages, vibration and testing, typing, and the handheld's buttons.
+  - **Home screen** now has everything that's on Home:
+    - game art and the hero backgrounds (from Look and feel)
+    - cover styles, tilt, dust and the companion
+    - the corner icon and the parallax (also from Look and feel), next to the home row, its buttons, animations, screen saver, starting and closing.
+  - **Look and feel** is about the look of everything: colors, background, font, your profile picture, the top bar and the display.
+  - **Apps and web browser:** the web browser's settings joined Apps instead of being a section of their own for a handful of rows.
+  - **Settings that were hidden are back:**
+    - Unlockables now shows in Look and feel.
+    - The charger check ("tells you when the charger can't keep up") now shows in Gaming.
+    - Both had no section showing them.
+  - **The list of sections is grouped**, with a line between groups: you and your device (My Device, Home) · Connections · how it looks and sounds (Themes, Look and feel, Home screen, Sound and music) · playing (Gaming, Library and stores, Controller, In-game menu and widget, your device) · apps and Windows (Apps and web browser, Accessibility, System and tools) · Updates and data, Experimental.
+
+## 9.0.27
+
+- **One "Corner icon" choice in Settings > Look and feel > Home touches** for the icon in the bottom-left corner of Home and the Switch 2 style pages:
+  - the controller icon
+  - a drawing of your handheld (this replaces the old "Your handheld in the corner" switch)
+  - on a ROG Ally, the ROG logo: in the text color (it turns dark on light styles by itself), always white, or always black for light styles and white footers.
+- The ROG logo choice on the device's General page stays and stays in step with this one.
+
+## 9.0.26
+
+- **My Device is back, as a section in Settings, just above Home.** Home is still where Settings opens.
+  - Move up to My Device and the whole device dashboard shows on the right, on one page: Overview (the device, its battery ring, processor, graphics, temperature and fan), Power and battery, System (memory, storage, display, network, sound, Windows) and More settings.
+  - The readings update every two seconds while it's shown, and stop when you move to another section or leave Settings.
+  - Every card still opens its own page (Task Manager, Battery, the device's settings and so on).
+  - In the Switch 2 style list there's a thin line under My Device, separating it from Home.
+
+## 9.0.25
+
+- **The Switch style now uses the Switch 2 sounds throughout.** Selecting, going back, switching pages, toggles and pop-ups use the Switch 2 sound set, as moving around already did.
+  - New installs start with it.
+  - Anyone on the Switch style who still had the old default ("classic") switches over once.
+  - A sound set you chose yourself is kept. You can still pick any set in Settings > Sound and music.
+
+## 9.0.24
+
+- **The Friends and News buttons are now off by default.** They're no longer on the home screen out of the box, and existing installs get them turned off once. Turn either back on in Settings > Home screen, or in Reorder the buttons.
+
+## 9.0.23
+
+- **Experimental: MSI Claw A8 support** (Ryzen Z2 Extreme, board MS-1T8K). SquareDeck recognizes the Claw A8, and its device section in Settings gets its own pages. Nothing here has been tested on a real Claw yet.
+  - **MSI Buttons:** choose what the **MSI button** and the **Quick Settings button** do, on a press and a hold. The choices are the same as the ROG Ally's buttons (open SquareDeck, task switcher, screenshot, recording, keyboard, night light and more), plus "MSI Center M". Out of the box, the MSI button opens SquareDeck, holding it opens the task switcher, and Quick Settings stays MSI's.
+    - The buttons are read from the Claw's firmware events (MSI_Event in WMI). Settings shows whether SquareDeck is listening, and the last button code it saw.
+    - **Take over the MSI button** (on by default) stops MSI Center M from opening as well. SquareDeck pauses MSI's launcher while it runs, closes MSI Center M after a minute if it's sitting hidden, and lets everything go when SquareDeck closes or the setting is turned off. Nothing of MSI's is changed or removed.
+  - **TDP through MSI's firmware:** the TDP helper (one Windows permission prompt) now sets the Claw's limits the way MSI Center M does: sustained 7–35 W, slow boost 9–50 W, fast boost 9–60 W, with the fan profile set to manual.
+    - It also gives MSI Center M the same values, so MSI's own re-apply after sleep or on the charger keeps your limit.
+    - If the helper was set up before this version, Performance > Advanced asks to set it up again. Until then it uses RyzenAdj.
+  - **Pages:** MSI Buttons, General, Performance (TDP, stats, CPU, the TDP helper), Update Center, Power Management, Audio and Connection. The Ally-only pages (lights, fans, sticks, calibration) don't appear on the Claw.
+  - Button codes and MSI's firmware commands come from the documentation of [Claw Control](https://github.com/mustafameh/claw-control) by mustafameh (MIT). No code was copied.
+
+## 9.0.22
+
+- **Device page tidied up** (Settings > your ROG Ally):
+  - **Smaller device picture.** The picture beside Control Mode was too big and ran past the edge of its card. Now the whole handheld fits, with room around it.
+  - **The page tiles look like buttons.** General, Performance, Update Center, Calibration, Power Management and Lighting each have a soft fill, a thin outline and an arrow on the right. They used to look like plain text. The Control Mode card has a matching outline and tint. Choosing a tile still shows your style's focus highlight and glow, and tiles press in slightly when tapped.
+
 ## 9.0.21
 
 - **Choose your in-game menu: the Xbox Game Bar widget or SquareDeck's own quick menu.** Settings > Controller and Game Bar widget > In-game menu. The widget stays the default.

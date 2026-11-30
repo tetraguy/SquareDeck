@@ -633,7 +633,7 @@ public partial class MainWindow
         {
             Settings.WidgetPromptIgnored = true;
             Settings.Save();
-            await AskAsync("Game Bar widget", "SquareDeck won't ask again. To install it later, go to Settings > Controller and Game Bar widget > Install the widget.", "OK");
+            await AskAsync("Game Bar widget", "SquareDeck won't ask again. To install it later, go to Settings > In-game menu and widget > Install the widget.", "OK");
         }
         // Later (or B): asked again the next time SquareDeck starts.
     }

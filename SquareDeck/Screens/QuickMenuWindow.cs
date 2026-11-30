@@ -823,7 +823,7 @@ public sealed class QuickMenuWindow : Window
         var names = Settings.WidgetQuickTiles.ToDictionary(t => t.Id, t => t.Name);
         Rows(ids.Where(names.ContainsKey).Select(id => MakeCell(TileGlyphs.GetValueOrDefault(id, "\uE713"), names[id],
             () => Request("action", new JsonObject { ["id"] = id }), on: () => TileOn(id), text: () => TileText(id))), 3, 84);
-        NoteText("These are the same tiles as the widget's Quick card: choose them in Settings > Controller and Game Bar widget > Widget quick settings.");
+        NoteText("These are the same tiles as the widget's Quick card: choose them in Settings > In-game menu and widget > Widget quick settings.");
     }
 
     private bool? TileOn(string id) => id switch
@@ -895,7 +895,7 @@ public sealed class QuickMenuWindow : Window
                 s.Save();
                 Then(() => _host.OpenGameBarWidget(), 300);
             }, text: () => "Game Bar"));
-        NoteText("Settings > Controller and Game Bar widget > In-game menu chooses between this menu and the Game Bar widget.");
+        NoteText("Settings > In-game menu and widget chooses between this menu and the Game Bar widget.");
     }
 
     // ---------------------------------------------------------------- looks

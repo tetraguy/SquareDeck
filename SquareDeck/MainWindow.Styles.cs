@@ -459,7 +459,7 @@ public partial class MainWindow
     private async Task ShowStyleLogoAsync(Game? game)
     {
         var actual = game?.Actual;
-        if (!UiStyles.Current.TitleLogo || actual == null || !actual.IsGame)
+        if (!(UiStyles.Current.TitleLogo || (UiLayouts.Active && UiId == "ps")) || actual == null || !actual.IsGame) // Console Home: the logo
         {
             _logoKey = null;
             StyleLogo.Visibility = Visibility.Collapsed;

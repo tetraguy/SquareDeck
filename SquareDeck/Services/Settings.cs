@@ -237,8 +237,9 @@ public sealed class Settings
     /// <summary>Corner radius of the game tiles: 0 square, 10 rounded, 22 round.</summary>
     public int TileCorner { get; set; }
 
-    /// <summary>"classic", "soft", "retro", or "custom" (sound files from <see cref="SoundFolder"/>).</summary>
-    public string SoundSet { get; set; } = "classic";
+    /// <summary>"classic", "soft", "retro", or "custom" (sound files from <see cref="SoundFolder"/>), or "pack:(folder)".</summary>
+    public string SoundSet { get; set; } = "pack:Switch 2 Sounds"; // 9.0.25: the Switch style's own (a new install starts on Switch)
+    public bool SwitchSounds925 { get; set; } // 9.0.25: the Switch style's interface sounds became the Switch 2 sounds
 
     public string SoundFolder { get; set; } = "";
 
@@ -399,12 +400,14 @@ public sealed class Settings
 
     /// <summary>Pages LB / RB skip over (they can still be opened from their buttons).</summary>
     public List<string> PagesOff { get; set; } = new() { "library", "captures", "music", "friends", "settings" };
-    public bool ShowFriendsButton { get; set; } = true;
+    /// <summary>The Friends button on the home screen (off by default since 9.0.24; on in Settings > Home screen).</summary>
+    public bool ShowFriendsButton { get; set; }
     public bool ShowExplorerButton { get; set; } = true;
 
-    /// <summary>The News button on the home screen.</summary>
-    public bool ShowNewsButton { get; set; } = true;
+    /// <summary>The News button on the home screen (off by default since 9.0.24; on in Settings > Home screen).</summary>
+    public bool ShowNewsButton { get; set; }
     public bool HomeButtons913 { get; set; } // 9.0.13: every home button on (My Device moved to Settings)
+    public bool HomeButtons924 { get; set; } // 9.0.24: Friends and News off by default
 
     /// <summary>
     /// 8.5.15: the home buttons were set once to the new defaults (Home, Favorites, Apps, Captures, Multimedia, Web
@@ -461,6 +464,11 @@ public sealed class Settings
 
     /// <summary>Ally button id ("ac", "mode-cc", ...) to action id (see AllyButtons.Actions).</summary>
     public Dictionary<string, string> AllyBindings { get; set; } = AllyButtons.DefaultBindings();
+
+    /// <summary>9.0.23: what the MSI Claw's OEM buttons do (MsiClaw.Buttons ids to AllyButtons action ids, plus "msicenter").</summary>
+    public Dictionary<string, string> ClawBindings { get; set; } = MsiClaw.DefaultBindings();
+    /// <summary>9.0.23: keep MSI Center M from also answering the MSI button while SquareDeck runs.</summary>
+    public bool ClawTakeOver { get; set; } = true;
     /// <summary>Buttons set up by pressing them: raw code ("147", "m166" with Mode held) to action. These come first.</summary>
     public Dictionary<string, string> AllyCodeBindings { get; set; } = new();
     /// <summary>The Ally button (an id from AllyButtons.Buttons) that opens the in-game quick menu; "" = off. (Was experimental; the name is kept so the setting carries over.)</summary>
@@ -790,6 +798,12 @@ public sealed class Settings
                         s.ShowMusicButton = s.ShowBrowserButton = s.ShowExplorerButton = s.ShowFriendsButton = s.ShowNewsButton = true;
                         s.HomeButtons913 = true;
                     }
+                    if (!s.HomeButtons924)
+                    {
+                        // 9.0.24: Friends and News start off; each can be turned on in Settings > Home screen.
+                        s.ShowFriendsButton = s.ShowNewsButton = false;
+                        s.HomeButtons924 = true;
+                    }
                     if (!s.TdpBoost8542)
                     {
                         s.TdpBoostWindow = "short"; // short bursts above the limit, as ASUS's own modes allow: no more sluggish menus
@@ -810,6 +824,17 @@ public sealed class Settings
                         // 9.0.3: the Switch style moves around with the Switch 2 sounds (moving the same as the other sounds before).
                         if (s.UiStyle == "switch" && string.IsNullOrEmpty(s.NavSoundSet)) s.NavSoundSet = "pack:Switch 2 Sounds";
                         s.NavSwitch2_903 = true;
+                    }
+                    if (!s.SwitchSounds925)
+                    {
+                        // 9.0.25: the Switch style uses the Switch 2 sounds for everything, moving around included (once; a
+                        // sound set chosen by hand other than the old default is kept).
+                        if (s.UiStyle is null or "" or "switch")
+                        {
+                            if (s.SoundSet is null or "" or "classic") s.SoundSet = "pack:Switch 2 Sounds";
+                            if (string.IsNullOrEmpty(s.NavSoundSet)) s.NavSoundSet = "pack:Switch 2 Sounds";
+                        }
+                        s.SwitchSounds925 = true;
                     }
                     if (!s.CloudIntro8533)
                     {
@@ -867,6 +892,8 @@ public sealed class Settings
                     }
                     s.AllyBindings ??= AllyButtons.DefaultBindings();
                     foreach (var (k, v) in AllyButtons.DefaultBindings()) s.AllyBindings.TryAdd(k, v);
+                    s.ClawBindings ??= MsiClaw.DefaultBindings();
+                    foreach (var (k, v) in MsiClaw.DefaultBindings()) s.ClawBindings.TryAdd(k, v);
                     // 7.3.25: the quick menu became the Game Bar widget.
                     foreach (var k in s.AllyBindings.Where(b => b.Value == "quickmenu").Select(b => b.Key).ToList()) s.AllyBindings[k] = "widget";
                     s.WidgetTheme ??= "squaredeck";

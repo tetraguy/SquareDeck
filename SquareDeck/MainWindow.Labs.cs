@@ -44,6 +44,12 @@ public partial class MainWindow
     private void InitLabs()
     {
         Labs.Init(Settings);
+        // 9.0.30: Experimental > UI layout is known only now (the home screen was first laid out just before this).
+        if (UiLayouts.Active)
+        {
+            if (UiLayouts.ForcesLight) Theme.Apply(Settings);
+            ApplyUiStyle();
+        }
         _ = Task.Run(Updater.CleanUpDownloads); // installers left from an update that's finished
         if (int.TryParse(Labs.Get("sticks.zone"), out var zone) && zone is >= 10 and <= 90) Gamepad.StickThreshold = (short)(32767 * zone / 100);
         Labs.Changed += OnLabChanged;
@@ -407,6 +413,7 @@ public partial class MainWindow
         if (index != _labsLastIndex) CompanionNoticeSelection();
         _labsLastIndex = index;
         if (CoverStyles.On) UpdateCoverPoses();
+        OnUiLayoutSelection(); // 9.0.30: Experimental > UI layout
         if (!Labs.On("genresound")) return;
         _genreTimer.Stop();
         _genreTimer.Start(); // waits a moment, so scrolling past tiles doesn't flip the music each step

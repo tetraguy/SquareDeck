@@ -55,7 +55,7 @@ public sealed class OnboardingScreen : Screen
         if (Handheld.IsHandheld) steps.Add(("device", AllyName()));
         steps.AddRange(new[]
         {
-            ("you", "You"), ("look", "Style"), ("sound", "Sound"), ("home", "Home screen"), ("controller", "Controller"),
+            ("you", "You"), ("look", "Style"), ("layout", "Layout"), ("sound", "Sound"), ("home", "Home screen"), ("controller", "Controller"),
             ("games", "Games"), ("companion", "Companion"), ("extras", "Extras"), ("ready", "Ready"),
         });
         Steps = steps.ToArray();
@@ -245,6 +245,7 @@ public sealed class OnboardingScreen : Screen
             "device" => DevicePage(),
             "you" => YouPage(),
             "look" => LookPage(),
+            "layout" => LayoutPage(),
             "sound" => SoundPage(),
             "home" => HomePage(),
             "controller" => ControllerPage(),
@@ -334,6 +335,34 @@ public sealed class OnboardingScreen : Screen
         t.HorizontalAlignment = HorizontalAlignment.Left;
         t.Margin = new Thickness(4, 4, 0, 6);
         return t;
+    }
+
+    /// <summary>
+    /// 9.0.33: how SquareDeck is arranged. A card for each UI layout with a drawing of its home screen in the style just
+    /// chosen; picking one switches Home to it behind setup straight away. Changeable later in Settings > Home screen.
+    /// </summary>
+    private FrameworkElement LayoutPage()
+    {
+        var (page, body) = Page("Layout", "How Home and the rest of SquareDeck are arranged. Every layout has the same things in it: your games, " +
+                                          "their details, the buttons and the status icons, just in different places. The Game library, Settings and the other pages follow it.");
+        var wrap = new WrapPanel();
+        string current = UiLayouts.Current;
+        foreach (var layout in UiLayouts.All)
+        {
+            var l = layout;
+            var picture = UiLayoutScreen.Preview(l.Id);
+            wrap.Children.Add(Card(picture, 236, 133, l.Name, l.Id == current, () =>
+            {
+                if (l.Id == UiLayouts.Current) return;
+                UiSound.Select();
+                UiLayouts.Choose(l.Id);
+                Host.ApplyLook();
+                Go(_step, keep: true);
+            }, "layout:" + l.Id, l.About));
+        }
+        body.Children.Add(wrap);
+        body.Children.Add(Note("Classic is the layout SquareDeck has always had. Change it any time in Settings > Home screen > UI layout."));
+        return page;
     }
 
     /// <summary>A picture card with its name under it. The chosen one carries a tick in the highlight color.</summary>
@@ -1245,6 +1274,7 @@ public sealed class OnboardingScreen : Screen
         if (Handheld.IsHandheld)
             Chosen("\uE781", "Lights", StyleLights.On ? "Match the UI style" : AllyControl.LightModes.FirstOrDefault(m => m.Id == s.AllyLights).Name ?? "As they are", "device");
         Chosen("\uE790", "Style", UiStyles.Current.Name, "look");
+        Chosen("\uE8A1", "Layout", UiLayouts.CurrentLayout.Name, "layout");
         Chosen("\uE767", "Sound", !s.UiSounds ? "Silent" : s.NavSoundSet.Length > 0 ? UiSound.SetName(s.NavSoundSet) : UiSound.SetName(s.SoundSet), "sound");
         Chosen("\uE8D6", "Music", BackgroundMusic.NameOf(s.MenuMusic), "sound");
         Chosen("\uE80F", "Covers", CoverStyles.On ? CoverStyles.Shapes.FirstOrDefault(x => x.Id == CoverStyles.Read("home").Shape).Name ?? "Rounded" : "Rounded", "home");

@@ -26,7 +26,7 @@ public enum HandheldControl
 }
 
 /// <summary>How SquareDeck talks to the device's firmware: ASUS's, or none (any other PC).</summary>
-public enum HandheldVendor { Generic, Asus }
+public enum HandheldVendor { Generic, Asus, Msi }
 
 /// <summary>
 /// A ROG Ally SquareDeck recognizes (8.5.81: SquareDeck is made for ASUS's handhelds only), by the motherboard's maker
@@ -40,6 +40,8 @@ public sealed record HandheldModel(
 public static class Handheld
 {
     private static readonly string[] Asus = { "ASUSTEK COMPUTER INC." };
+    // 9.0.23: declared before Models, which uses it (static fields are set up in order).
+    private static readonly string[] Msi = { "MICRO-STAR INTERNATIONAL CO., LTD.", "MICRO-STAR INTERNATIONAL CO.,LTD", "MSI" };
 
     private const HandheldControl AllyControls = HandheldControl.FirmwareTdp | HandheldControl.PowerModes | HandheldControl.FanCurves
         | HandheldControl.ChargeLimit | HandheldControl.Lights | HandheldControl.Buttons | HandheldControl.Sensors;
@@ -52,6 +54,9 @@ public static class Handheld
         new("ASUS", "ROG Xbox Ally", false, 6, 15, 20, HandheldVendor.Asus, AllyControls, Asus, new[] { "RC73YA" }),
         new("ASUS", "ROG Ally X", false, 5, 15, 30, HandheldVendor.Asus, AllyControls, Asus, new[] { "RC72LA" }),
         new("ASUS", "ROG Ally", false, 5, 15, 30, HandheldVendor.Asus, AllyControls, Asus, new[] { "RC71L" }),
+        // 9.0.23, experimental: the MSI Claw A8 (Ryzen Z2 Extreme, board MS-1T8K). Its two OEM buttons and the TDP (through
+        // MSI's firmware, by the TDP helper) only; see MsiClaw.cs. MSI rates it 8-35 W.
+        new("MSI", "MSI Claw A8", false, 8, 20, 35, HandheldVendor.Msi, HandheldControl.Buttons, Msi, new[] { "MS-1T8K" }, ProcessorHas: "Z2"),
     };
 
     private const string BiosKey = @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS";

@@ -53,14 +53,28 @@ public sealed class MyDeviceScreen : ListScreen
     /// headings and flat rows, all in the UI style's colors.
     /// </summary>
     private readonly bool _s2 = Labs.On("s2device");
+    /// <summary>9.0.26: shown inside Settings (My Device, above Home): every section on one page, no chrome of its own.</summary>
+    private readonly bool _embedded;
     private readonly StackPanel _s2Nav = new() { Margin = new Thickness(0, 6, 0, 10) };
     private readonly StackPanel _s2Under = new() { Margin = new Thickness(40, 0, 18, 14) };
     private string _section = "overview";
     private static readonly (string Id, string Name)[] S2Sections = { ("overview", "Overview"), ("power", "Power and battery"), ("system", "System"), ("more", "More settings") };
 
-    public MyDeviceScreen() : base("My Device")
+    public MyDeviceScreen() : this(false) { }
+
+    /// <param name="embedded">9.0.26: for Settings' My Device section (see <see cref="Embed"/>).</param>
+    internal MyDeviceScreen(bool embedded) : base("My Device")
     {
         _timer.Tick += (_, _) => Refresh();
+        _embedded = embedded;
+        if (embedded)
+        {
+            _s2 = true; // the Switch 2 cards and headings, like Settings around it
+            Rows.Width = double.NaN;
+            Rows.HorizontalAlignment = HorizontalAlignment.Stretch;
+            Rows.Margin = new Thickness(0, 0, 0, 16);
+            return;
+        }
         if (!_s2) return;
         Rows.Width = double.NaN;
         Rows.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -81,6 +95,34 @@ public sealed class MyDeviceScreen : ListScreen
         var card = new SolidColorBrush(Switch2Settings.Card);
         card.Freeze();
         Resources["CircleBrush"] = card;
+        Rows.Resources["CircleBrush"] = card; // also when the rows are shown inside Settings
+    }
+
+    /// <summary>
+    /// 9.0.26: the whole page (Overview, Power and battery, System, More settings, one after another) as a panel for
+    /// Settings to show on its right, kept up to date every two seconds until <see cref="StopEmbedded"/>. Rebuilt each
+    /// time it's asked for; the focus is left where it is.
+    /// </summary>
+    internal FrameworkElement Embed(MainWindow host)
+    {
+        Host = host;
+        if (RowsScroll.Content == Rows) RowsScroll.Content = null;
+        (Rows.Parent as Panel)?.Children.Remove(Rows);
+        ApplyS2Cards();
+        _monitor ??= new HardwareMonitor();
+        SuppressAutoFocus = true;
+        Rebuild();
+        SuppressAutoFocus = false;
+        _timer.Start();
+        return Rows;
+    }
+
+    /// <summary>9.0.26: Settings moved off My Device (or closed): stop reading the sensors.</summary>
+    internal void StopEmbedded()
+    {
+        _timer.Stop();
+        _monitor?.Dispose();
+        _monitor = null;
     }
 
     private void BuildS2Nav()
@@ -125,7 +167,7 @@ public sealed class MyDeviceScreen : ListScreen
     {
         if (!_s2) return;
         Switch2Settings.Restyle(Rows);
-        BuildS2Nav();
+        if (!_embedded) BuildS2Nav();
     }
 
     private bool _opened;
@@ -182,51 +224,73 @@ public sealed class MyDeviceScreen : ListScreen
 
         Section("Live");
         var live = new WrapPanel();
-        GaugeTile(live, "cpu", "", "Processor", () => Host.Push(new TaskManagerScreen()));
-        GaugeTile(live, "gpu", "", "Graphics", () => Host.Push(new TaskManagerScreen()));
-        GaugeTile(live, "temp", "", "Temperature", () => Host.Push(SettingsScreen.AllyPage("performance", "fans")));
-        GaugeTile(live, "fans", "", "Fan", () => Host.Push(SettingsScreen.AllyPage("performance", "fans")));
+        GaugeTile(live, "cpu", "\uE950", "Processor", () => Host.Push(new TaskManagerScreen()));
+        GaugeTile(live, "gpu", "\uE7F4", "Graphics", () => Host.Push(new TaskManagerScreen()));
+        GaugeTile(live, "temp", "\uE9CA", "Temperature", () => Host.Push(SettingsScreen.AllyPage("performance", "fans")));
+        GaugeTile(live, "fans", "\uE9F5", "Fan", () => Host.Push(SettingsScreen.AllyPage("performance", "fans")));
         Rows.Children.Add(live);
 
         Section("Power");
         var power = new WrapPanel();
-        CardTile(power, "draw", "", "Power draw", () => Host.Push(new BatteryScreen()), graph: true);
-        CardTile(power, "health", "", "Battery health", () => Host.Push(new BatteryScreen()), bar: true);
-        CardTile(power, "drain", "", "Battery pace", () => Host.Push(new BatteryScreen()));
-        CardTile(power, "tdp", "", "Power limit", () => Host.Push(SettingsScreen.TdpPage()));
-        CardTile(power, "pad", "", "Controller", () => Host.Push(new SettingsScreen("controller")));
-        CardTile(power, "brightness", "", "Brightness", () => Host.Push(new QuickSettingsScreen()), bar: true);
+        CardTile(power, "draw", "\uE945", "Power draw", () => Host.Push(new BatteryScreen()), graph: true);
+        CardTile(power, "health", "\uEBB5", "Battery health", () => Host.Push(new BatteryScreen()), bar: true);
+        CardTile(power, "drain", "\uE8EF", "Battery pace", () => Host.Push(new BatteryScreen()));
+        CardTile(power, "tdp", "\uEC4A", "Power limit", () => Host.Push(SettingsScreen.TdpPage()));
+        CardTile(power, "pad", "\uE7FC", "Controller", () => Host.Push(new SettingsScreen("controller")));
+        CardTile(power, "brightness", "\uE706", "Brightness", () => Host.Push(new QuickSettingsScreen()), bar: true);
         Rows.Children.Add(power);
 
         Section("System");
         var system = new WrapPanel();
-        CardTile(system, "memory", "", "Memory", () => Host.Push(new TaskManagerScreen()), bar: true, graph: true);
+        CardTile(system, "memory", "\uE964", "Memory", () => Host.Push(new TaskManagerScreen()), bar: true, graph: true);
         foreach (var drive in Drives())
         {
             var root = drive.RootDirectory.FullName;
-            CardTile(system, "drive:" + drive.Name, "", "Storage  " + drive.Name.TrimEnd('\\'), () => Host.Push(new ExplorerScreen(root)), bar: true);
+            CardTile(system, "drive:" + drive.Name, "\uEDA2", "Storage  " + drive.Name.TrimEnd('\\'), () => Host.Push(new ExplorerScreen(root)), bar: true);
         }
-        CardTile(system, "display", "", "Display", () => Host.Push(new SettingsScreen("look")));
-        CardTile(system, "network", "", "Network", () => Host.Push(new SettingsScreen("connections")));
-        CardTile(system, "sound", "", "Sound", () => Host.Push(new SettingsScreen("sound")), bar: true);
-        CardTile(system, "windows", "", "Windows", () => Host.Push(new SettingsScreen("system")));
-        CardTile(system, "uptime", "", "On for", () => Host.Push(new SettingsScreen("system")));
+        CardTile(system, "display", "\uE7F4", "Display", () => Host.Push(new SettingsScreen("look")));
+        CardTile(system, "network", "\uE701", "Network", () => Host.Push(new SettingsScreen("connections")));
+        CardTile(system, "sound", "\uE767", "Sound", () => Host.Push(new SettingsScreen("sound")), bar: true);
+        CardTile(system, "windows", "\uE7F8", "Windows", () => Host.Push(new SettingsScreen("system")));
+        CardTile(system, "uptime", "\uE823", "On for", () => Host.Push(new SettingsScreen("system")));
         Rows.Children.Add(system);
 
         AddHeader("More");
         AddRow(Handheld.DisplayName + " Specific Settings", null, Ui.HandheldGlyph, click: () => Host.Push(new SettingsScreen("handheld")),
             subtitle: "TDP limit, lights, power modes, fans, charge limit and more for this device");
-        AddRow("Performance Boost and the overlay", null, "", click: () => Host.Push(new SettingsScreen("gaming")),
+        AddRow("Performance Boost and the overlay", null, "\uEC4A", click: () => Host.Push(new SettingsScreen("gaming")),
             subtitle: "Performance Boost, SquareDeck performance mode and the performance overlay, in Gaming");
-        AddRow("Battery", null, "", click: () => Host.Push(new BatteryScreen()), subtitle: "Battery saver, charging and usage");
+        AddRow("Battery", null, "\uE83F", click: () => Host.Push(new BatteryScreen()), subtitle: "Battery saver, charging and usage");
         _ticks = 0;
         Refresh();
     }
 
-    /// <summary>The Switch 2 style page: one section at a time.</summary>
+    /// <summary>The Switch 2 style page: one section at a time (inside Settings, all of them one after another).</summary>
     private void BuildS2()
     {
+        if (_embedded)
+        {
+            foreach (var (id, name) in S2Sections)
+            {
+                _section = id;
+                var title = Switch2Pages.PageTitle(name, null);
+                if (id != "overview" && title is FrameworkElement t) t.Margin = new Thickness(t.Margin.Left, 22, t.Margin.Right, t.Margin.Bottom);
+                Rows.Children.Add(title);
+                BuildS2Section();
+            }
+            _section = "overview";
+            _ticks = 0;
+            Refresh();
+            return;
+        }
         Rows.Children.Add(Switch2Pages.PageTitle(S2Sections.First(x => x.Id == _section).Name, null));
+        BuildS2Section();
+        _ticks = 0;
+        Refresh();
+    }
+
+    private void BuildS2Section()
+    {
         switch (_section)
         {
             case "overview":
@@ -291,8 +355,6 @@ public sealed class MyDeviceScreen : ListScreen
                 AddRow("Battery", null, "\uE83F", click: () => Host.Push(new BatteryScreen()), subtitle: "Battery saver, charging and usage");
                 break;
         }
-        _ticks = 0;
-        Refresh();
     }
 
     private static IEnumerable<DriveInfo> Drives()
@@ -378,12 +440,12 @@ public sealed class MyDeviceScreen : ListScreen
             chip.Background = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
             chips.Children.Add(chip);
         }
-        Chip("", info.CpuName + (info.Cores > 0 ? $"  ·  {info.Cores}C / {info.Threads}T" : ""));
-        if (info.Gpus.Count > 0) Chip("", info.Gpus[0].Name);
-        if (info.MemoryBytes > 0) Chip("", $"{info.MemoryBytes / 1073741824.0:0} GB {info.MemoryType}".Trim());
-        Chip("", WindowsVersion());
+        Chip("\uE950", info.CpuName + (info.Cores > 0 ? $"  ·  {info.Cores}C / {info.Threads}T" : ""));
+        if (info.Gpus.Count > 0) Chip("\uE7F4", info.Gpus[0].Name);
+        if (info.MemoryBytes > 0) Chip("\uE964", $"{info.MemoryBytes / 1073741824.0:0} GB {info.MemoryType}".Trim());
+        Chip("\uE7F8", WindowsVersion());
         string bios = Bios("BIOSVersion");
-        if (bios.Length > 0) Chip("", "BIOS " + bios);
+        if (bios.Length > 0) Chip("\uE90F", "BIOS " + bios);
         left.Children.Add(chips);
         Grid.SetColumn(left, 1);
         grid.Children.Add(left);

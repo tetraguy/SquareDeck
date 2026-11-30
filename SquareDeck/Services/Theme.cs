@@ -292,6 +292,8 @@ public static class Theme
         // Styles with only a dark palette are dark whatever the theme is set to.
         if (style.Dark != null && style.Light == null && settings.ThemeMode is not ("hc-dark" or "hc-light")) dark = true;
         if (style.ForceLight && settings.ThemeMode is not ("hc-dark" or "hc-light")) dark = false;
+        // 9.0.30: Experimental > UI layout > Minimal Light is light all through.
+        if (UiLayouts.ForcesLight && settings.ThemeMode is not ("hc-dark" or "hc-light")) dark = false;
         CurrentIsDark = dark;
 
         // Windows' own accessibility settings count too: high contrast thickens the highlight, and "Animation
@@ -321,7 +323,7 @@ public static class Theme
         }
 
         // OLED: true black, so those pixels are switched off entirely.
-        bool oled = EffectiveMode(settings) == "oled";
+        bool oled = EffectiveMode(settings) == "oled" && !UiLayouts.ForcesLight;
         Set("BgBrush", oled ? "#000000" : dark ? "#2D2D2D" : "#EBEBEB");
         Set("FgBrush", dark ? "#FFFFFF" : "#2D2D2D");
         Set("SubtleBrush", oled ? "#A0A0A0" : dark ? "#B4B4B4" : "#6B6B6B");

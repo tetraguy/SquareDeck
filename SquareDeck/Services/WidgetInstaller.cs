@@ -252,7 +252,7 @@ public static class WidgetInstaller
         catch (OperationCanceledException)
         {
             Report(current, "failed", "Cancelled");
-            return (false, "Cancelled. The widget can be installed any time from Settings > Controller and Game Bar widget > Install the widget.");
+            return (false, "Cancelled. The widget can be installed any time from Settings > In-game menu and widget > Install the widget.");
         }
         catch (Exception ex)
         {

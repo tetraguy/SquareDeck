@@ -38,7 +38,7 @@ public partial class MainWindow
     private void AddWidgetEight(JsonObject state)
     {
         var on = WidgetLabs.Where(Labs.On).ToList();
-        // 9.0.17: the Launch and Favorites cards can be hidden in Settings > Controller and Game Bar widget > Widget cards,
+        // 9.0.17: the Launch and Favorites cards can be hidden in Settings > In-game menu and widget > Widget cards,
         // like the others (the widget shows them while their switch is in this list).
         var sections = Settings.WidgetSections ?? new List<string>(Settings.WidgetSectionIds);
         if (!sections.Contains("launch")) on.Remove("wapps");

@@ -124,7 +124,7 @@ public static class Switch2Pages
     /// </summary>
     public static Grid Shell(UIElement nav, UIElement page, UIElement? underNav = null, double navWidth = 272)
     {
-        var left = new Grid { Width = navWidth };
+        var left = new Grid { Width = UiLayoutPages.NavWidth(navWidth) }; // 9.0.31: Experimental > UI layout
         left.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         left.Children.Add(nav is ScrollViewer ? nav : new ScrollViewer
@@ -149,6 +149,7 @@ public static class Switch2Pages
         grid.Children.Add(divider);
         Grid.SetColumn(page, 2);
         grid.Children.Add(page);
+        UiLayoutPages.Dress(grid, left, divider, page);
         return grid;
     }
 

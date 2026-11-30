@@ -300,6 +300,9 @@ public abstract class Screen : UserControl
         foreach (var old in root.Children.OfType<FrameworkElement>().Where(e => e.Tag as string == "page-backdrop").ToList()) root.Children.Remove(old);
         _wallpaperLayer = _wallpaperScrim = null;
         AddBackdrop(root);
+        // A UI layout chosen while the page is open: its decorations change too (the rail's room for itself comes when it reopens).
+        foreach (var old in root.Children.OfType<FrameworkElement>().Where(e => e.Tag as string == "ui-layout-dress").ToList()) root.Children.Remove(old);
+        DressForUiLayout(root);
     }
 
     /// <summary>Standard full-page layout: title bar with a Back button, body, and a hint footer.</summary>
@@ -325,10 +328,11 @@ public abstract class Screen : UserControl
         };
         Grid.SetRowSpan(_backdrop, 3);
         root.Children.Add(_backdrop);
+        double shift = DressForUiLayout(root); // 9.0.30: Experimental > UI layout
 
         // The title, as the look draws it (Settings > Themes): bold, thin spaced capitals, or large and light.
         var design = Looks.Current.Design;
-        var header = new DockPanel { Margin = new Thickness(side, 30, side, 0), VerticalAlignment = VerticalAlignment.Top };
+        var header = new DockPanel { Margin = new Thickness(side + shift, 30, side, 0), VerticalAlignment = VerticalAlignment.Top };
         if (design.HeaderClock) header.Children.Add(HeaderClock());
         _titleText = design.Title switch
         {
@@ -342,7 +346,7 @@ public abstract class Screen : UserControl
         header.Children.Add(_titleText);
         root.Children.Add(header);
 
-        var bodyHost = new Grid { Margin = new Thickness(side, 0, side, 12) };
+        var bodyHost = new Grid { Margin = new Thickness(side + shift, 0, side, 12) };
         _bodyHost = bodyHost;
         bodyHost.Children.Add(body);
         Grid.SetRow(bodyHost, 1);
@@ -371,6 +375,134 @@ public abstract class Screen : UserControl
 
     private Grid? _bodyHost;
     private Grid? _footer;
+
+    /// <summary>
+    /// Experimental > UI layout (9.0.30): every page gets a touch of the home screen's layout behind its title, so the
+    /// whole app reads as one: Side Rail's slim rail, Hero Spotlight's glow, Bento Grid's card, Coverflow's floor,
+    /// Library List's tab bar, Diagonal Split's slanted band and Arc Dock's arc. Minimal Light's light colors come from
+    /// the theme. Returns how far the title and body move right (the rail).
+    /// </summary>
+    private double DressForUiLayout(Grid root)
+    {
+        if (!UiLayouts.Active || !UiLayouts.PagesFollow) return 0;
+        var accent = (Application.Current.Resources["AccentBrush"] as System.Windows.Media.SolidColorBrush)?.Color ?? System.Windows.Media.Colors.SteelBlue;
+        System.Windows.Media.Color A(byte alpha) => System.Windows.Media.Color.FromArgb(alpha, accent.R, accent.G, accent.B);
+        void Add(FrameworkElement e, int row = 0, int span = 3)
+        {
+            e.IsHitTestVisible = false;
+            e.Tag = "ui-layout-dress";
+            Grid.SetRow(e, row);
+            Grid.SetRowSpan(e, span);
+            // Just above the backdrop, under the title and the page.
+            int at = _backdrop != null && root.Children.Contains(_backdrop) ? root.Children.IndexOf(_backdrop) + 1 : 0;
+            root.Children.Insert(at, e);
+        }
+        switch (UiLayouts.Current)
+        {
+            case "rail":
+            {
+                var rail = new Border { Width = 46, HorizontalAlignment = HorizontalAlignment.Left, Opacity = 0.85,
+                                        BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(0, 0, 1, 0) };
+                rail.SetResourceReference(Border.BackgroundProperty, "CircleBrush");
+                Add(rail, 0, 2);
+                var mark = new Border { Width = 4, Height = 34, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left,
+                                        VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 36, 0, 0), Background = new System.Windows.Media.SolidColorBrush(accent) };
+                Add(mark, 0, 1);
+                return 40;
+            }
+            case "hero":
+                Add(new System.Windows.Shapes.Ellipse { Width = 900, Height = 360, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                                                        Margin = new Thickness(-300, -200, 0, 0),
+                                                        Fill = new System.Windows.Media.RadialGradientBrush(A(0x50), A(0x00)) });
+                return 0;
+            case "bento":
+            {
+                var card = new Border { CornerRadius = new CornerRadius(22), Margin = new Thickness(40, 18, 40, 4), Opacity = 0.55 };
+                card.SetResourceReference(Border.BackgroundProperty, "CircleBrush");
+                Add(card, 0, 1);
+                return 0;
+            }
+            case "coverflow":
+            {
+                var floor = new Border { Height = 160, VerticalAlignment = VerticalAlignment.Bottom,
+                                         Background = new System.Windows.Media.LinearGradientBrush(A(0x00), A(0x26), 90) };
+                Add(floor, 1, 2);
+                return 0;
+            }
+            case "list":
+            {
+                var bar = new Border { Height = 4, Width = 72, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left,
+                                       VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(62, 0, 0, 10), Background = new System.Windows.Media.SolidColorBrush(accent) };
+                Add(bar, 0, 1);
+                var line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 40, 11), Opacity = 0.18 };
+                line.SetResourceReference(Border.BackgroundProperty, "FgBrush");
+                Add(line, 0, 1);
+                return 0;
+            }
+            case "diagonal":
+                Add(new System.Windows.Shapes.Polygon
+                {
+                    Points = { new Point(0, 0), new Point(560, 0), new Point(500, 104), new Point(0, 104) },
+                    Fill = new System.Windows.Media.LinearGradientBrush(A(0x48), A(0x08), 0)
+                }, 0, 1);
+                return 0;
+            case "cinema":
+            {
+                // A film's letterbox: dark bands fading in at the top and bottom.
+                Add(new Border { Height = 120, VerticalAlignment = VerticalAlignment.Top,
+                                 Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromArgb(0x90, 0, 0, 0), System.Windows.Media.Color.FromArgb(0, 0, 0, 0), 90) }, 0, 2);
+                Add(new Border { Height = 140, VerticalAlignment = VerticalAlignment.Bottom,
+                                 Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromArgb(0, 0, 0, 0), System.Windows.Media.Color.FromArgb(0x90, 0, 0, 0), 90) }, 1, 2);
+                return 0;
+            }
+            case "ps":
+                // A soft glow from the top left and a fine line under the title.
+                Add(new System.Windows.Shapes.Ellipse { Width = 1000, Height = 420, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                                                        Margin = new Thickness(-360, -220, 0, 0), Fill = new System.Windows.Media.RadialGradientBrush(A(0x40), A(0x00)) });
+                Add(new Border { Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(62, 0, 62, 6), Opacity = 0.25,
+                                 Background = System.Windows.Media.Brushes.White }, 0, 1);
+                return 0;
+            case "xbox":
+                // A thin band of the highlight color along the very top.
+                Add(new Border { Height = 3, VerticalAlignment = VerticalAlignment.Top, Background = new System.Windows.Media.LinearGradientBrush(A(0xE0), A(0x10), 0) }, 0, 1);
+                return 0;
+            case "bigpicture":
+            {
+                // A darker title bar across the top.
+                var bar = new Border { Opacity = 0.8 };
+                bar.SetResourceReference(Border.BackgroundProperty, "CircleBrush");
+                Add(bar, 0, 1);
+                return 0;
+            }
+            case "stack":
+                // A small fanned deck in the top right corner.
+                for (int k = 2; k >= 0; k--)
+                {
+                    var card = new Border { Width = 70, Height = 70, CornerRadius = new CornerRadius(10), HorizontalAlignment = HorizontalAlignment.Right,
+                                            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 22 + k * 3, 70 - k * 16, 0), Opacity = 0.5 - k * 0.12,
+                                            Background = new System.Windows.Media.SolidColorBrush(A(0xA0)), RenderTransformOrigin = new Point(0.5, 1),
+                                            RenderTransform = new System.Windows.Media.RotateTransform(k * 9) };
+                    Add(card, 0, 1);
+                }
+                return 0;
+            case "wall":
+            {
+                // A row of small squares under the title, like the top of the wall of covers.
+                var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 62, 14) };
+                for (int i = 0; i < 9; i++)
+                    row.Children.Add(new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(3), Margin = new Thickness(3, 0, 3, 0),
+                                                  Background = new System.Windows.Media.SolidColorBrush(A((byte)(i == 0 ? 0xE0 : 0x40))) });
+                Add(row, 0, 1);
+                return 0;
+            }
+            case "arc":
+                Add(new System.Windows.Shapes.Ellipse { Width = 2400, Height = 2400, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+                                                        Margin = new Thickness(-1000, 520, -1000, 0), Stroke = new System.Windows.Media.SolidColorBrush(A(0x50)), StrokeThickness = 1.5,
+                                                        Fill = new System.Windows.Media.RadialGradientBrush(A(0x20), A(0x00)) }, 0, 3);
+                return 0;
+        }
+        return 0;
+    }
 
     /// <summary>Takes the colors of the UI style in use again (it may have just been changed, from Themes).</summary>
     protected void RefreshSwitch2Colors()

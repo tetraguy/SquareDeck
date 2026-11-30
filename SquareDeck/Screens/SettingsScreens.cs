@@ -16,20 +16,27 @@ public sealed partial class SettingsScreen : ListScreen
 {
     private static readonly (string Id, string Name, string Glyph, string About)[] Categories =
     {
+        // 9.0.26: My Device, above Home: the device's dashboard (overview, power and battery, system, more) on the right.
+        ("mydevice", "My Device", Ui.HandheldGlyph, "Your device at a glance: live readings, power and battery, memory, storage and more"),
         ("overview", "Home", "\uE80F", "Your profile, your device at a glance, and the settings people change most"),
         // 9.0.12: right under Home, so Wi-Fi and Bluetooth are a press away (they were in Network and browser).
         ("connections", "Connections", "\uE701", "Wi-Fi, Bluetooth, quick settings, the network speed test and troubleshooting"),
         ("looks", "Themes", "\uE771", "Pick one of {styles} ready-made styles or create your own"),
-        ("look", "Look and feel", "\uE790", "Colors, wallpaper and themes, the top bar and home screen buttons"),
-        ("home", "Home screen", "\uE8A9", "The games row, animations, screen saver, starting and closing"),
+        // 9.0.28: Look and feel is the look of everything (colors, background, font, the top bar, the display); what's
+        // on Home (game art and covers, the corner icon) moved to Home screen.
+        ("look", "Look and feel", "\uE790", "Colors, background, font, your profile picture, the top bar and the display"),
+        ("home", "Home screen", "\uE8A9", "The games row and its buttons, game art and covers, animations, screen saver, starting and closing"),
         ("sound", "Sound and music", "\uE767", "Interface sounds, menu music, the Multimedia page and sound output"),
         ("gaming", "Gaming", "\uE768", "Launching games, while you play, Performance Boost, the overlay, cloud gaming"),
         ("library", "Library and stores", "\uE8F1", "Library layout and stores, achievements, play time, service keys"),
-        ("controller", "Controller and Game Bar widget", "\uE7FC", "Buttons, vibration, typing, the Game Bar widget, handheld buttons"),
+        // 9.0.28: the controller and the in-game menu are two sections now (the in-game menu, its summon buttons and
+        // the Game Bar widget had grown to half of Controller).
+        ("controller", "Controller", "\uE7FC", "Button names and pictures, LB / RB pages, vibration, testing, typing and the handheld's buttons"),
+        ("ingame", "In-game menu and widget", "\uE8A7", "Summon buttons, SquareDeck's quick menu or the Xbox Game Bar widget, and the widget's look and cards"),
         ("handheld", "{device}", Ui.HandheldGlyph, "TDP limit and processor power, lights, fans, battery care and buttons for this device"),
-        ("network", "Web browser", "\uE774", "SquareDeck's web browser: its button, links, tabs, home page, search engine and zoom"),
+        // 9.0.28: the web browser joined Apps (it was a section of its own for a handful of settings).
+        ("apps", "Apps and web browser", "\uE71D", "Installed apps, startup and default apps, and SquareDeck's web browser"),
         ("access", "Accessibility", "\uE776", "Seeing, motion, hearing, controls and timing, reading aloud"),
-        ("apps", "Apps", "\uE71D", "Installed apps: uninstall, repair, reset; startup and default apps"),
         ("system", "System and tools", "\uE7F8", "Notifications, disk cleanup, tools, Xbox mode, starting with Windows"),
         ("data", "Updates and data", "\uE777", "New versions, backup, downloaded art, start over"),
         ("experimental", "Experimental", "\uE9D9", "Features still being tried out. They may change or go away")
@@ -61,18 +68,20 @@ public sealed partial class SettingsScreen : ListScreen
     private static readonly Dictionary<string, (string Part, string[]? Groups)[]> Sections = new()
     {
         ["looks"] = new[] { ("looks", (string[]?)null) },
-        ["look"] = new[] { ("look", (string[]?)new[] { "Background", "Colors", "Font", "Your looks", "Profile", "Artwork" }), ("look", new[] { "Top bar", "Display", "Settings view and unlockables", "Switch 2 style pages", "Home touches" }) },
-        ["home"] = new[] { ("home", (string[]?)new[] { "Home row and buttons", "Buttons under the games", "Animations", "Covers and companion", "Moving background", "Screen saver", "Starting and closing" }) },
+        ["look"] = new[] { ("look", (string[]?)new[] { "Colors", "Background", "Font", "Your looks", "Profile" }), ("look", new[] { "Top bar", "Display", "Settings view and unlockables", "Switch 2 style pages", "Unlockables" }) },
+        // 9.0.28: game art, covers and the corner icon sit with the rest of Home (Artwork and Home touches came from Look and feel).
+        ["home"] = new[] { ("home", (string[]?)new[] { "Home row and buttons", "Buttons under the games" }), ("look", new[] { "Artwork" }), ("home", new[] { "Covers and companion" }),
+                           ("look", new[] { "Home touches" }), ("home", new[] { "Animations", "Moving background", "Screen saver", "Starting and closing" }) },
         ["sound"] = new[] { ("sound", (string[]?)null) },
-        ["gaming"] = new[] { ("games", (string[]?)new[] { "Launching games", "While playing" }), ("power", new[] { "Performance Boost", "Performance overlay" }), ("games", new[] { "Cloud gaming" }),
+        ["gaming"] = new[] { ("games", (string[]?)new[] { "Launching games", "While playing" }), ("power", new[] { "Charger", "Performance Boost", "Performance overlay" }), ("games", new[] { "Cloud gaming" }),
                              // On a PC that isn't a recognized handheld, the TDP (on a handheld it's in the handheld's own section).
                              ("power", new[] { "Processor power (TDP)", "Processor (Ryzen Z1 / Z2)", "TDP helper" }) },
         ["library"] = new[] { ("games", (string[]?)new[] { "Library and stores", "Store accounts", "Achievements, play time and captures", "Library and store features", "Pages and services", "Service keys" }) },
-        ["controller"] = new[] { ("controller", (string[]?)null) },
+        ["controller"] = new[] { ("controller", (string[]?)new[] { "Buttons", "Vibration and testing", "Typing", "Handheld buttons" }) },
+        ["ingame"] = new[] { ("controller", (string[]?)new[] { "Summon", "In-game menu", "Xbox Game Bar widget" }) },
         ["connections"] = new[] { ("network", (string[]?)new[] { "Connections", "Troubleshooting" }) },
-        ["network"] = new[] { ("network", (string[]?)new[] { "Web browser" }) },
         ["access"] = new[] { ("access", (string[]?)null) },
-        ["apps"] = new[] { ("apps", (string[]?)null) },
+        ["apps"] = new[] { ("apps", (string[]?)null), ("network", new[] { "Web browser" }) },
         ["system"] = new[] { ("system", (string[]?)null) },
         ["data"] = new[] { ("data", (string[]?)null) },
         ["experimental"] = new[] { ("experimental", (string[]?)null) },
@@ -83,6 +92,7 @@ public sealed partial class SettingsScreen : ListScreen
     private static string Upgrade(string id) => id switch
     {
         "games" => "gaming",
+        "network" => "apps", // 9.0.28: the web browser is in Apps and web browser
         // Power and performance is gone: its TDP is in the handheld's section (or Gaming elsewhere), the rest in Gaming.
         "power" => Handheld.IsHandheld ? "handheld" : "gaming",
         _ => id
@@ -129,7 +139,7 @@ public sealed partial class SettingsScreen : ListScreen
 
     /// <param name="allyPage">9.0.12: one of the device's Armoury Crate style pages (General, Performance, Lighting…), its tabs down the left.</param>
     internal SettingsScreen(string? category, string? allyPage)
-        : base(allyPage != null ? AllyTitle(allyPage) : "Settings", "{Select}  Select      {Back}  Back", PanesLayout())
+        : base(allyPage != null ? AllyTitle(allyPage) : "Settings", "{Select}  Select      {Back}  Back", PanesLayout(allyPage != null))
     {
         _allyPage = allyPage;
         if (allyPage != null) category = AllyFirstTab(allyPage, category);
@@ -178,7 +188,7 @@ public sealed partial class SettingsScreen : ListScreen
     /// </summary>
     private void BuildLayout()
     {
-        switch (LayoutId)
+        switch (_panes ? "panes" : LayoutId)
         {
             case "drawer":
                 Rows.Width = 880;
@@ -213,6 +223,7 @@ public sealed partial class SettingsScreen : ListScreen
     {
         get
         {
+            if (UiLayouts.SettingsOverride is { } follow) return follow; // 9.0.30: Experimental > UI layout
             if (Switch2Settings.On) return "panes"; // New Settings UI: sections on the left, as on the Switch 2
             var chosen = Labs.On("settingsview") ? Labs.Get("settings.layout", "auto") : "auto";
             return chosen == "auto" ? LookChrome.Design.Settings : chosen;
@@ -246,9 +257,10 @@ public sealed partial class SettingsScreen : ListScreen
     private readonly bool _panes;
 
     /// <summary>For looks with two panes: a grid with room on the left for the sections and the settings on the right.</summary>
-    private static Func<ScrollViewer, UIElement>? PanesLayout()
+    private static Func<ScrollViewer, UIElement>? PanesLayout(bool devicePage = false)
     {
-        if (LayoutId != "panes") return null;
+        // The device's own pages keep their tabs down the left whatever the UI layout's Settings view is (9.0.30).
+        if (LayoutId != "panes" && !(devicePage && Switch2Settings.On)) return null;
         return scroll =>
         {
             var grid = new Grid();
@@ -315,7 +327,12 @@ public sealed partial class SettingsScreen : ListScreen
 
     public override void OnResumed() => Rebuild(); // back on the setting that opened the page
 
-    public override void OnClosed() => _switchSoon.Stop();
+    public override void OnCovered() { base.OnCovered(); _device?.StopEmbedded(); }
+
+    public override void OnClosed() { _switchSoon.Stop(); _device?.StopEmbedded(); }
+
+    /// <summary>9.0.26: the My Device dashboard shown in the My Device section.</summary>
+    private MyDeviceScreen? _device;
 
     public override void FocusDefault()
     {
@@ -325,10 +342,10 @@ public sealed partial class SettingsScreen : ListScreen
 
     public override bool OnAction(NavAction action)
     {
-        // Themes: LT / RT step through its tabs (Legendary, Mythical, My own style, Unlockable).
+        // Themes: LT / RT step through its tabs (Themes, My own style, Unlockable).
         if (action is NavAction.LT or NavAction.RT && _category == "looks" && _group == null)
         {
-            string[] tabs = { "legendary", "mythical", "mine", "unlockable" };
+            string[] tabs = { "themes", "mine", "unlockable" };
             int at = Math.Max(0, Array.IndexOf(tabs, _stylesTab));
             _stylesTab = tabs[(at + (action == NavAction.RT ? 1 : -1) + tabs.Length) % tabs.Length];
             UiSound.Page();
@@ -474,7 +491,8 @@ public sealed partial class SettingsScreen : ListScreen
         Plain("Find a setting", "nav:search").Click += (_, _) => Host.Push(new SearchScreen(settingsOnly: true));
         Rule();
         // Groups, as the Switch 2 rules off its list.
-        var breaks = new HashSet<string> { "connections", "sound", "handheld", "access", "data" };
+        // 9.0.28: you and your device | connecting | how it looks and sounds | playing | apps and Windows | updates.
+        var breaks = new HashSet<string> { "overview", "connections", "sound", "handheld", "system", "data" };
         foreach (var c in VisibleCategories)
         {
             string id = c.Id;
@@ -535,7 +553,20 @@ public sealed partial class SettingsScreen : ListScreen
         MarkNav();
         if (_panes && !focusContent) return; // moving through the sections: the highlight stays on the left
         // The first setting (past the way back), or the first card on Settings home.
+        if (id == "mydevice") { FocusLater(FirstButtonIn(Rows)); return; }
         FocusLater(Rows.Children.OfType<Button>().Skip(id == "overview" || _panes ? 0 : 1).FirstOrDefault() ?? Rows.Children.OfType<Button>().FirstOrDefault());
+    }
+
+    /// <summary>9.0.26: the first button anywhere inside (My Device's tiles sit in panels, not straight in the rows).</summary>
+    private static Button? FirstButtonIn(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Button b && b.Focusable && b.IsEnabled) return b;
+            if (FirstButtonIn(child) is { } found) return found;
+        }
+        return null;
     }
 
     protected override void Build()
@@ -545,7 +576,17 @@ public sealed partial class SettingsScreen : ListScreen
         // The handheld's section only exists on a handheld; elsewhere its TDP settings are in Power and performance.
         if (_category == "handheld" && !Handheld.IsHandheld) _category = "gaming";
         var cat = VisibleCategories.FirstOrDefault(c => c.Id == _category);
-        if (cat.Id == null) { _category = "overview"; cat = Categories[0]; }
+        if (cat.Id == null) { _category = "overview"; cat = VisibleCategories.First(c => c.Id == "overview"); }
+        // 9.0.26: My Device: the device's whole dashboard, live while it's shown.
+        if (_category == "mydevice")
+        {
+            Rows.Children.Add(SectionHint(cat.About));
+            if (_indexing) return;
+            _device ??= new MyDeviceScreen(embedded: true);
+            Rows.Children.Add(_device.Embed(Host));
+            return;
+        }
+        _device?.StopEmbedded();
 
         // The top of a section is just its hint (what's in it); the section's name is already selected on the left.
         // Inside a group there's nothing up here: the group's own title is below. Organize keeps this first element.
@@ -679,7 +720,7 @@ public sealed partial class SettingsScreen : ListScreen
         {
             AddHeader("All settings");
             var wrap = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 8) };
-            foreach (var c in VisibleCategories.Skip(1))
+            foreach (var c in VisibleCategories.Where(c => c.Id != "overview"))
             {
                 var id = c.Id;
                 var cardFace = new StackPanel { Width = 220, Height = 132, Margin = new Thickness(12) };
@@ -706,7 +747,7 @@ public sealed partial class SettingsScreen : ListScreen
             return;
         }
         AddHeader("All settings");
-        foreach (var c in VisibleCategories.Skip(1))
+        foreach (var c in VisibleCategories.Where(c => c.Id != "overview"))
         {
             var id = c.Id;
             var row = AddRow(c.Name, null, c.Glyph, click: () => Show(id, focusContent: true), subtitle: c.About);
@@ -984,9 +1025,9 @@ public sealed partial class SettingsScreen : ListScreen
             Rebuild();
         }, subtitle: "Longer gives more time to read them");
         AddRow("Swap A and B, or other buttons", glyph: "\uE765", click: () => Show("controller", focusContent: true),
-            subtitle: "Which button selects and which goes back, in Controller and Game Bar widget");
+            subtitle: "Which button selects and which goes back, in Controller");
         AddRow("Vibration", s.RumbleStrength > 0 ? s.RumbleStrength + "%" : "Off", "\uE7FC", click: () => Show("controller", focusContent: true),
-            subtitle: "How strongly the controller buzzes, or off, in Controller and Game Bar widget");
+            subtitle: "How strongly the controller buzzes, or off, in Controller");
         AddRow("On-screen keyboard and typing (Windows)", glyph: "\uE765", click: () => ProcessUtil.Open("ms-settings:easeofaccess-keyboard"),
             subtitle: "Sticky keys, filter keys and the on-screen keyboard");
 
@@ -1010,7 +1051,8 @@ public sealed partial class SettingsScreen : ListScreen
             subtitle: "Off keeps your own theme, wallpaper, sounds, music and highlight color when you change style");
         // Basic: the styles drawn by SquareDeck (and yours). Advanced: styles made from UI kits, with their own
         // panels, buttons, switches, pointer and icons.
-        var tabList = new[] { ("legendary", "Legendary", "\uE734"), ("mythical", "Mythical", "\uE945"), ("mine", "My own style", "\uE70F"), ("unlockable", "Unlockable", "\uE72E") };
+        // 9.0.29: Legendary and Mythical are one tab, Themes (every ready-made style: the Mythical ones first, then the Legendary).
+        var tabList = new[] { ("themes", "Themes", "\uE771"), ("mine", "My own style", "\uE70F"), ("unlockable", "Unlockable", "\uE72E") };
         void GoTab(string tab)
         {
             if (_stylesTab == tab) return;
@@ -1057,41 +1099,41 @@ public sealed partial class SettingsScreen : ListScreen
         }
         if (!_switch2) Rows.Children.Add(tabs);
         const double W = 296;
-        if (_stylesTab is not ("mythical" or "unlockable" or "mine")) _stylesTab = "legendary"; // the old Basic and Advanced tabs
-        if (StyleGalleryScreen.On && !_pictureList && _stylesTab is "legendary" or "mythical")
+        if (_stylesTab is not ("unlockable" or "mine")) _stylesTab = "themes"; // the old Basic, Advanced, Legendary and Mythical tabs
+        if (StyleGalleryScreen.On && !_pictureList && _stylesTab == "themes")
         {
             // The style gallery (out of Experimental in 8.5.101): the styles are tried on the home screen itself;
             // the list of pictures is still here, one row away.
-            string tab = _stylesTab;
-            AddRow("Open the style gallery", UiStyles.Current.Name, "\uE771", click: () => StyleGalleryScreen.Open(Host, tab),
-                subtitle: "The " + (tab == "mythical" ? "Mythical" : "Legendary") + " styles in a row on the home screen: A previews one for real, A again keeps it, B puts yours back");
+            AddRow("Open the style gallery", UiStyles.Current.Name, "\uE771", click: () => StyleGalleryScreen.Open(Host, "all"),
+                subtitle: "Every style in a row on the home screen: A previews one for real, A again keeps it, B puts yours back");
             AddRow("Surprise me", null, "\uE8B1", subtitle: "Switch to a random style you're not using now", click: () =>
             {
-                var pool = tab == "mythical" ? UiStyles.MythicalInOrder() : UiStyles.LegendaryBasics.Concat(LegendaryKits);
-                var others = pool.Where(x => x.Id != s.UiStyle).ToList();
+                var others = ThemePool().Where(x => x.Id != s.UiStyle).ToList();
                 if (others.Count > 0) UseSwitchStyle(others[Random.Shared.Next(others.Count)]);
             });
             AddRow("Style schedule", Labs.On("styleschedule") ? "On" : "Off", "\uE823", subtitle: "A different style for mornings and nights or weekends, or a random Advanced style each day",
                 click: () => Host.Push(new StyleScheduleScreen()));
-            AddRow("See them as a list of pictures", null, "\uE8FD", subtitle: "The " + (tab == "mythical" ? "Mythical" : "Legendary") + " styles as cards here, the way they used to be chosen",
+            AddRow("See them as a list of pictures", null, "\uE8FD", subtitle: "Every style as cards here, Mythical first and then Legendary, the way they used to be chosen",
                 click: () => { _pictureList = true; UiSound.Select(); Rebuild(); });
             return;
         }
-        if (_pictureList && _stylesTab is "legendary" or "mythical")
+        if (_pictureList && _stylesTab == "themes")
             AddRow("Back to the style gallery", null, "\uE771", subtitle: "Try the styles on the home screen itself",
                 click: () => { _pictureList = false; UiSound.Select(); Rebuild(); });
-        if (_stylesTab == "mythical") { BuildAdvancedStyles(s, W, legendary: false, mythical: true); return; }
         if (_stylesTab == "unlockable") { BuildAdvancedStyles(s, W, legendary: false, unlockable: true); return; }
         if (_stylesTab == "mine") { BuildMyStyles(s, W); return; }
 
         AddRow("Surprise me", null, "\uE8B1", subtitle: "Switch to a random style you're not using now", click: () =>
         {
-            var others = UiStyles.LegendaryBasics.Concat(LegendaryKits).Where(x => x.Id != s.UiStyle).ToList();
+            var others = ThemePool().Where(x => x.Id != s.UiStyle).ToList();
             if (others.Count > 0) UseSwitchStyle(others[Random.Shared.Next(others.Count)]);
         });
         // Right under Surprise me, so it's easy to find: the page with the schedule and its on/off switch.
         AddRow("Style schedule", Labs.On("styleschedule") ? "On" : "Off", "\uE823", subtitle: "A different style for mornings and nights or weekends, or a random Advanced style each day",
             click: () => Host.Push(new StyleScheduleScreen()));
+
+        // 9.0.29: one Themes tab: the Mythical styles, then the Legendary ones below.
+        BuildAdvancedStyles(s, W, legendary: false, mythical: true);
 
         // Legendary (8.1.48): the styles once called Basic, then the ones once called Advanced (dressed in UI kits).
         var kits = LegendaryKits.ToList();
@@ -1192,7 +1234,10 @@ public sealed partial class SettingsScreen : ListScreen
 
     /// <summary>Which tab of Themes is showing: the Basic styles, the Advanced ones or the Legendary ones.</summary>
     private static bool _pictureList; // Themes showing the old list of pictures instead of the gallery row (8.5.101)
-    private static string _stylesTab = MyStyles.IsCustom(UiStyles.Current.Id) ? "mine" : UiStyles.Current.Unlock != null ? "unlockable" : UiStyles.IsMythical(UiStyles.Current.Id) ? "mythical" : "legendary";
+    private static string _stylesTab = MyStyles.IsCustom(UiStyles.Current.Id) ? "mine" : UiStyles.Current.Unlock != null ? "unlockable" : "themes";
+
+    /// <summary>9.0.29: every ready-made style in the Themes tab (Mythical and Legendary), for Surprise me.</summary>
+    private IEnumerable<UiStyle> ThemePool() => UiStyles.MythicalInOrder().Concat(UiStyles.LegendaryBasics).Concat(LegendaryKits);
 
     /// <summary>
     /// The Advanced tab (styles made from UI kits, each with a color choice where the kit has several) or the Legendary
@@ -1648,7 +1693,28 @@ public sealed partial class SettingsScreen : ListScreen
         AddFeaturePage("unlockables", "Unlockables", "Highlight colors and companion outfits you earn by playing, and the ones still locked");
 
         AddHeader("Home touches");
-        AddFeature("oemfooter");
+        // 9.0.27: one choice for the icon in the bottom-left corner: the controller, your handheld, or (on a ROG Ally)
+        // the ROG logo in the text color, white or black. The same ROG logo choice is also on the device's General page.
+        {
+            bool ally = AllyControl.IsAlly;
+            string rog = ally ? Ui.RogFooter : "off";
+            string current = rog != "off" ? "rog-" + rog : Labs.On("oemfooter") ? "handheld" : "controller";
+            var choices = new List<(string Id, string Name)> { ("controller", "Controller icon"), ("handheld", "Your handheld (" + Handheld.DisplayName + ")") };
+            if (ally) choices.AddRange(new[] { ("rog-auto", "ROG logo, in the text color"), ("rog-white", "ROG logo, white"), ("rog-black", "ROG logo, black (for light styles)") });
+            if (!Handheld.IsHandheld) choices[1] = ("handheld", "Your handheld");
+            AddRow("Corner icon", choices.FirstOrDefault(c => c.Id == current).Name ?? "Controller icon", "\uE7FC", click: async () =>
+            {
+                int at = await Host.AskAsync("Corner icon", "The icon in the bottom-left corner of Home and the Switch 2 style pages." +
+                    (ally ? " The ROG logo in the text color turns dark on light styles by itself; black and white stay as they are." : ""),
+                    choices.Select(c => (c.Id == current ? "\u2713 " : "") + c.Name).ToArray());
+                if (at < 0) return;
+                string pick = choices[at].Id;
+                if (ally) Ui.RogFooter = pick.StartsWith("rog-") ? pick[4..] : "off";
+                Labs.Set("oemfooter", pick == "handheld");
+                Host.RefreshFooterIcon();
+                Rebuild();
+            }, subtitle: ally ? "The controller icon, a drawing of your handheld, or the ROG logo (white, black, or following your style)" : "The controller icon, or a drawing of your handheld");
+        }
         AddFeature("plxcontinue");
         if (Labs.On("plxcontinue"))
             AddRow("Pause the parallax while a game runs", OnOff(MainWindow.ParallaxPausesInGames), "\uE769",
@@ -1674,6 +1740,11 @@ public sealed partial class SettingsScreen : ListScreen
 
     private void BuildHome(Settings s)
     {
+        // 9.0.33: out of Experimental.
+        AddHeader("Layout");
+        AddRow("UI layout", UiLayouts.CurrentLayout.Name, "\uE8A1", click: () => Host.Push(new UiLayoutScreen()),
+            subtitle: "How Home and the rest of SquareDeck are arranged: Classic or fourteen others, each with a picture of it");
+
         AddHeader("Home row and buttons");
         AddRow("Game art", UiStyles.TileArts.FirstOrDefault(x => x.Id == s.TileArt).Name ?? "Default", "\uE91B",
             click: () => Preview("Game art", "How games and apps look on the home row, in Favorites and in Apps. Choose one to use it.", UiStyles.TileArts,
@@ -1982,6 +2053,8 @@ public sealed partial class SettingsScreen : ListScreen
         AddHeader("This device");
         Rows.Children.Add(new HardwarePanel());
 
+        // 9.0.28: the charger check had no section showing it (it sat under "This device", which no section keeps).
+        AddHeader("Charger");
         AddFeature("charger");
         AddHeader("Performance Boost");
         AddRow("Performance Boost", OnOff(s.PerformanceBoost), "\uE945",
@@ -2589,7 +2662,7 @@ public sealed partial class SettingsScreen : ListScreen
         if (!pad) AddNote("SquareDeck couldn't find the Ally's controller settings device. These settings apply once it's found.");
         AddRow("Left side vibration", s.AllyVibration == 0 ? "Off" : s.AllyVibration + "%", "\uE7FC",
             click: () => _ = Strength("Left side vibration", s.AllyVibration, v => { if (s.AllyVibrationR < 0) s.AllyVibrationR = s.AllyVibration; s.AllyVibration = v; }),
-            subtitle: "The left motor's strength, for every game. SquareDeck's menu buzz is in Controller and Game Bar widget");
+            subtitle: "The left motor's strength, for every game. SquareDeck's menu buzz is in Controller");
         AddRow("Right side vibration", vibR == 0 ? "Off" : vibR + "%", "\uE7FC",
             click: () => _ = Strength("Right side vibration", vibR, v => s.AllyVibrationR = v), subtitle: "The right motor's strength");
 
@@ -3138,8 +3211,11 @@ public sealed partial class SettingsScreen : ListScreen
         AddRow("Player stats on game pages", OnOff(s.ShowPlayerStats), "\uE9D9",
             click: () => Toggle(() => s.ShowPlayerStats = !s.ShowPlayerStats),
             subtitle: "Players now and peaks, owner estimate, store data, monthly players and review history, with SteamDB's full page a press away");
-        AddRow("Library layout", LibraryScreen.Layouts.First(l => l.Id == s.LibraryLayout || (l.Id == "sidebar" && LibraryScreen.Layouts.All(x => x.Id != s.LibraryLayout))).Name, "\uE8A9",
-            click: ChooseLibraryLayout, subtitle: "How the Game library page is laid out: eleven to choose from");
+        string libraryLayout = UiLayouts.LibraryOverride ?? s.LibraryLayout;
+        AddRow("Library layout", LibraryScreen.Layouts.First(l => l.Id == libraryLayout || (l.Id == "sidebar" && LibraryScreen.Layouts.All(x => x.Id != libraryLayout))).Name, "\uE8A9",
+            click: ChooseLibraryLayout, subtitle: UiLayouts.LibraryOverride != null
+                ? $"Goes with the {UiLayouts.CurrentLayout.Name} UI layout (Experimental). Picking one here keeps yours instead"
+                : "How the Game library page is laid out: eleven to choose from");
         AddRow("Library view", s.LibraryView switch { "grid" => "Grid", "header" => "Rectangle", _ => "Square" }, "\uE8B9",
             click: () => { s.LibraryView = s.LibraryView switch { "square" => "grid", "grid" => "header", _ => "square" }; s.Save(); Rebuild(); },
             subtitle: "Square covers, tall grid art or wide store headers");
@@ -3425,7 +3501,8 @@ public sealed partial class SettingsScreen : ListScreen
                     if (blocked != null && !on) { _ = Host.AskAsync(feature.Name, "This PC doesn't report a motion sensor, so the covers can't follow its tilt.", "OK"); return; }
                     if (Labs.IsScoped(feature.Id)) { ToggleLab(feature.Id, feature.Name, Rebuild); return; }
                     Labs.Set(feature.Id, !on);
-                    if (feature.Id is "newsettings" or "settingsview")
+                    if (feature.Id == UiLayouts.Lab) Host.ApplyLook(); // 9.0.30: Home takes (or gives back) the chosen layout
+                    if (feature.Id is "newsettings" or "settingsview" or UiLayouts.Lab)
                     {
                         // The layout is set up when Settings opens: open it again, on this page.
                         Host.Pop(this);
@@ -3435,7 +3512,7 @@ public sealed partial class SettingsScreen : ListScreen
                     Rebuild();
                 }, subtitle: f.About);
                 if (on && Labs.IsScoped(f.Id)) AddScopeRow(f.Id, f.Name);
-                if (on && LabPage(f.Id) is { } open) AddRow("Open " + f.Name.ToLowerInvariant(), null, "\uE768", click: open);
+                if (on && LabPage(f.Id) is { } open) AddRow(f.Id == UiLayouts.Lab ? "Choose a UI layout" : "Open " + f.Name.ToLowerInvariant(), null, "\uE768", click: open);
             }
         }
     }
@@ -3485,6 +3562,7 @@ public sealed partial class SettingsScreen : ListScreen
         "epicaccount" => () => Host.Push(new StoreAccountScreen("Epic")),
         "xboxaccount" => () => Host.Push(new StoreAccountScreen("Xbox")),
         "settingsview" => ChooseLayout,
+        "uilayout" => () => Host.Push(new UiLayoutScreen()),
         "stylelights" => () => _ = Host.AskAsync("Lights match the UI style",
             $"{UiStyles.Current.Name} plays {StyleLights.NameFor(UiStyles.Current, Host.Settings)}, in its own colors. Each UI style has its own effect; " +
             "a style you made can have one of your choice in the style builder (Lights). Turning the lights off, and a game profile's own lights, still win.", "OK"),
@@ -3733,6 +3811,7 @@ public sealed partial class SettingsScreen : ListScreen
         var layouts = LibraryScreen.Layouts;
         int choice = await Host.AskAsync("Library layout", null, layouts.Select(l => l.Name).ToArray());
         if (choice < 0) return;
+        if (UiLayouts.LibraryOverride != null) UiLayouts.LibraryFollows = false; // 9.0.30: your pick wins over the UI layout's
         s.LibraryLayout = layouts[choice].Id;
         if (s.LibraryLayout == "showcase") s.LibraryView = "header"; // Showcase is rectangles
         s.Save();

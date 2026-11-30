@@ -304,6 +304,34 @@ public partial class MainWindow
         ApplyBackKeys(handle);
         if (want == _allyListening) return;
         _allyListening = AllyButtons.Listen(handle, want) && want;
+        ApplyClawButtons();
+    }
+
+    // ---------------------------------------------------------------- 9.0.23: the MSI Claw's buttons (experimental)
+
+    private bool _clawHooked;
+
+    /// <summary>Listens for the MSI Claw's MSI and Quick Settings buttons, and takes the MSI button from MSI Center M when chosen.</summary>
+    public void ApplyClawButtons()
+    {
+        if (!MsiClaw.IsClaw) return;
+        if (!_clawHooked)
+        {
+            _clawHooked = true;
+            MsiClaw.Pressed += (id, _) => Dispatcher.BeginInvoke(() => OnClawButton(id));
+            Closed += (_, _) => { MsiClaw.TakeOver(false); MsiClaw.Listen(false); };
+        }
+        var bindings = Settings.ClawBindings ??= MsiClaw.DefaultBindings();
+        bool any = bindings.Values.Any(v => !string.IsNullOrEmpty(v));
+        MsiClaw.Listen(any);
+        MsiClaw.TakeOver(any && Settings.ClawTakeOver && bindings.TryGetValue("msi", out var msi) && !string.IsNullOrEmpty(msi));
+    }
+
+    private void OnClawButton(string id)
+    {
+        if (!(Settings.ClawBindings ??= MsiClaw.DefaultBindings()).TryGetValue(id, out var action) || string.IsNullOrEmpty(action)) return;
+        if (action == "msicenter") { MsiClaw.OpenMsiCenter(); return; }
+        RunAllyAction(action);
     }
 
     // Adrenaline Hook: a game profile can show AMD Software's metrics overlay while that game runs. Its shortcut

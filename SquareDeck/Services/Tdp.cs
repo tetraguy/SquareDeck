@@ -92,6 +92,8 @@ public static class TdpControl
             var list = new List<string>();
             var vendor = Handheld.Vendor;
             if (vendor == HandheldVendor.Asus && AllyControl.IsAlly && AsusAcpi.Available) list.Add("asus");
+            // 9.0.23: the MSI Claw's own firmware, through the helper task (it needs administrator rights).
+            if (vendor == HandheldVendor.Msi && Installed && HelperHasMsi) list.Add("msi");
             if (!IsIntel && Installed) list.Add("ryzenadj");
             return list;
         }
@@ -107,6 +109,7 @@ public static class TdpControl
             if (options.Count == 0) return "";
             if (options.Contains(_settings.TdpMethod)) return _settings.TdpMethod;
             // No choice saved: RyzenAdj when it's set up (as before), else the first that works.
+            if (_settings.TdpMethod.Length == 0 && options.Contains("msi")) return "msi"; // on the Claw, MSI's firmware first
             if (_settings.TdpMethod.Length == 0 && options.Contains("ryzenadj")) return "ryzenadj";
             return options[0];
         }
@@ -116,6 +119,7 @@ public static class TdpControl
     {
         "asus" => "ASUS firmware",
         "ryzenadj" => "RyzenAdj",
+        "msi" => "MSI firmware",
         _ => "Not set up"
     };
 
@@ -346,7 +350,8 @@ public static class TdpControl
             var (slowLimit, fastLimit) = BoostLimits(watts);
             int mw = watts * 1000, slow = slowLimit * 1000, fast = fastLimit * 1000;
             int profile = s.RyzenProfile switch { "saving" => 1, "performance" => 2, _ => 0 };
-            string request = string.Join(' ', mw, fast, slow, s.TdpEnabled ? s.TdpTempLimit : 0, EffectiveBoost ? 1 : 0, EffectiveMaxCpu, profile);
+            // 9.0.23: an eighth number asks the helper to set the limits through the MSI Claw's firmware instead of RyzenAdj.
+            string request = string.Join(' ', mw, fast, slow, s.TdpEnabled ? s.TdpTempLimit : 0, EffectiveBoost ? 1 : 0, EffectiveMaxCpu, profile, method == "msi" ? 1 : 0);
             await ApplyCpuExtrasAsync(s);
             Directory.CreateDirectory(Settings.DataDir);
             await File.WriteAllTextAsync(RequestPath, request);
@@ -373,7 +378,7 @@ public static class TdpControl
             if (ok)
             {
                 AppliedWatts = watts > 0 ? watts : AppliedWatts;
-                LastResult = watts > 0 ? $"Applied {watts} W" : "Applied";
+                LastResult = watts > 0 ? $"Applied {watts} W" + (method == "msi" ? " (MSI firmware)" : "") : "Applied";
             }
             else
             {
@@ -435,7 +440,24 @@ public static class TdpControl
             try
             {
                 var script = Path.Combine(InstallDir, "apply-tdp.ps1");
-                return Installed && File.Exists(script) && !File.ReadAllText(script).Contains("SquareDeck-helper-v2");
+                if (!Installed || !File.Exists(script)) return false;
+                string text = File.ReadAllText(script);
+                // 9.0.23: on the MSI Claw the helper also needs the MSI firmware part.
+                return !text.Contains("SquareDeck-helper-v2") || (Handheld.Vendor == HandheldVendor.Msi && !text.Contains("SquareDeck-msi-v1"));
+            }
+            catch (Exception) { return false; }
+        }
+    }
+
+    /// <summary>9.0.23: the installed helper can set limits through the MSI Claw's firmware.</summary>
+    public static bool HelperHasMsi
+    {
+        get
+        {
+            try
+            {
+                var script = Path.Combine(InstallDir, "apply-tdp.ps1");
+                return File.Exists(script) && File.ReadAllText(script).Contains("SquareDeck-msi-v1");
             }
             catch (Exception) { return false; }
         }
@@ -622,7 +644,7 @@ public static class TdpControl
     private static string Ps(string text) => text.Replace("'", "''");
 
     private static string ApplyScript() => $$"""
-        # Written by SquareDeck (SquareDeck-helper-v2). The "SquareDeck\ApplyTdp" scheduled task runs this with administrator rights.
+        # Written by SquareDeck (SquareDeck-helper-v2, SquareDeck-msi-v1). The "SquareDeck\ApplyTdp" scheduled task runs this with administrator rights.
         # It reads only numbers from the request file, checks they're in a safe range, and only runs the RyzenAdj
         # next to this script (in Program Files, which only administrators can change).
         $request = '{{Ps(RequestPath)}}'
@@ -642,8 +664,46 @@ public static class TdpControl
                     if ([int]$v[6] -eq 1) { $a += '--power-saving' }
                     elseif ([int]$v[6] -eq 2) { $a += '--max-performance' }
                 }
+                if ($v.Count -ge 8 -and [int]$v[7] -eq 1) {
+                    # MSI Claw: the limits through MSI's firmware (MSI_ACPI.Set_Data in root\WMI, index then value), the way
+                    # MSI Center M sets them: SPL 0x50 (7-35 W), SPPT 0x51 (9-50 W), FPPT 0x52 (9-60 W).
+                    $spl = [Math]::Min(35, [Math]::Max(7, [int][Math]::Round($stapm / 1000)))
+                    $sppt = [Math]::Min(50, [Math]::Max(9, [int][Math]::Round($slow / 1000)))
+                    $fppt = [Math]::Min(60, [Math]::Max(9, [int][Math]::Round($fast / 1000)))
+                    $acpi = Get-WmiObject -Namespace 'root\WMI' -Class 'MSI_ACPI' | Select-Object -First 1
+                    if (-not $acpi) { throw "MSI's firmware interface (MSI_ACPI) wasn't found" }
+                    function Send-Msi([int]$what, [int]$value, [bool]$read) {
+                        $p = ([wmiclass]'root\WMI:Package_32').CreateInstance()
+                        $b = New-Object byte[] 32
+                        $b[0] = [byte]$what; $b[1] = [byte]$value
+                        $p.Bytes = $b
+                        $r = if ($read) { $acpi.Get_Data($p) } else { $acpi.Set_Data($p) }
+                        return $r.Data.Bytes
+                    }
+                    # Lower the sustained and slow limits first (as MSI does), then fast, slow, sustained.
+                    $null = Send-Msi 0x50 7 $false
+                    $null = Send-Msi 0x51 9 $false
+                    $ok = $true
+                    foreach ($pair in @(@(0x52, $fppt), @(0x51, $sppt), @(0x50, $spl))) {
+                        $reply = Send-Msi $pair[0] $pair[1] $false
+                        if (-not $reply -or $reply[0] -ne 1) { $ok = $false }
+                    }
+                    # The fan / EC profile to "manual" (0xC4), as MSI Center M does for its own manual limits.
+                    $shift = Send-Msi 0xD2 0 $true
+                    if ($shift -and $shift[0] -eq 1 -and ($shift[1] -band 0xC0) -eq 0xC0) { $null = Send-Msi 0xD2 0xC4 $false }
+                    # MSI Center M puts its manual values back after sleep and on plugging in: give it ours.
+                    $key = 'HKLM:\SOFTWARE\WOW6432Node\MSI\MSI Center M\Component\User Scenario'
+                    if (Test-Path $key) {
+                        Set-ItemProperty -Path $key -Name 'ManualSPL' -Value $spl -Type DWord -ErrorAction SilentlyContinue
+                        Set-ItemProperty -Path $key -Name 'ManualSPPT' -Value $sppt -Type DWord -ErrorAction SilentlyContinue
+                        Set-ItemProperty -Path $key -Name 'ManualFPPT' -Value $fppt -Type DWord -ErrorAction SilentlyContinue
+                    }
+                    $code = if ($ok) { 0 } else { 1 }
+                    $out = @("MSI firmware: SPL $spl W, SPPT $sppt W, FPPT $fppt W" + $(if ($ok) { '' } else { ' (the firmware refused a value)' }))
+                } else {
                 $out = & (Join-Path $PSScriptRoot 'ryzenadj.exe') @a 2>&1 | ForEach-Object { "$_" }
                 $code = $LASTEXITCODE
+                }
             }
             $mode = if ($boost -eq 1) { 2 } else { 0 }
             foreach ($which in @('/setacvalueindex', '/setdcvalueindex')) {

@@ -267,7 +267,7 @@ ROG Ally family.
 | Windowed / full screen | | F11 |
 
 A, B, X and Y can be swapped (there's a Nintendo-layout preset), and you choose which pages LB / RB switch between,
-in Settings > Controller and quick menu.
+in Settings > Controller.
 
 ## Set as the Xbox mode home app
 
@@ -326,6 +326,7 @@ SquareDeck stands on the shoulders of wonderful projects and creators:
   [HandheldCompanion](https://github.com/Valkirie/HandheldCompanion) by Valkirie (CC BY-NC-SA 4.0). The files ported
   from it (`Services/AllyHardware.cs`, and the parts of `Services/AllyButtons.cs` marked as such) are shared under the same licence
 - Adrenaline Hook is rebuilt from [Adrenaline Hook](https://github.com/tetraguy/Adrenaline-Hook) by tetraguy
+- MSI Claw A8 support (experimental) uses facts about the Claw's button events and firmware commands from the documentation of [Claw Control](https://github.com/mustafameh/claw-control) by mustafameh (MIT). No code was copied
 - DeckTube runs the page scripts of [VacuumTube](https://github.com/shy1132/VacuumTube) by shy (MIT), bundled in
   `SquareDeck/VacuumTube` by `tools/vacuumtube/build.js`. Its licence is in that folder
 - The kit-based styles use these UI kits (in `SquareDeck/Skins`), each under its own terms:
