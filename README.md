@@ -13,7 +13,8 @@ designed to be picked up, pressed once, and played.
 
 </div>
 
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/61b5e362-f3c0-4b88-9484-cdc679a7cc08" />
+<img width="2559" height="1437" alt="image" src="https://github.com/user-attachments/assets/fa61c9f4-7eb6-426f-aa6c-af41603d5df3" />
+
 
 ---
 
@@ -111,7 +112,7 @@ Ally X and Xbox Ally X20.
 - **Recomp Zone**: browse native PC recompilations of console classics, filter by platform and genre, read about each
   one, and install, update, play or locate it.
 
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/ead62554-93d4-4523-b07d-732b81525dd6" />
+<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/ccb96873-358b-4e38-ac19-974b3cee9e26" />
 
 ---
   
@@ -189,12 +190,13 @@ Ally X and Xbox Ally X20.
 
 - **File explorer** with tabs, drag and drop, a fold-away sidebar and the Recycle Bin.
 
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/e0fa5dcb-3588-4349-a060-93dd20421e03" />
+<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/8020976d-a23e-4d33-8fe8-ccfc80961c5c" />
 
 - **Task manager**, a **terminal** (Command Prompt or PowerShell), and a **web browser** with tabs, favorites and
   controller navigation.
 
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/f31c1ebd-c8c2-461b-abff-c758283184b2" />
+<img width="2556" height="1439" alt="image" src="https://github.com/user-attachments/assets/5a0d3b86-ee2f-4f85-b384-a412ea0926b6" />
+
 
 - **Wi-Fi and Bluetooth** in a blade from the side of the home screen: join networks, and pair and connect devices.
 - **Installed apps**: uninstall, modify, repair or reset any app, and manage startup apps.
