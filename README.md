@@ -215,7 +215,7 @@ Ally X and Xbox Ally X20.
 
 ---
 
-### Over 180 UI Styles
+### Over 27 UI Styles
 
 ## Luna XP
 <img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/203b1715-12a9-4d57-a74c-b116dd2df500" />
