@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -68,21 +69,73 @@ public static class SteamStoreClient
 
     private static HttpClient CreateClient()
     {
-        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var c = Net.Client(TimeSpan.FromSeconds(20));
         c.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/1.1");
         return c;
+    }
+
+    /// <summary>A page's text, or null if it couldn't be fetched (for <see cref="WebCache"/>).</summary>
+    private static async Task<string?> Text(string url)
+    {
+        try { return await Http.GetStringAsync(url).ConfigureAwait(false); }
+        catch (Exception) { return null; }
+    }
+
+    private static string NewsUrl(int appId, int count) => $"https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid={appId}&count={count}";
+    private static string ReviewsUrl(int appId) => $"https://store.steampowered.com/appreviews/{appId}?json=1&language=all&purchase_type=all&num_per_page=0";
+
+    private static readonly ConcurrentDictionary<int, DateTime> Warmed = new();
+
+    /// <summary>
+    /// 9.2.7: gets a game's page ready before it's opened (Home, after the game has been highlighted a moment): its store
+    /// details, news, review summary, achievements, DLC names and the pictures at the top of the page, all kept on disk.
+    /// Once per game every half hour; quietly does nothing when offline.
+    /// </summary>
+    public static async Task WarmGameAsync(int appId)
+    {
+        if (appId <= 0) return;
+        var now = DateTime.UtcNow;
+        if (Warmed.TryGetValue(appId, out var last) && now - last < TimeSpan.FromMinutes(30)) return;
+        Warmed[appId] = now;
+        try
+        {
+            var details = await GetDetailsAsync(appId, CancellationToken.None).ConfigureAwait(false);
+            var jobs = new List<Task>
+            {
+                WebCache.Warm("news", appId + "-6", TimeSpan.FromHours(3), () => Text(NewsUrl(appId, 6))),
+                WebCache.Warm("reviews", appId.ToString(), TimeSpan.FromDays(1), () => Text(ReviewsUrl(appId)))
+            };
+            if (SteamLibrary.GetSteamId64() is long steamId)
+                jobs.Add(WebCache.Warm("ach", steamId + "-" + appId, TimeSpan.FromMinutes(10), () => AchievementsXml(steamId, appId)));
+            if (details != null)
+            {
+                foreach (var id in details.DlcIds.Take(25))
+                    jobs.Add(WebCache.Warm("appname", id.ToString(), TimeSpan.FromDays(30), () => Text(
+                        $"https://store.steampowered.com/api/appdetails?appids={id}&filters=basic&l=english")));
+                if (details.HeaderImage != null) jobs.Add(ImageLoader.WarmAsync(details.HeaderImage));
+                foreach (var shot in details.Screenshots.Take(6)) jobs.Add(ImageLoader.WarmAsync(shot.Thumb));
+            }
+            await Task.WhenAll(jobs).ConfigureAwait(false);
+        }
+        catch (Exception) { }
     }
 
     public static async Task<StoreDetails?> GetDetailsAsync(int appId, CancellationToken ct)
     {
         var cache = Path.Combine(CacheDir, appId + ".json");
         string? json = null;
+        bool fromCache = false;
         try
         {
-            if (File.Exists(cache) && DateTime.UtcNow - File.GetLastWriteTimeUtc(cache) < TimeSpan.FromDays(7))
+            if (File.Exists(cache))
+            {
                 json = await File.ReadAllTextAsync(cache, ct).ConfigureAwait(false);
+                fromCache = true;
+                // 9.2.7: an older copy is still shown straight away; a fresh one is fetched in the background for next time.
+                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(cache) >= TimeSpan.FromDays(7)) _ = RefreshDetailsAsync(appId, cache);
+            }
         }
-        catch (IOException) { }
+        catch (IOException) { json = null; fromCache = false; }
 
         if (json == null)
         {
@@ -93,9 +146,7 @@ public static class SteamStoreClient
             }
             catch (HttpRequestException)
             {
-                // Offline: fall back to a stale cache if there is one.
-                if (File.Exists(cache)) json = await File.ReadAllTextAsync(cache, ct).ConfigureAwait(false);
-                else return null;
+                return null; // offline, and nothing kept
             }
         }
 
@@ -103,7 +154,7 @@ public static class SteamStoreClient
         try { details = Parse(json, appId); }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException) { return null; }
 
-        if (details != null)
+        if (details != null && !fromCache)
         {
             try
             {
@@ -113,6 +164,24 @@ public static class SteamStoreClient
             catch (IOException) { }
         }
         return details;
+    }
+
+    private static readonly ConcurrentDictionary<int, byte> RefreshingDetails = new();
+
+    private static async Task RefreshDetailsAsync(int appId, string cache)
+    {
+        if (!RefreshingDetails.TryAdd(appId, 0)) return;
+        try
+        {
+            var json = await Http.GetStringAsync($"https://store.steampowered.com/api/appdetails?appids={appId}&l=english").ConfigureAwait(false);
+            if (Parse(json, appId) == null) return;
+            Directory.CreateDirectory(CacheDir);
+            var temp = cache + ".tmp";
+            await File.WriteAllTextAsync(temp, json).ConfigureAwait(false);
+            File.Move(temp, cache, overwrite: true);
+        }
+        catch (Exception) { }
+        finally { RefreshingDetails.TryRemove(appId, out var _); }
     }
 
     private static StoreDetails? Parse(string json, int appId)
@@ -215,8 +284,9 @@ public static class SteamStoreClient
         lock (AppNames) if (AppNames.TryGetValue(appId, out var known)) return known;
         try
         {
-            var json = await Http.GetStringAsync(
-                $"https://store.steampowered.com/api/appdetails?appids={appId}&filters=basic&l=english", ct).ConfigureAwait(false);
+            var json = await WebCache.GetAsync("appname", appId.ToString(), TimeSpan.FromDays(30), () => Text(
+                $"https://store.steampowered.com/api/appdetails?appids={appId}&filters=basic&l=english"), ct).ConfigureAwait(false);
+            if (json == null) return null;
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty(appId.ToString(), out var entry) ||
                 !entry.TryGetProperty("data", out var data)) return null;
@@ -261,9 +331,8 @@ public static class SteamStoreClient
     {
         try
         {
-            var json = await Http.GetStringAsync(
-                $"https://store.steampowered.com/appreviews/{appId}?json=1&language=all&purchase_type=all&num_per_page=0",
-                ct).ConfigureAwait(false);
+            var json = await WebCache.GetAsync("reviews", appId.ToString(), TimeSpan.FromDays(1), () => Text(ReviewsUrl(appId)), ct).ConfigureAwait(false);
+            if (json == null) return null;
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("query_summary", out var q)) return null;
             int total = q.TryGetProperty("total_reviews", out var t) && t.TryGetInt32(out var tv) ? tv : 0;
@@ -308,9 +377,8 @@ public static class SteamStoreClient
         var items = new List<NewsItem>();
         try
         {
-            var json = await Http.GetStringAsync(
-                $"https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid={appId}&count={count}",
-                ct).ConfigureAwait(false);
+            var json = await WebCache.GetAsync("news", appId + "-" + count, TimeSpan.FromHours(3), () => Text(NewsUrl(appId, count)), ct).ConfigureAwait(false);
+            if (json == null) return items;
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("appnews", out var news) ||
                 !news.TryGetProperty("newsitems", out var list) || list.ValueKind != JsonValueKind.Array) return items;
@@ -375,7 +443,7 @@ public static class SteamStoreClient
         var items = new List<SaleItem>();
         try
         {
-            var json = await Http.GetStringAsync("https://store.steampowered.com/api/featuredcategories/?l=english", ct).ConfigureAwait(false);
+            var json = await WebCache.TextAsync(Http, "specials", "https://store.steampowered.com/api/featuredcategories/?l=english", TimeSpan.FromHours(1), ct).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("specials", out var specials) || !specials.TryGetProperty("items", out var list)) return items;
             foreach (var e in list.EnumerateArray())
@@ -453,10 +521,36 @@ public static class SteamStoreClient
         if (steamId == null) return null;
         try
         {
-            var xml = await Http.GetStringAsync(
-                $"https://steamcommunity.com/profiles/{steamId}/stats/{appId}/?xml=1", ct).ConfigureAwait(false);
-            if (!xml.TrimStart().StartsWith("<?xml", StringComparison.OrdinalIgnoreCase)) return null;
+            // 9.2.7: always asked for (unlocks change), kept for the next time the page opens; the kept copy when offline.
+            var xml = await WebCache.FetchAsync("ach", steamId + "-" + appId, () => AchievementsXml(steamId.Value, appId), ct).ConfigureAwait(false);
+            return xml == null ? null : ParseAchievements(xml);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
+    /// <summary>The achievements kept from last time (no waiting), or null.</summary>
+    public static List<Achievement>? CachedAchievements(int appId)
+    {
+        var steamId = SteamLibrary.GetSteamId64();
+        if (steamId == null) return null;
+        var xml = WebCache.Peek("ach", steamId + "-" + appId);
+        return xml == null ? null : ParseAchievements(xml);
+    }
+
+    private static async Task<string?> AchievementsXml(long steamId, int appId)
+    {
+        var xml = await Http.GetStringAsync($"https://steamcommunity.com/profiles/{steamId}/stats/{appId}/?xml=1").ConfigureAwait(false);
+        // A private profile answers with a web page: nothing to keep.
+        return xml.TrimStart().StartsWith("<?xml", StringComparison.OrdinalIgnoreCase) && xml.Contains("<achievement") ? xml : null;
+    }
+
+    private static List<Achievement>? ParseAchievements(string xml)
+    {
+        try
+        {
             var list = new List<Achievement>();
             foreach (var a in XDocument.Parse(xml).Descendants("achievement"))
             {

@@ -59,8 +59,12 @@ public static class HighlightEffects
     public static string Speed { get; private set; } = "normal";
     public static string Glow { get; private set; } = "style";
 
-    /// <summary>Whether an effect replaces the normal ring.</summary>
-    public static bool Active => Effect.Length > 0;
+    /// <summary>
+    /// Whether an effect replaces the normal ring. 9.2.6: Switch's own blue-to-pink ring is an effect too, so a highlight
+    /// color you picked (Settings > Themes > Highlight color) was never seen on the game tiles: it stayed blue and pink
+    /// whatever you chose. A color of your own now takes over from Switch's ring; an effect you chose yourself stays.
+    /// </summary>
+    public static bool Active => Effect.Length > 0 && !(Effect == SwitchEffect && Colors == SwitchColors && Theme.UserAccent);
 
     public static void Load(Settings s)
     {

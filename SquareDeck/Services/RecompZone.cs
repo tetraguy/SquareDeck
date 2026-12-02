@@ -16,6 +16,21 @@ public sealed class RecompGame
     public string? StartProgram;
     public bool Soon, WindowsBuild, HandheldOk;
 
+    /// <summary>The list's name for the original game, shared by all its recomps (from its "titles").</summary>
+    public string TitleName = "";
+    /// <summary>The games in a release that holds several (each listed on its own in RecompLauncher).</summary>
+    public List<string> PackGames = new();
+    /// <summary>The Windows download's file name as the list gives it, with * for the version.</summary>
+    public string AssetPattern = "";
+    /// <summary>The developer has a verified account on recomplauncher.com.</summary>
+    public bool Verified;
+    /// <summary>The list's id for the original game ("titles"): recomps of the same game share it.</summary>
+    public string TitleId = "";
+    /// <summary>Why the list recommends this recomp of its game (e.g. "Easy Setup · 94% from players"); empty when it isn't the pick.</summary>
+    public string RecommendedWhy = "";
+    public bool Recommended => RecommendedWhy.Length > 0 || IsPick;
+    public bool IsPick;
+
     // What the list says about the recomp itself.
     public int Stars, Downloads, Releases, Players;
     public string Genre = "", License = "", Version = "", Size = "", Status = "", StatusNote = "";
@@ -38,6 +53,8 @@ public sealed class RecompGame
         _ => "https://github.com/" + Repo
     };
     public string ConsoleName => RecompZone.ConsoleName(Origin);
+    /// <summary>The project ended or was archived: no more updates are coming.</summary>
+    public bool Ended => Status is "ended" or "abandoned";
 }
 
 /// <summary>A recomp installed by SquareDeck.</summary>
@@ -53,6 +70,8 @@ public sealed class RecompInstall
     public bool Located { get; set; }
     /// <summary>When it was last started from SquareDeck (Recomp Zone > Home, "Jump back in").</summary>
     public DateTime? LastPlayed { get; set; }
+    /// <summary>Time played when started from Recomp Zone, in seconds (kept through updates and moves).</summary>
+    public double PlaySeconds { get; set; }
 }
 
 public sealed record RecompRelease(string Tag, string Name, DateTime Published, string Notes, string AssetName, string AssetUrl, long Size, string? Sha256, string Page);
@@ -72,7 +91,7 @@ public static class RecompZone
 
     private static HttpClient MakeClient()
     {
-        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(40) };
+        var c = Net.Client(TimeSpan.FromSeconds(40));
         c.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck-RecompZone/1.0 (+https://github.com/tetraguy/SquareDeck)");
         return c;
     }
@@ -85,14 +104,37 @@ public static class RecompZone
     public static List<RecompGame> Games { get; private set; } = new();
     public static bool Offline { get; private set; }
 
-    public static string ConsoleName(string origin) => origin.ToLowerInvariant() switch
+    /// <summary>Console names the list itself gives (it adds new consoles over time).</summary>
+    private static Dictionary<string, string> OriginNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A console's label strip for the top of covers (from the list's "labels").</summary>
+    public sealed record ConsoleLabel(string Src, double Height, double Offset, bool Push);
+    public static Dictionary<string, ConsoleLabel> Labels { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Listings the list replaced with new ones (old id to new id).</summary>
+    private static Dictionary<string, string> Replaced = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A recomp by id, following the list's replacements (a listing that moved to a new one).</summary>
+    public static RecompGame? Find(string id)
+    {
+        var g = Games.FirstOrDefault(x => x.Id == id);
+        for (int hops = 0; g == null && hops < 4 && Replaced.TryGetValue(id, out var next); hops++)
+        {
+            id = next;
+            g = Games.FirstOrDefault(x => x.Id == id);
+        }
+        return g;
+    }
+
+    public static string ConsoleName(string origin) => OriginNames.TryGetValue(origin, out var named) && named.Length > 0 ? named : origin.ToLowerInvariant() switch
     {
         "n64" => "Nintendo 64", "gc" or "gamecube" => "GameCube", "wii" => "Wii", "wiiu" => "Wii U", "switch" => "Switch",
         "nes" => "NES", "snes" => "Super Nintendo", "gb" => "Game Boy", "gbc" => "Game Boy Color", "gba" => "Game Boy Advance",
         "ds" or "nds" => "Nintendo DS", "3ds" => "Nintendo 3DS", "ps1" or "psx" => "PlayStation", "ps2" => "PlayStation 2",
         "ps3" => "PlayStation 3", "ps4" => "PlayStation 4", "psp" => "PSP", "vita" => "PS Vita", "xbox" => "Xbox", "x360" => "Xbox 360",
         "genesis" or "md" => "Genesis / Mega Drive", "saturn" => "Saturn", "dc" or "dreamcast" => "Dreamcast", "arcade" => "Arcade",
-        "pc" or "dos" => "PC", "" => "Other",
+        "pc" or "dos" => "PC", "" or "other" => "Other", "switch2" => "Switch 2", "xseries" => "Xbox Series X|S", "xone" => "Xbox One",
+        "pce" => "TurboGrafx-16", "mobile" => "Mobile", "amiga" => "Amiga", "cdi" => "CD-i", "s32x" => "32X", "vb" => "Virtual Boy", "gg" => "Game Gear",
         _ => origin.ToUpperInvariant()
     };
 
@@ -134,6 +176,29 @@ public static class RecompZone
         // Read on a worker thread: the list is large, and reading it on the screen's thread froze the launcher.
         var text = json;
         Games = await Task.Run(() => Parse(text));
+        MoveReplacedInstalls();
+    }
+
+    /// <summary>
+    /// When the list replaces a listing with a new one (a project that moved), installs of the old one carry on under
+    /// the new one: same folder, same saves, updates from the new listing (as RecompLauncher does).
+    /// </summary>
+    private static void MoveReplacedInstalls()
+    {
+        try
+        {
+            var list = Installed();
+            bool changed = false;
+            foreach (var install in list)
+            {
+                if (Games.Any(g => g.Id == install.Id) || Find(install.Id) is not { } moved) continue;
+                if (list.Any(i => i.Id == moved.Id)) continue;
+                install.Id = moved.Id;
+                changed = true;
+            }
+            if (changed) SaveInstalled(list);
+        }
+        catch (Exception) { }
     }
 
     private static string Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : "";
@@ -168,7 +233,45 @@ public static class RecompZone
     private static List<RecompGame> Parse(string json)
     {
         var list = new List<RecompGame>();
-        if (JsonNode.Parse(json)?["apps"] is not JsonArray apps) return list;
+        var root = JsonNode.Parse(json);
+        if (root?["apps"] is not JsonArray apps) return list;
+
+        var origins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (root["origins"] is JsonArray os)
+            foreach (var o in os.OfType<JsonObject>())
+                if (Str(o["id"]) is { Length: > 0 } oid && Str(o["name"]) is { Length: > 0 } oname) origins[oid] = oname;
+        OriginNames = origins;
+        var replaced = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (root["replaced"] is JsonObject rep)
+            foreach (var (from, to) in rep)
+                if (Str(to) is { Length: > 0 } target) replaced[from] = target;
+        Replaced = replaced;
+        var titles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var picks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // recomp id -> why it's recommended
+        if (root["titles"] is JsonArray ts)
+            foreach (var t in ts.OfType<JsonObject>())
+            {
+                if (Str(t["id"]) is { Length: > 0 } tid && Str(t["name"]) is { Length: > 0 } tname) titles[tid] = tname;
+                // "pick" is "pc:<recomp id>": the version the list recommends, and "why".
+                if (Str(t["pick"]) is { Length: > 3 } pick && pick.StartsWith("pc:", StringComparison.OrdinalIgnoreCase))
+                    picks[pick[3..]] = Str(t["why"]);
+            }
+        var labels = new Dictionary<string, ConsoleLabel>(StringComparer.OrdinalIgnoreCase);
+        if (root["labels"] is JsonObject ls)
+            foreach (var (origin, value) in ls)
+                if (value is JsonObject l && Url(Str(l["src"])) is { Length: > 0 } src && src.StartsWith("https://"))
+                {
+                    double h = l["h"] is JsonValue hv && hv.TryGetValue<double>(out var hd) ? hd : 0.11;
+                    double y = l["y"] is JsonValue yv && yv.TryGetValue<double>(out var yd) ? yd : 0;
+                    bool push = l["push"] is JsonValue pv && pv.TryGetValue<bool>(out var pb) && pb;
+                    labels[origin] = new ConsoleLabel(src, Math.Clamp(h, 0.04, 0.4), Math.Clamp(y, -0.2, 0.3), push);
+                }
+        Labels = labels;
+        var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (root["developers"] is JsonArray devs)
+            foreach (var d in devs.OfType<JsonObject>())
+                if (d["verified"] is JsonValue vv && vv.TryGetValue<bool>(out var isVerified) && isVerified && Str(d["slug"]) is { Length: > 0 } slug) verified.Add(slug);
+
         foreach (var node in apps.OfType<JsonObject>())
         {
             var g = new RecompGame
@@ -177,7 +280,7 @@ public static class RecompZone
                 Name = Str(node["name"]),
                 Game = Str(node["game"]),
                 Origin = Str(node["origin"]),
-                Developer = Str(node["dev"]),
+                Developer = Str(node["author"]) is { Length: > 0 } author ? author : Str(node["dev"]),
                 Repo = Str(node["repo"]),
                 Host = Str(node["host"]),
                 ApprovedTag = Str(node["tag"]),
@@ -233,6 +336,17 @@ public static class RecompZone
                 };
                 if (pick is { Length: > 0 } && !pick.Contains('{')) g.StartProgram = pick.Replace('/', '\\');
             }
+            if (Str(node["title"]) is { Length: > 0 } titleId)
+            {
+                g.TitleId = titleId;
+                if (titles.TryGetValue(titleId, out var titleName)) g.TitleName = titleName;
+            }
+            if (picks.TryGetValue(g.Id, out var why)) { g.IsPick = true; g.RecommendedWhy = why; }
+            if (node["games"] is JsonArray pack)
+                g.PackGames = pack.OfType<JsonObject>().Select(x => Str(x["name"])).Where(n => n.Length > 0).ToList();
+            if (node["assets"] is JsonObject files && Str(files["windows"]) is { Length: > 0 } pattern) g.AssetPattern = pattern;
+            g.Verified = Str(node["dev"]) is { Length: > 0 } devSlug && verified.Contains(devSlug);
+            if (g.Status.Length == 0 && node["archived"] is JsonValue av && av.TryGetValue<bool>(out var archived) && archived) g.Status = "ended";
             if (g.Name.Length == 0) g.Name = g.Game;
             if (g.Id.Length == 0 || g.Name.Length == 0 || g.Repo.Length == 0) continue;
             list.Add(g);
@@ -368,14 +482,26 @@ public static class RecompZone
         var usable = releases.OfType<JsonObject>().Where(r => !(r["draft"]?.GetValue<bool>() ?? false)).ToList();
         JsonObject? chosen = null;
         if (game.ApprovedTag.Length > 0) chosen = usable.FirstOrDefault(r => Str(r["tag_name"]) == game.ApprovedTag);
-        chosen ??= usable.FirstOrDefault(r => !(r["prerelease"]?.GetValue<bool>() ?? false) && WindowsAsset(r) != null) ?? usable.FirstOrDefault(r => WindowsAsset(r) != null);
+        chosen ??= usable.FirstOrDefault(r => !(r["prerelease"]?.GetValue<bool>() ?? false) && (PatternAsset(r, game.AssetPattern) ?? WindowsAsset(r)) != null)
+                   ?? usable.FirstOrDefault(r => (PatternAsset(r, game.AssetPattern) ?? WindowsAsset(r)) != null);
         if (chosen == null) return null;
-        var asset = WindowsAsset(chosen)!;
+        var asset = PatternAsset(chosen, game.AssetPattern) ?? WindowsAsset(chosen)!;
         string digest = Str(asset["digest"]);
         DateTime.TryParse(Str(chosen["published_at"]), out var published);
         return new RecompRelease(Str(chosen["tag_name"]), Str(chosen["name"]) is { Length: > 0 } n ? n : Str(chosen["tag_name"]), published,
             Str(chosen["body"]), Str(asset["name"]), Str(asset["browser_download_url"]), asset["size"]?.GetValue<long>() ?? 0,
             digest.StartsWith("sha256:") ? digest[7..] : null, Str(chosen["html_url"]));
+    }
+
+    /// <summary>The download the list names for Windows (its file name, with * standing for the version), when it's there.</summary>
+    private static JsonObject? PatternAsset(JsonObject release, string pattern)
+    {
+        if (pattern.Length == 0 || release["assets"] is not JsonArray assets) return null;
+        var regex = new System.Text.RegularExpressions.Regex("^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace(@"\*", ".*").Replace(@"\?", ".") + "$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        // Only a .zip or a lone program: what SquareDeck can unpack and start.
+        return assets.OfType<JsonObject>().FirstOrDefault(a => Str(a["name"]) is var n && regex.IsMatch(n)
+            && (n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>The release's download for 64-bit Windows: a .zip (or a lone .exe), never Linux, Mac or ARM builds.</summary>
@@ -410,9 +536,10 @@ public static class RecompZone
     /// Downloads and installs (or updates) a recomp: the file is checked against GitHub's checksum, unpacked into its
     /// own folder (an update unpacks over the old version, keeping anything the game made), and its program found.
     /// </summary>
-    public static async Task<RecompInstall> InstallAsync(RecompGame game, RecompRelease release, IProgress<(long Done, long Total)> progress, CancellationToken ct)
+    public static async Task<RecompInstall> InstallAsync(RecompGame game, RecompRelease release, IProgress<(long Done, long Total)> progress, CancellationToken ct, string? root = null)
     {
         Directory.CreateDirectory(GamesFolder);
+        var previous = Installed().FirstOrDefault(i => i.Id == game.Id && !i.Located && Directory.Exists(i.Folder));
         string temp = Path.Combine(Folder, "Downloads");
         Directory.CreateDirectory(temp);
         string file = Path.Combine(temp, release.AssetName);
@@ -443,7 +570,8 @@ public static class RecompZone
             }
         }
 
-        string folder = Path.Combine(GamesFolder, SafeName(game.Id));
+        // An update unpacks where the game is now (it may have been moved); a new one where it was asked to go.
+        string folder = previous?.Folder ?? Path.Combine(root ?? RecompPrefs.Current.Root, SafeName(game.Id));
         Directory.CreateDirectory(folder);
         await Task.Run(() =>
         {
@@ -474,7 +602,9 @@ public static class RecompZone
                          ?? throw new InvalidOperationException("The game was unpacked, but its program couldn't be found. Open its folder to start it yourself.");
         var record = new RecompInstall { Id = game.Id, Name = game.Name, Tag = release.Tag, Folder = folder, Program = program, InstalledAt = DateTime.Now };
         var list = Installed();
-        record.LastPlayed = list.FirstOrDefault(i => i.Id == game.Id)?.LastPlayed; // an update keeps when it was last played
+        var before = list.FirstOrDefault(i => i.Id == game.Id);
+        record.LastPlayed = before?.LastPlayed; // an update keeps when it was last played, and the time played
+        record.PlaySeconds = before?.PlaySeconds ?? 0;
         list.RemoveAll(i => i.Id == game.Id);
         list.Add(record);
         SaveInstalled(list);
@@ -532,5 +662,100 @@ public static class RecompZone
             if (list.FirstOrDefault(i => i.Id == install.Id) is { } record) { record.LastPlayed = DateTime.Now; SaveInstalled(list); }
         }
         catch (Exception) { }
+        _ = TrackAsync(install.Id, install.Folder);
+    }
+
+    private static readonly HashSet<string> Tracking = new();
+
+    /// <summary>
+    /// Counts the time played: while any program from the recomp's folder runs (some start through a small launcher
+    /// first). Added to its record when the last one closes.
+    /// </summary>
+    private static async Task TrackAsync(string id, string folder)
+    {
+        lock (Tracking) if (!Tracking.Add(id)) return;
+        try
+        {
+            string prefix = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            DateTime started = DateTime.Now, lastSeen = DateTime.Now;
+            bool seen = false;
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                bool running = ProcessUtil.GetRunningImagePaths().Any(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                if (running) { seen = true; lastSeen = DateTime.Now; continue; }
+                if (seen || DateTime.Now - started > TimeSpan.FromSeconds(60)) break;
+            }
+            double seconds = (lastSeen - started).TotalSeconds;
+            if (!seen || seconds < 30) return;
+            lock (Tracking)
+            {
+                var list = Installed();
+                if (list.FirstOrDefault(i => i.Id == id) is { } record) { record.PlaySeconds += seconds; SaveInstalled(list); }
+            }
+        }
+        catch (Exception) { }
+        finally { lock (Tracking) Tracking.Remove(id); }
+    }
+
+    /// <summary>The time played with one recomp: from Recomp Zone, and from its tile on Home.</summary>
+    public static double PlaySeconds(string id, PlaytimeStore? homeTimes)
+    {
+        double own = Installed().FirstOrDefault(i => i.Id == id)?.PlaySeconds ?? 0;
+        double home = homeTimes?.TotalSeconds("custom:recomp-" + id) ?? 0;
+        return own + home;
+    }
+
+    /// <summary>Every recomp of the same game: the list's own title for it, or the same original game on the same console.</summary>
+    public static List<RecompGame> SiblingsOf(RecompGame game)
+    {
+        string Plain(string t) => new string(t.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+        string name = Plain(game.Game);
+        return Games.Where(g => g == game
+                || (game.TitleId.Length > 0 && g.TitleId == game.TitleId)
+                || (name.Length >= 3 && Plain(g.Game) == name && g.Origin.Equals(game.Origin, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Moves an installed recomp to another folder or drive: copied there, checked, then the old folder goes to the
+    /// Recycle Bin. Its record (and a tile on Home) follow it.
+    /// </summary>
+    public static async Task<RecompInstall> MoveAsync(RecompInstall install, string newRoot, IProgress<(long Done, long Total)>? progress = null)
+    {
+        string from = Path.GetFullPath(install.Folder).TrimEnd(Path.DirectorySeparatorChar);
+        string to = Path.Combine(newRoot, Path.GetFileName(from));
+        if (string.Equals(from, Path.GetFullPath(to).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) return install;
+        if (Directory.Exists(to) && Directory.EnumerateFileSystemEntries(to).Any())
+            throw new InvalidOperationException("There's already a folder called " + Path.GetFileName(to) + " there. Choose another place, or empty that folder first.");
+        await Task.Run(() =>
+        {
+            var files = Directory.GetFiles(from, "*", SearchOption.AllDirectories);
+            long total = files.Sum(f => new FileInfo(f).Length), done = 0;
+            var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(newRoot))!);
+            if (drive.IsReady && drive.AvailableFreeSpace < total + (64L << 20))
+                throw new InvalidOperationException($"Not enough room there: it needs {SystemStats.Bytes(total)} and {SystemStats.Bytes(drive.AvailableFreeSpace)} is free.");
+            foreach (var dir in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
+                Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
+            Directory.CreateDirectory(to);
+            foreach (var file in files)
+            {
+                string target = Path.Combine(to, Path.GetRelativePath(from, file));
+                File.Copy(file, target, overwrite: true);
+                done += new FileInfo(file).Length;
+                progress?.Report((done, total));
+            }
+            if (Directory.GetFiles(to, "*", SearchOption.AllDirectories).Length < files.Length)
+                throw new InvalidOperationException("Not every file was copied, so it stayed where it was.");
+        });
+        string program = Path.Combine(to, Path.GetRelativePath(from, install.Program));
+        var list = Installed();
+        var record = list.FirstOrDefault(i => i.Id == install.Id) ?? install;
+        record.Folder = to;
+        record.Program = program;
+        if (!list.Contains(record)) list.Add(record);
+        SaveInstalled(list);
+        try { FileOps.Recycle(new[] { from }); } catch (Exception) { }
+        return record;
     }
 }

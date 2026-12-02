@@ -550,8 +550,9 @@ public static class ArtTabs
 /// ones added by hand get the same page: their details come from the same game's Steam store page when it's sold
 /// there, or from Wikipedia, and their artwork and release date from SteamGridDB.
 /// </summary>
-public sealed class DetailsScreen : Screen
+public sealed partial class DetailsScreen : Screen
 {
+    protected override bool UsesWeb => true; // 9.2.7: says so in the footer when offline
     private const int MaxAchievementCards = 150;
     // How tall the artwork at the top is, and how the page is laid out: both come from the look in use
     // (Settings > Themes; see PageDesign.Details for the layouts).
@@ -684,6 +685,7 @@ public sealed class DetailsScreen : Screen
         AddScreenshots(); // your own screenshots of the game, right under the top of the page
         _page.Children.Add(_hltb);
         _page.Children.Add(_notes);
+        _page.Children.Add(_playtime); // 9.2.6: your play time of this game (Options > Your play time comes here)
 
         // ---- about: description beside a column of facts (the facts alone where the description is up top)
         _page.Children.Add(SectionTitle("About"));
@@ -703,6 +705,7 @@ public sealed class DetailsScreen : Screen
         _source.TextWrapping = TextWrapping.Wrap;
         _page.Children.Add(_source);
         _page.Children.Add(_sections);
+        _page.Children.Add(_achSection); // 9.2.6: achievements in a place of their own, so they can come in first
 
         _scroll = new ScrollViewer
         {
@@ -853,8 +856,8 @@ public sealed class DetailsScreen : Screen
         (_scroll.Parent as Panel)?.Children.Remove(_scroll);
         if (_scroll.Parent is Decorator d) d.Child = null;
         if (_scroll.Parent is ContentControl c) c.Content = null;
-        ReplaceBody(Switch2Pages.Shell(_s2Nav, _scroll, _s2Under));
-        UseSwitch2Chrome(_game.Name.Length > 46 ? _game.Name[..46] + "\u2026" : _game.Name, "\uE7FC");
+        ReplaceBody(Switch2Pages.Shell(_s2Nav, _scroll, _s2Under, drawer: false));
+        UseSwitch2Chrome(_game.Name, "\uE7FC"); // the whole name: it scrolls when it's too long (9.2.6)
         _titleHost.Visibility = Visibility.Collapsed; // the name is in the title
         Switch2Pages.AutoRestyle(_page);
 
@@ -891,6 +894,7 @@ public sealed class DetailsScreen : Screen
         if (Host?.Settings.ShowHowLongToBeat == true && _game.IsGame) list.Add("How long to beat");
         var mine = Host?.Library.Find(_game.Key);
         if (mine is { Rating: > 0 } || !string.IsNullOrWhiteSpace(mine?.Status) || GameNotebook.Load(_game).Count > 0) list.Add("Your notes");
+        if (_game.IsGame) list.Add(PlaytimeTitle);
         list.Add("About");
         if (_game.IsSteam)
         {
@@ -1421,7 +1425,10 @@ public sealed class DetailsScreen : Screen
         BuildBadges();
         BuildStats();
         BuildNotes();
+        BuildPlaytime();
         BuildFacts();
+        AddAchievementsStandIn();
+        StartJump();
         _ = LoadHltbAsync();
         _ = TintFromCoverAsync();
         _ = LoadHeroAsync();
@@ -1435,6 +1442,7 @@ public sealed class DetailsScreen : Screen
         BuildBadges();
         BuildStats();
         BuildNotes(); // rating, status or notes may have just changed
+        BuildPlaytime();
         BuildHltb();  // play time may have grown
     }
 
@@ -1444,6 +1452,7 @@ public sealed class DetailsScreen : Screen
 
     public override bool OnAction(NavAction action)
     {
+        StopAnchor(); // you're moving: the page stops holding on to the section it opened at
         switch (action)
         {
             case NavAction.X:
@@ -1878,13 +1887,18 @@ public sealed class DetailsScreen : Screen
         _storeId = _game.AppId;
         try
         {
-            if (!await LoadStoreAsync(ct)) _description.Text = "Store details aren't available for this title right now.";
+            // 9.2.6: your achievements are asked for straight away, beside the store page. Opened at Achievements (Game
+            // options), they're shown the moment they arrive instead of after the news and DLC.
+            var mine = Task.Run(() => SteamStoreClient.GetAchievementsAsync(_game.AppId, ct), ct);
+            var store = LoadStoreAsync(ct);
+            Task? early = JumpTo == "Achievements" ? LoadAchievementsAsync(ct, mine, store) : null;
+            if (!await store) _description.Text = "Store details aren't available for this title right now.";
             await LoadLogoAsync(ct);
             _ = LoadReviewsAsync(ct);
             if (Host.Settings.ShowPlayerStats) await LoadPlayerStatsAsync(ct);
             await LoadNewsAsync(ct);
             await LoadDlcAsync(ct);
-            await LoadAchievementsAsync(ct);
+            await (early ?? LoadAchievementsAsync(ct, mine, store));
         }
         catch (OperationCanceledException) { }
         catch (Exception)
@@ -2255,12 +2269,12 @@ public sealed class DetailsScreen : Screen
         {
             var dlcRows = new List<(string Name, bool Installed, int Id)>();
             var installed = SteamLibrary.GetInstalledDlcIds(_game.AppId);
-            foreach (var id in (_details?.DlcIds ?? new List<int>()).Take(25))
-            {
-                ct.ThrowIfCancellationRequested();
-                var name = await SteamStoreClient.GetAppNameAsync(id, ct);
-                if (name != null) dlcRows.Add((name, installed.Contains(id), id));
-            }
+            // 9.2.7: asked for side by side (they were one after another), and kept on disk for next time.
+            var ids = (_details?.DlcIds ?? new List<int>()).Take(25).ToList();
+            var names = await Task.WhenAll(ids.Select(id => SteamStoreClient.GetAppNameAsync(id, ct)));
+            ct.ThrowIfCancellationRequested();
+            for (int i = 0; i < ids.Count; i++)
+                if (names[i] != null) dlcRows.Add((names[i]!, installed.Contains(ids[i]), ids[i]));
 
             var modIds = SteamLibrary.GetWorkshopItemIds(_game.AppId).Take(30).ToList();
             var modNames = modIds.Count == 0 ? new List<string>() : await SteamStoreClient.GetWorkshopTitlesAsync(modIds, ct);
@@ -2340,9 +2354,25 @@ public sealed class DetailsScreen : Screen
         }
     }
 
-    private async Task LoadAchievementsAsync(CancellationToken ct)
+    private async Task LoadAchievementsAsync(CancellationToken ct, Task<List<Achievement>?> mineTask, Task<bool> storeTask)
     {
-        var mine = await Task.Run(() => SteamStoreClient.GetAchievementsAsync(_game.AppId, ct), ct);
+        // 9.2.7: what was kept from last time is shown at once; Steam's answer replaces it if anything changed.
+        static string Key(List<Achievement> l) => string.Join("|", l.Select(a => a.Name + (a.Unlocked == true ? "1" : "0")));
+        var kept = SteamStoreClient.CachedAchievements(_game.AppId);
+        Task? keptIcons = null;
+        if (kept != null)
+        {
+            _progress = (kept.Count(a => a.Unlocked == true), kept.Count);
+            BuildStats();
+            keptIcons = RenderAchievementsAsync(kept.OrderByDescending(a => a.Unlocked == true).ToList(), null, ct);
+        }
+
+        List<Achievement>? mine = null;
+        try { mine = await mineTask; } catch (Exception) when (!ct.IsCancellationRequested) { }
+        if (ct.IsCancellationRequested) return;
+        if (mine != null && kept != null && Key(mine) == Key(kept)) { if (keptIcons != null) await keptIcons; return; } // nothing new
+        if (mine == null && kept != null) { if (keptIcons != null) await keptIcons; return; } // couldn't ask Steam: keep what's shown
+        if (mine == null) { try { await storeTask; } catch (Exception) { } } // the store page's highlighted ones instead
         if (ct.IsCancellationRequested) return;
 
         List<Achievement> list;
@@ -2360,8 +2390,14 @@ public sealed class DetailsScreen : Screen
             note = $"Showing {list.Count} of {_details.AchievementTotal}. To see every achievement and which ones you have unlocked, " +
                    "set “Game details” to Public in your Steam profile's privacy settings.";
         }
-        else return;
+        else { _achSection.Children.Clear(); return; }
+        await RenderAchievementsAsync(list, note, ct);
+    }
 
+    /// <summary>The Achievements section: heading with the count, progress bar, and a card for each.</summary>
+    private async Task RenderAchievementsAsync(List<Achievement> list, string? note, CancellationToken ct)
+    {
+        _achSection.Children.Clear(); // the "Loading" stand-in, or the kept list being replaced
         var header = new DockPanel { Margin = new Thickness(2, 30, 0, 12), LastChildFill = true };
         if (_progress is { Total: > 0 } p)
         {
@@ -2384,20 +2420,20 @@ public sealed class DetailsScreen : Screen
                 countText.Margin = new Thickness(0, 0, 10, 10);
                 s2.Children.Add(countText);
             }
-            _sections.Children.Add(s2);
+            _achSection.Children.Add(s2);
         }
-        else _sections.Children.Add(header);
+        else _achSection.Children.Add(header);
         if (_progress is { Total: > 0 } progress)
         {
             var bar = Bar((double)progress.Unlocked / progress.Total, 8);
             bar.Margin = new Thickness(0, 0, 10, 16);
-            _sections.Children.Add(bar);
+            _achSection.Children.Add(bar);
         }
         if (note != null)
         {
             var n = Line(note, 15, "SubtleBrush", wrap: true);
             n.Margin = new Thickness(2, 0, 0, 12);
-            _sections.Children.Add(n);
+            _achSection.Children.Add(n);
         }
 
         var grid = new UniformGrid { Columns = 2 };
@@ -2436,7 +2472,7 @@ public sealed class DetailsScreen : Screen
             grid.Children.Add(card);
             if (a.Icon.Length > 0) loads.Add(LoadImageAsync(icon, a.Icon, 104, gate, ct));
         }
-        _sections.Children.Add(grid);
+        _achSection.Children.Add(grid);
         await Task.WhenAll(loads);
     }
 
@@ -3021,6 +3057,8 @@ public sealed partial class LibraryScreen : Screen
         "collections" => "Collections",
         _ when filter.StartsWith("col:") => CollectionOf(filter)?.Name ?? "Collection",
         "rated" => "4 stars and up",
+        "unplayed" => "Never played",
+        "dusty" => "Not played in 6 months",
         _ when filter.StartsWith("status:") => filter[7..],
         _ when filter.StartsWith("smart:") || filter.StartsWith("card:") => EightFilterName(filter),
         _ => filter[4..]
@@ -3038,11 +3076,38 @@ public sealed partial class LibraryScreen : Screen
         "collections" => false,
         _ when filter.StartsWith("col:") => CollectionOf(filter)?.Games.Contains(g.Key) == true,
         "rated" => Host.Library.Find(g.Key) is { Rating: >= 4 },
+        // 9.2.7: your backlog. Installed games you've never started, and ones you haven't touched in six months.
+        "unplayed" => g.IsInstalled && g.IsGame && LastPlayedAt(g) == null && PlayedSeconds(g) < 60,
+        "dusty" => g.IsInstalled && g.IsGame && LastPlayedAt(g) is DateTime last && last < DateTime.Now.AddMonths(-6),
         _ when filter.StartsWith("status:") => Host.Library.Find(g.Key)?.Status == filter[7..],
         _ when filter.StartsWith("smart:") || filter.StartsWith("card:") => EightMatches(g, filter),
         _ when filter.StartsWith("src:") => g.IsInstalled && g.SourceName == filter[4..],
         _ => string.Equals(Host.CategoryOf(g), filter[4..], StringComparison.OrdinalIgnoreCase)
     };
+
+    /// <summary>When a game was last played: SquareDeck's record, Steam's, or the last session SquareDeck timed.</summary>
+    private DateTime? LastPlayedAt(Game g)
+    {
+        // (Not RecentAt: for a game never played, that's when it was installed.)
+        var mine = Host.Library.Find(g.Key)?.LastPlayed;
+        if (g.LastPlayed is DateTime played) return mine is DateTime m && m > played ? m : played;
+        if (mine is DateTime own) return own;
+        var sessions = Host.Playtime.Sessions;
+        if (_lastSessions == null || _lastSessionsCount != sessions.Count)
+        {
+            _lastSessions = new Dictionary<string, DateTime>();
+            foreach (var x in sessions)
+                if (!_lastSessions.TryGetValue(x.Key, out var seen) || x.Start > seen) _lastSessions[x.Key] = x.Start;
+            _lastSessionsCount = sessions.Count;
+        }
+        return _lastSessions.TryGetValue(g.Key, out var latest) ? latest : null;
+    }
+
+    private Dictionary<string, DateTime>? _lastSessions;
+    private int _lastSessionsCount = -1;
+
+    private double PlayedSeconds(Game g) =>
+        Math.Max(Host.Playtime.TotalSeconds(g.Key), g.IsSteam ? (SteamLibrary.GetPlaytimeMinutes(g.AppId) ?? 0) * 60 : 0);
 
     private string SortLabel => _sort switch
     {
@@ -3439,7 +3504,7 @@ public sealed partial class LibraryScreen : Screen
     /// <summary>The tab a filter belongs under (store, category and status chips refine Installed; a collection is under Collections).</summary>
     private string TabOf(string filter) => filter switch
     {
-        _ when filter.StartsWith("src:") || filter.StartsWith("cat:") || filter.StartsWith("status:") || filter == "rated" || filter == "installed"
+        _ when filter.StartsWith("src:") || filter.StartsWith("cat:") || filter.StartsWith("status:") || filter is "rated" or "installed" or "unplayed" or "dusty"
                || filter.StartsWith("smart:") || filter.StartsWith("card:") => "all",
         _ when filter.StartsWith("col:") => "collections",
         _ => filter
@@ -3541,7 +3606,8 @@ public sealed partial class LibraryScreen : Screen
             var categories = Host.Categories;
             var statuses = GameNotesScreen.Statuses.Where(st => everything.Any(g => Matches(g, "status:" + st))).ToList();
             bool anyRated = everything.Any(g => Matches(g, "rated"));
-            if (sources.Count > 1 || categories.Count > 0 || statuses.Count > 0 || anyRated)
+            int unplayed = installed.Count(g => Matches(g, "unplayed")), dusty = installed.Count(g => Matches(g, "dusty"));
+            if (sources.Count > 1 || categories.Count > 0 || statuses.Count > 0 || anyRated || unplayed > 0 || dusty > 0)
             {
                 Add("all", "Everything", null);
                 if (sources.Count > 1)
@@ -3549,6 +3615,8 @@ public sealed partial class LibraryScreen : Screen
                 foreach (var c in categories) Add("cat:" + c, c, everything.Count(g => Matches(g, "cat:" + c)), "\uE8EC");
                 foreach (var st in statuses) Add("status:" + st, st, everything.Count(g => Matches(g, "status:" + st)), "\uE73E");
                 if (anyRated) Add("rated", "4 stars and up", everything.Count(g => Matches(g, "rated")), "\uE735");
+                if (unplayed > 0 || _filter == "unplayed") Add("unplayed", "Never played", unplayed, "\uE768");
+                if (dusty > 0 || _filter == "dusty") Add("dusty", "Not played in 6 months", dusty, "\uE823");
             }
             AddEightChips(everything, (f, l, c, g) => Add(f, l, c, g));
         }

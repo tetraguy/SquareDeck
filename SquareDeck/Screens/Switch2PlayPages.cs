@@ -1045,6 +1045,7 @@ public sealed class S2MoodScreen : S2PlayScreen
 /// </summary>
 public sealed class S2LeaderboardScreen : S2PlayScreen
 {
+    protected override bool UsesWeb => true; // 9.2.7: says so in the footer when offline
     private List<Labs.PlayerWeek>? _players;
     private string? _error;
     private DateTime _at;
@@ -1341,6 +1342,7 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
 /// </summary>
 public sealed class S2FreeGamesScreen : S2PlayScreen
 {
+    protected override bool UsesWeb => true; // 9.2.7: says so in the footer when offline
     private List<Labs.Offer>? _offers;
     private bool _failed;
     private HashSet<string> _new = new();

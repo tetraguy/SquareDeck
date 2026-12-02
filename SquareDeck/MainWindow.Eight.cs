@@ -197,13 +197,13 @@ public partial class MainWindow
             int minutes = int.TryParse(Labs.Get("timer.minutes", "120"), out var m) ? m : 120;
             _breakAt = Labs.Get("timer.repeat", "1") == "1" && minutes > 0 ? DateTime.Now.AddMinutes(minutes) : null;
             string played = PlaytimeStore.Format(RunningMinutes(running) * 60);
-            GameNotice.Show("Time for a break?", $"{played} of {running.Name}. Stretch, blink, grab some water.", "");
+            GameNotice.Show("Time for a break?", $"{played} of {running.Name}. Stretch, blink, grab some water.", "\uE916");
         }
         int level = int.TryParse(Labs.Get("timer.battery", "20"), out var l) ? l : 20;
         if (level > 0 && !_batteryNudged && !Battery.IsPluggedIn() && Battery.GetPercent() is int percent && percent <= level)
         {
             _batteryNudged = true;
-            GameNotice.Show($"Battery at {percent}%", "A good moment to save your game, or plug in.", "");
+            GameNotice.Show($"Battery at {percent}%", "A good moment to save your game, or plug in.", "\uE850");
         }
     }
 
@@ -297,7 +297,7 @@ public partial class MainWindow
         _chargerWarned = true;
         string detail = $"Plugged in, but the battery is still going down by about {Math.Abs(w):0} W" +
                         (running != null ? " with " + running.Name + " running." : ".") + " A stronger USB-C charger (65 W or more) keeps up.";
-        if (running != null && !IsActive) GameNotice.Show("The charger can't keep up", detail, "");
+        if (running != null && !IsActive) GameNotice.Show("The charger can't keep up", detail, "\uE83E");
         else ShowToast("CHARGER", "The charger can't keep up", detail, "", "info");
     }
 
@@ -422,7 +422,7 @@ public partial class MainWindow
         bool inHours = hours is (int start, int end) && (start <= end ? DateTime.Now.Hour >= start && DateTime.Now.Hour < end : DateTime.Now.Hour >= start || DateTime.Now.Hour < end);
         GameNotice.Show("Windows wants to restart", inHours
             ? "It won't restart by itself during your active hours, but save " + running.Name + " when you can."
-            : "Save " + running.Name + " soon: it's outside your active hours, so Windows may restart.", "");
+            : "Save " + running.Name + " soon: it's outside your active hours, so Windows may restart.", "\uE895");
     }
 
     // ================================================================ crash recovery
@@ -433,6 +433,7 @@ public partial class MainWindow
     private void StartCrashRecovery()
     {
         bool unclean = File.Exists(RunningMarker);
+        _lastRunUnclean = unclean; // 9.2.7: then it doesn't open where you left off (crash recovery offers that)
         try
         {
             Directory.CreateDirectory(Settings.DataDir);
@@ -532,7 +533,7 @@ public sealed class AchievementToast : Window
         var subtle = Res("SubtleBrush", new SolidColorBrush(Color.FromRgb(0xCF, 0xD4, 0xDE)));
 
         var badge = new Border { Width = 64, Height = 64, CornerRadius = new CornerRadius(12), ClipToBounds = true, Background = accent, Margin = new Thickness(0, 0, 16, 0) };
-        badge.Child = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 30, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        badge.Child = new TextBlock { Text = "\uE734", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 30, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         if (Uri.TryCreate(iconUrl, UriKind.Absolute, out var uri))
         {
             try

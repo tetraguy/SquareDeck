@@ -29,9 +29,16 @@ public static class Switch2Settings
     {
         bool dark = Dark;
         if (UiStyles.Current.Id == "switch")
-            return dark
-                ? (Rgb(0x24, 0x24, 0x26), Rgb(0xF2, 0xF2, 0xF2), Rgb(0x9C, 0x9C, 0xA0), Rgb(0x48, 0x48, 0x4C), Rgb(0x4D, 0x8D, 0xFF), Rgb(0x36, 0x36, 0x3A), Rgb(0x5C, 0x5C, 0x62))
-                : (Rgb(0xEB, 0xEB, 0xEB), Rgb(0x1C, 0x1C, 0x1E), Rgb(0x70, 0x70, 0x74), Rgb(0xC8, 0xC8, 0xCA), Rgb(0x1E, 0x5F, 0xE5), Rgb(0xF8, 0xF8, 0xF9), Rgb(0xCB, 0xCB, 0xCF));
+        {
+            var own = dark
+                ? (Bg: Rgb(0x24, 0x24, 0x26), Fg: Rgb(0xF2, 0xF2, 0xF2), Sub: Rgb(0x9C, 0x9C, 0xA0), Line: Rgb(0x48, 0x48, 0x4C), Accent: Rgb(0x4D, 0x8D, 0xFF), Card: Rgb(0x36, 0x36, 0x3A), Off: Rgb(0x5C, 0x5C, 0x62))
+                : (Bg: Rgb(0xEB, 0xEB, 0xEB), Fg: Rgb(0x1C, 0x1C, 0x1E), Sub: Rgb(0x70, 0x70, 0x74), Line: Rgb(0xC8, 0xC8, 0xCA), Accent: Rgb(0x1E, 0x5F, 0xE5), Card: Rgb(0xF8, 0xF8, 0xF9), Off: Rgb(0xCB, 0xCB, 0xCF));
+            // 9.2.5: the OLED theme reaches the pages too (they kept Basic Black's gray): true black, with darker lines and cards.
+            if (dark && Oled) own = (Rgb(0, 0, 0), own.Fg, Rgb(0xA0, 0xA0, 0xA4), Rgb(0x30, 0x30, 0x34), own.Accent, Rgb(0x18, 0x18, 0x1B), Rgb(0x48, 0x48, 0x4E));
+            // 9.2.5: a highlight color of your own (Settings > Themes) is used on the pages too; they kept the Switch 2's blue.
+            if (Theme.UserAccent) own.Accent = Res("AccentBrush", own.Accent);
+            return own;
+        }
         Color bg = Res("BgBrush", dark ? Rgb(0x24, 0x24, 0x26) : Rgb(0xEB, 0xEB, 0xEB));
         Color fg = Res("FgBrush", dark ? Colors.White : Rgb(0x1C, 0x1C, 0x1E));
         Color sub = Res("SubtleBrush", Mix(fg, bg, 0.45));
@@ -39,6 +46,12 @@ public static class Switch2Settings
         Color card = dark ? Mix(bg, fg, 0.12) : Mix(bg, Colors.White, 0.75);
         return (bg, fg, sub, Mix(bg, fg, 0.2), accent, card, Mix(bg, fg, 0.32));
     }
+
+    /// <summary>The OLED theme is on: Home's own background is true black.</summary>
+    private static bool Oled => Application.Current?.Resources["BgBrush"] is SolidColorBrush { Color: { R: 0, G: 0, B: 0 } };
+
+    /// <summary>The Switch 2's own blue-to-pink highlight: with the Switch style, unless you've picked a highlight color.</summary>
+    private static bool SwitchRim => UiStyles.Current.Id == "switch" && !Theme.UserAccent;
 
     private static Color Rgb(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
     private static Color Mix(Color a, Color b, double t) =>
@@ -75,7 +88,7 @@ public static class Switch2Settings
         page.Resources["S2Line"] = B(Line);
         page.Resources["S2Card"] = B(Card);
         page.Resources["S2Rim"] = Rim();
-        var glow = UiStyles.Current.Id == "switch" ? Color.FromRgb(0x86, 0x8E, 0xFF) : _p.Accent;
+        var glow = SwitchRim ? Color.FromRgb(0x86, 0x8E, 0xFF) : _p.Accent;
         page.Resources["S2Glow"] = new DropShadowEffect { Color = glow, BlurRadius = 16, ShadowDepth = 0, Opacity = Dark ? 0.55 : 0.45 };
     }
 
@@ -83,12 +96,12 @@ public static class Switch2Settings
     private static Brush Rim()
     {
         var style = UiStyles.Current;
-        if (style.Id != "switch")
+        if (!SwitchRim)
         {
             // Another UI style: its own gradient ring, or its highlight color brightening along the rim.
             var own = new LinearGradientBrush { StartPoint = new Point(0, 1), EndPoint = new Point(1, 0) };
             var stops = new List<Color>();
-            if (style.RingColors is { Length: > 1 } ring)
+            if (!Theme.UserAccent && style.RingColors is { Length: > 1 } ring)
                 foreach (var hex in ring) if (Theme.TryParseArgb(hex, out var c)) stops.Add(c);
             if (stops.Count < 2) stops = new List<Color> { _p.Accent, Mix(_p.Accent, Colors.White, 0.45), _p.Accent };
             for (int i = 0; i < stops.Count; i++) own.GradientStops.Add(new GradientStop(stops[i], (double)i / (stops.Count - 1)));
@@ -108,7 +121,7 @@ public static class Switch2Settings
     private static Style? _row, _nav;
 
     /// <summary>A settings row: flat on a thin line; highlighted, a card with the rim.</summary>
-    public static Style RowStyle => _row ??= Parse(
+    public static Style RowStyle => PageDesigns.StyleFor("row") ?? (_row ??= Parse(
         """
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sd="clr-namespace:SquareDeck;assembly=SquareDeck" TargetType="Button">
           <Setter Property="Foreground" Value="{DynamicResource FgBrush}"/>
@@ -147,10 +160,10 @@ public static class Switch2Settings
             </Setter.Value>
           </Setter>
         </Style>
-        """);
+        """));
 
     /// <summary>A section on the left: plain text; the one you're in is blue with a bar beside it.</summary>
-    public static Style NavStyle => _nav ??= Parse(
+    public static Style NavStyle => PageDesigns.StyleFor("nav") ?? (_nav ??= Parse(
         """
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sd="clr-namespace:SquareDeck;assembly=SquareDeck" TargetType="Button">
           <Setter Property="Foreground" Value="{DynamicResource FgBrush}"/>
@@ -185,7 +198,7 @@ public static class Switch2Settings
             </Setter.Value>
           </Setter>
         </Style>
-        """);
+        """));
 
     private static Style Parse(string xaml) => (Style)XamlReader.Parse(xaml);
 

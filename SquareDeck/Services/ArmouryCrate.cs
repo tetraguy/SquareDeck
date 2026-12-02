@@ -31,7 +31,7 @@ public static class ArmouryCrate
 
     private static HttpClient CreateHttp()
     {
-        var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        var http = Net.Client(Timeout.InfiniteTimeSpan);
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) SquareDeck");
         return http;
     }

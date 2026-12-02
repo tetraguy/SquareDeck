@@ -23,6 +23,8 @@ public static class AnimationPreviews
     /// <summary>Runs <paramref name="action"/> with one animation choice in place of the one in use, then puts it back.</summary>
     private static void With(string kind, string id, Action action)
     {
+        bool previewing = Motion.Previewing;
+        Motion.Previewing = true; // the choices themselves, not the UI layout's motion
         bool on = Motion.ButtonAnimations, punch = Motion.PunchIn;
         string button = Motion.ButtonStyle, page = Motion.PageStyle, tile = Motion.TileStyle;
         try
@@ -43,6 +45,7 @@ public static class AnimationPreviews
             Motion.ButtonStyle = button;
             Motion.PageStyle = page;
             Motion.TileStyle = tile;
+            Motion.Previewing = previewing;
         }
     }
 

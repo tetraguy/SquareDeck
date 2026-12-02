@@ -27,13 +27,40 @@ public partial class MainWindow
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWA_BORDER_COLOR = 34;
+    private const int DWMWCP_DEFAULT = 0, DWMWCP_DONOTROUND = 1;
+    private const int DWMWA_COLOR_DEFAULT = unchecked((int)0xFFFFFFFF), DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
+
+    /// <summary>
+    /// Windows 11 draws a thin light outline and rounds the corners of every window it doesn't treat as truly maximized,
+    /// which showed as a white line down the left and along the bottom of the full-screen launcher. Full screen turns
+    /// both off; a normal window gets them back. Older Windows ignores these settings.
+    /// </summary>
+    private void UpdateWindowFrame()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            bool full = WindowStyle == WindowStyle.None;
+            int corner = full ? DWMWCP_DONOTROUND : DWMWCP_DEFAULT;
+            int border = full ? DWMWA_COLOR_NONE : DWMWA_COLOR_DEFAULT;
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref border, sizeof(int));
+        }
+        catch (Exception) { }
+    }
 
     private void InitFullscreenGuard()
     {
         SourceInitialized += (_, _) =>
         {
             if (PresentationSource.FromVisual(this) is HwndSource source) source.AddHook(FullscreenHook);
+            UpdateWindowFrame();
         };
+        StateChanged += (_, _) => UpdateWindowFrame();
     }
 
     private bool Fullscreen => WindowStyle == WindowStyle.None && WindowState == WindowState.Maximized;

@@ -86,8 +86,6 @@ public abstract class Look
     public abstract string Name { get; }
     /// <summary>One or two sentences shown under the name in Themes.</summary>
     public abstract string Description { get; }
-    /// <summary>Where the design comes from, shown small in Themes ("" for none).</summary>
-    public virtual string Credit => "";
     /// <summary>The UI style for its home screen, colors, corners, tiles and buttons (see UiStyles).</summary>
     public abstract string StyleId { get; }
     /// <summary>Its pages, game page, Play button and library.</summary>

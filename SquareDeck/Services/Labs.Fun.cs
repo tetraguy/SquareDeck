@@ -17,7 +17,7 @@ public static partial class Labs
     {
         try
         {
-            var json = await Http.GetStringAsync("https://www.gamerpower.com/api/filter?platform=epic-games-store.steam.prime-gaming&type=game", ct);
+            var json = await WebCache.TextAsync(Http, "giveaways", "https://www.gamerpower.com/api/filter?platform=epic-games-store.steam.prime-gaming&type=game", TimeSpan.FromHours(1), ct);
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.ValueKind != JsonValueKind.Array) return new();
             var list = new List<Giveaway>();
@@ -234,11 +234,11 @@ public static partial class Labs
 
     public static readonly (string Id, string Name, string Glyph, string[] Genres, double MaxHours)[] Moods =
     {
-        ("chill", "Chill", "", new[] { "simulation", "casual", "puzzle", "indie", "farming" }, 0),
-        ("adrenaline", "Adrenaline", "", new[] { "action", "racing", "shooter", "fighting", "sports" }, 0),
-        ("story", "Story time", "", new[] { "rpg", "adventure", "role" }, 0),
-        ("laugh", "Quick laugh", "", new[] { "casual", "indie", "party", "platform" }, 8),
-        ("brain", "Brain workout", "", new[] { "strategy", "puzzle", "simulation" }, 0),
+        ("chill", "Chill", "\uE706", new[] { "simulation", "casual", "puzzle", "indie", "farming" }, 0),
+        ("adrenaline", "Adrenaline", "\uE945", new[] { "action", "racing", "shooter", "fighting", "sports" }, 0),
+        ("story", "Story time", "\uE736", new[] { "rpg", "adventure", "role" }, 0),
+        ("laugh", "Quick laugh", "\uE76E", new[] { "casual", "indie", "party", "platform" }, 8),
+        ("brain", "Brain workout", "\uE945", new[] { "strategy", "puzzle", "simulation" }, 0),
     };
 
     /// <summary>Three installed games that fit a mood, by main genre and length, a little random so it changes.</summary>

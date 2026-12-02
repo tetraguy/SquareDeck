@@ -268,7 +268,7 @@ public partial class MainWindow
     /// </summary>
     private void UpdateGameMemory()
     {
-        bool game = AllGames.Any(g => g.IsRunning);
+        bool game = PlayingAGame;
         if (game == _gameMemoryMode) return;
         _gameMemoryMode = game;
         if (game)

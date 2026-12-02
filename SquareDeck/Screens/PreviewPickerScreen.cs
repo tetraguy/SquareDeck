@@ -113,10 +113,16 @@ public sealed class PreviewPickerScreen : GridScreen
     }
 
     /// <summary>A few game tiles in an art shape and size.</summary>
-    public static FrameworkElement Art(string shape, string size)
+    /// <param name="custom">Game art size > Custom: the size in percent (the one in use if not given).</param>
+    public static FrameworkElement Art(string shape, string size, int? custom = null)
     {
         if (shape == "style" && size == "style") return Caption("SquareDeck's standard look");
-        double k = size switch { "small" => 0.8, "large" => 1.2, _ => 1.0 };
+        double k = size switch
+        {
+            "small" => 0.8, "large" => 1.2,
+            "custom" => (custom ?? (int)Math.Round(Services.UiStyles.ArtScale * 100)) / 100.0,
+            _ => 1.0
+        };
         var (w, h) = shape switch { "tall" => (52.0, 78.0), "wide" => (104.0, 49.0), _ => (66.0, 66.0) };
         w *= k; h *= k;
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };

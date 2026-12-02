@@ -83,11 +83,14 @@ public sealed class GameProfile
     public int? VisualTemperature { get; set; }
     /// <summary>The Game Bar widget's quick tiles while this game runs (null = the usual ones).</summary>
     public List<string>? WidgetQuick { get; set; }
+    /// <summary>Left from Experimental "Game shaders" (removed in 9.2.5): kept so saved game profiles still load; nothing reads them.</summary>
+    public string? Shader { get; set; }
+    public int? ShaderAmount { get; set; }
 
     public bool IsEmpty => Width == 0 && RefreshRate == 0 && Hdr == null && PowerPlanId == null && AudioDeviceId == null && !HasPower
                            && Lights == null && LightColor == null && LightColor2 == null && !AmdMetricsOverlay
                            && FanCurve == null && Vibration == null && XboxLightOff == null && WidgetQuick == null
-                           && VisualMode == null && VisualTemperature == null && Eq == null;
+                           && VisualMode == null && VisualTemperature == null && Eq == null && Shader == null && ShaderAmount == null;
 }
 
 /// <summary>A game the user added by hand: any program on the PC.</summary>

@@ -29,6 +29,23 @@ public partial class MainWindow
         ("Dark and moody", new[] { "Matrix", "Intrusive Thoughts" })
     };
 
+    /// <summary>
+    /// Steam tools that stay open in the background all the time (Wallpaper Engine, Lossless Scaling). Steam calls them
+    /// running for as long as they're open, so they used to count as a game being played: the live wallpaper and the
+    /// menu music stopped and never came back while one was open (9.1.25).
+    /// </summary>
+    private static readonly HashSet<int> BackgroundTools = new() { 431960, 993090 };
+
+    private static bool IsBackgroundTool(Game g) =>
+        BackgroundTools.Contains(g.AppId) || g.Name.Equals("Wallpaper Engine", StringComparison.OrdinalIgnoreCase)
+                                          || g.Name.Equals("Lossless Scaling", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A game is being played (background tools such as Wallpaper Engine don't count).</summary>
+    private bool PlayingAGame => AllGames.Any(g => g.IsRunning && !IsBackgroundTool(g));
+
+    /// <summary>The blur a style's live wallpaper starts with: Light (9.2.6; none in 9.1.23, Light in 9.1.22).</summary>
+    public const int StyleBlur = 8;
+
     public static readonly (int Radius, string Name)[] DynamicBlurLevels =
         { (0, "None"), (8, "Light"), (20, "Medium"), (40, "Strong"), (70, "Very strong") };
 
@@ -58,13 +75,14 @@ public partial class MainWindow
         Settings.Save();
         ApplyDynamicBackground();
         if (heroWasOn && !Settings.HeroBackgrounds) ApplySettings(); // clears the artwork now
+        if (UiLayouts.Current is "cinema") ApplyLook(); // their artwork gives way to the live wallpaper, or comes back (9.1.21)
     }
 
     /// <summary>Starts, changes or stops the moving background to match the settings, and sets its blur.</summary>
     public void ApplyDynamicBackground()
     {
         // Not while a game runs: it comes back when the game closes (see UpdateGameMemory).
-        if (AllGames.Any(g => g.IsRunning)) { StopDynamicBackground(); return; }
+        if (PlayingAGame) { StopDynamicBackground(); return; }
         var path = DynamicPathFor(Settings.DynamicBackground);
         if (path == null)
         {
@@ -153,6 +171,7 @@ public partial class MainWindow
         WallpaperScrim.Visibility = Visibility.Visible;
         WallpaperScrim.Opacity = UiStyles.Current.Glass ? 0.1 : 0.3;
         UpdateDynamicPlayback();
+        UpdateLiveCaching();
     }
 
     private MediaClock? _dynamicClock;
@@ -186,7 +205,7 @@ public partial class MainWindow
         _dynamicRetryTimer.Tick += (_, _) =>
         {
             _dynamicRetryTimer?.Stop();
-            if (AllGames.Any(g => g.IsRunning)) return; // it comes back after this game instead
+            if (PlayingAGame) return; // it comes back after this game instead
             RestoreDynamicBackground();
         };
         _dynamicRetryTimer.Start();
@@ -223,6 +242,7 @@ public partial class MainWindow
         }
         _dynamicPath = null;
         DynamicLayer.Visibility = Visibility.Collapsed;
+        UpdateLiveCaching();
     }
 
     /// <summary>A cloud game is open (even with something drawn over it): music and moving backgrounds stay paused.</summary>
@@ -239,7 +259,7 @@ public partial class MainWindow
     private void UpdateDynamicPlayback()
     {
         if (_dynamicVideo == null) return;
-        bool pause = !IsActive || WindowState == WindowState.Minimized || AllGames.Any(g => g.IsRunning) || CloudOpen;
+        bool pause = !IsActive || WindowState == WindowState.Minimized || PlayingAGame || CloudOpen;
         if (pause == _dynamicPaused) return;
         _dynamicPaused = pause;
         // The clock plays the video, so it's the clock that's paused and resumed.
@@ -252,6 +272,21 @@ public partial class MainWindow
         Activated += (_, _) => { if (_dynamicRestorePending) RestoreDynamicBackground(); UpdateDynamicPlayback(); };
         Deactivated += (_, _) => UpdateDynamicPlayback();
         StateChanged += (_, _) => { if (_dynamicRestorePending) RestoreDynamicBackground(); UpdateDynamicPlayback(); };
+        // 9.1.21: the style in use has a live wallpaper but none is playing (set before this rule): it starts, and the
+        // game artwork behind Home goes off. A moving background you picked yourself is kept.
+        var style = UiStyles.Current;
+        if (style.Moving.Length > 0 && Settings.DynamicBackground.Length == 0)
+        {
+            Settings.DynamicBackground = style.Moving;
+            Settings.DynamicBlur = StyleBlur; // a style's live wallpaper starts with Light blur (9.2.6)
+            Settings.HeroBackgrounds = false;
+            Settings.Save();
+        }
+        else if (Settings.DynamicBackground.Length > 0 && Settings.HeroBackgrounds)
+        {
+            Settings.HeroBackgrounds = false;
+            Settings.Save();
+        }
         ApplyDynamicBackground();
     }
 }

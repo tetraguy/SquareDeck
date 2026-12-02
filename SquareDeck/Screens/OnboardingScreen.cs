@@ -230,7 +230,6 @@ public sealed class OnboardingScreen : Screen
     private void Go(int step, bool keep = false)
     {
         int from = _step;
-        // 9.0.37: the Layout step only with the Switch UI style; past it the other way otherwise.
         if (step >= 0 && step < Steps.Length && Steps[step].Id == "layout" && !UiLayouts.Available) step += step >= _step ? 1 : -1;
         var focusedTag = keep ? (Keyboard.FocusedElement as FrameworkElement)?.Tag as string : null;
         double scroll = keep ? _stage.FindDescendants<ScrollViewer>().FirstOrDefault()?.VerticalOffset ?? 0 : 0;
@@ -358,7 +357,7 @@ public sealed class OnboardingScreen : Screen
             {
                 if (l.Id == UiLayouts.Current) return;
                 UiSound.Select();
-                UiLayouts.Choose(l.Id);
+                UiLayouts.Choose(l.Id, Host.Settings);
                 Host.ApplyLook();
                 Go(_step, keep: true);
             }, "layout:" + l.Id, l.About));
@@ -744,6 +743,15 @@ public sealed class OnboardingScreen : Screen
             (Handheld.Vendor == HandheldVendor.Asus ? " and, if you like, the stick lights" : "") + ". It changes right behind this page as you pick, music and all.");
         const double W = 300;
         var current = UiStyles.Find(s.UiStyle);
+        // 9.1.5: a layout other than Classic keeps the Switch style (see UiLayouts.StylesLocked).
+        if (UiLayouts.StylesLocked)
+        {
+            body.Children.Add(Note(UiLayouts.StylesLockedNote + " Your layout: " + UiLayouts.CurrentLayout.Name + "."));
+            var back = new Button { Style = Ui.StyleOf("PillButton"), Content = "Use the Classic layout", Padding = new Thickness(20, 10, 24, 10), Margin = new Thickness(0, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Tag = "style:classic" };
+            back.Click += (_, _) => { UiLayouts.Choose("classic", Host.Settings); Host.ApplyLook(); UiSound.Select(); Go(_step, keep: true); };
+            body.Children.Add(back);
+            return page;
+        }
 
         Button StyleTile(UiStyle st)
         {
@@ -816,7 +824,7 @@ public sealed class OnboardingScreen : Screen
                 if (others.Count > 0) { body.Children.Add(Section("Every other style")); body.Children.Add(Row(others)); }
             }
         }
-        body.Children.Add(Note("Later, Settings > Themes opens the style gallery, with every style previewed live, styles you unlock by playing, a style schedule and styles of your own."));
+        body.Children.Add(Note("Later, Settings > Themes opens the style gallery, with every style previewed live, a style schedule and styles of your own."));
         return page;
     }
 
@@ -977,7 +985,7 @@ public sealed class OnboardingScreen : Screen
             }, "bg:" + n));
         }
         body.Children.Add(row);
-        body.Children.Add(Note("It stops while you play, so it costs nothing in games. Wallpapers, Wallpaper Engine and blur are in Settings > Themes."));
+        body.Children.Add(Note("It stops while you play, so it costs nothing in games. Wallpapers, Wallpaper Engine and blur are in Settings > Look and feel."));
         return page;
     }
 

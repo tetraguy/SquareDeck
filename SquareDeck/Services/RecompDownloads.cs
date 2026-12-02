@@ -8,6 +8,8 @@ public sealed class RecompDownload
     public required RecompGame Game { get; init; }
     public required RecompRelease Release { get; init; }
     public bool Update { get; init; }
+    /// <summary>Where a new install goes (null: the usual place; an update stays where it is).</summary>
+    public string? Folder { get; init; }
     public long Done { get; set; }
     public long Total { get; set; }
     public CancellationTokenSource Cancel { get; } = new();
@@ -32,6 +34,9 @@ public static class RecompDownloads
     public static readonly Dictionary<string, RecompRelease> Updates = new();
 
     public static DateTime LastCheck { get; private set; } = DateTime.MinValue;
+
+    /// <summary>The launcher, for automatic updates started in the background.</summary>
+    public static MainWindow? Host { get; set; }
     public static bool Checking { get; private set; }
 
     /// <summary>A download started or finished, or the updates changed.</summary>
@@ -40,15 +45,18 @@ public static class RecompDownloads
     public static event Action<RecompDownload>? Progressed;
 
     /// <summary>The number on Downloads in the sidebar: what's downloading and what has an update.</summary>
-    public static int Badge => Active.Count + Updates.Keys.Count(id => Active.All(d => d.Game.Id != id));
+    public static int Badge => Active.Count + Updates.Keys.Count(id => Active.All(d => d.Game.Id != id) && !RecompPrefs.Current.IsPaused(id));
+
+    public static void NotifyChanged() => Changed?.Invoke();
 
     public static RecompDownload? For(string id) => Active.FirstOrDefault(d => d.Game.Id == id);
 
     /// <summary>Starts installing a release (or returns the download already under way). Call on the interface thread.</summary>
-    public static RecompDownload Start(RecompGame game, RecompRelease release, MainWindow host)
+    public static RecompDownload Start(RecompGame game, RecompRelease release, MainWindow host, string? folder = null)
     {
+        Host ??= host;
         if (For(game.Id) is { } running) return running;
-        var d = new RecompDownload { Game = game, Release = release, Update = RecompZone.InstalledFor(game.Id) != null };
+        var d = new RecompDownload { Game = game, Release = release, Update = RecompZone.InstalledFor(game.Id) != null, Folder = folder };
         Active.Add(d);
         Changed?.Invoke();
         var progress = new Progress<(long Done, long Total)>(p => { d.Done = p.Done; d.Total = p.Total; Progressed?.Invoke(d); });
@@ -60,7 +68,7 @@ public static class RecompDownloads
     {
         try
         {
-            await RecompZone.InstallAsync(d.Game, d.Release, progress, d.Cancel.Token);
+            await RecompZone.InstallAsync(d.Game, d.Release, progress, d.Cancel.Token, d.Folder);
             Updates.Remove(d.Game.Id);
             host.ShowToast("Recomp Zone", d.Game.Name + (d.Update ? " is updated" : " is installed"),
                 d.Update ? "Now on " + d.Release.Tag + ". Your saves and settings stayed." : "Press Play to start it. It asks for your copy of the game the first time.", "", "info");
@@ -92,7 +100,7 @@ public static class RecompDownloads
             foreach (var install in RecompZone.Installed())
             {
                 if (install.Located || install.Tag.Length == 0 || !File.Exists(install.Program)) continue;
-                var game = RecompZone.Games.FirstOrDefault(g => g.Id == install.Id);
+                var game = RecompZone.Find(install.Id);
                 if (game == null || !game.CanInstall) continue;
                 try
                 {
@@ -109,6 +117,29 @@ public static class RecompDownloads
         {
             Checking = false;
             Changed?.Invoke();
+        }
+        StartAutomatic();
+    }
+
+    /// <summary>
+    /// Automatic updates (Recomp Zone > Downloads): the updates found start by themselves, except for recomps left out
+    /// of them, paused ones, and ones playing right now.
+    /// </summary>
+    public static void StartAutomatic()
+    {
+        var prefs = RecompPrefs.Current;
+        if (!prefs.AutoUpdate || Host is not { } host) return;
+        List<string> running;
+        try { running = ProcessUtil.GetRunningImagePaths(); } catch (Exception) { running = new(); }
+        foreach (var (id, release) in Updates.ToList())
+        {
+            if (!prefs.AutoUpdates(id) || For(id) != null) continue;
+            var install = RecompZone.InstalledFor(id);
+            var game = RecompZone.Find(id);
+            if (install == null || install.Located || game == null) continue;
+            string folder = install.Folder.TrimEnd('\\') + "\\";
+            if (running.Any(p => p.StartsWith(folder, StringComparison.OrdinalIgnoreCase))) continue; // playing: next time
+            Start(game, release, host);
         }
     }
 }

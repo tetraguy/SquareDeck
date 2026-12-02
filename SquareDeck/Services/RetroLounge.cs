@@ -123,7 +123,7 @@ public static class RetroLounge
 
     private static HttpClient MakeClient()
     {
-        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        var c = Net.Client(TimeSpan.FromSeconds(60));
         c.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck-RetroLounge/1.0 (+https://github.com/tetraguy/SquareDeck)");
         return c;
     }

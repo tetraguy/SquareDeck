@@ -83,7 +83,6 @@ public static class AdrenalineHook
 
     // ---------------------------------------------------------------- the game list
 
-    public static bool ListExists => File.Exists(GmdbPath);
 
     private static JsonObject? Load()
     {

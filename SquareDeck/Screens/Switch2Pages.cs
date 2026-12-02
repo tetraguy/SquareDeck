@@ -122,35 +122,167 @@ public static class Switch2Pages
     /// <summary>
     /// The two panes: the sections (and anything under them) on the left, the page on the right, a thin line between.
     /// </summary>
-    public static Grid Shell(UIElement nav, UIElement page, UIElement? underNav = null, double navWidth = 272)
+    /// <param name="drawer">False for pages that go without the fold-away sections pane in Cinema (9.2.5: a game's details
+    /// and its options). With <paramref name="keepNav"/> the sections stay as an ordinary pane that's always open (the
+    /// options pop-up, whose groups are how you get around it); without it the page has the whole width.</param>
+    public static Grid Shell(UIElement nav, UIElement page, UIElement? underNav = null, double navWidth = 272, bool drawer = true, bool keepNav = false)
     {
-        var left = new Grid { Width = UiLayoutPages.NavWidth(navWidth) }; // 9.0.31: Experimental > UI layout
-        left.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        left.Children.Add(nav is ScrollViewer ? nav : new ScrollViewer
+        // 9.1.3: the UI layout decides where the sections go (left, right, tabs on top, a dock at the bottom, or a drawer).
+        string place = PageDesigns.IsClassic ? "left" : PageDesigns.Current.Shell;
+        if (place == "drawer" && !drawer)
         {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            PanningMode = PanningMode.VerticalOnly, Focusable = false, Content = nav
-        });
-        if (underNav != null)
+            if (!keepNav)
+            {
+                var whole = new Grid();
+                whole.Children.Add(page);
+                return whole;
+            }
+            place = "left";
+        }
+        bool across = place is "top" or "bottom";
+        if (across && nav is StackPanel row)
         {
-            Grid.SetRow(underNav, 1);
-            left.Children.Add(underNav);
+            row.Orientation = Orientation.Horizontal;
+            row.VerticalAlignment = VerticalAlignment.Center;
+            foreach (var line in row.Children.OfType<Rectangle>()) line.Visibility = Visibility.Collapsed; // the lines between groups
+            foreach (var item in row.Children.OfType<Button>()) item.Margin = new Thickness(0, 0, 4, 0);
+        }
+        else across = across && nav is StackPanel; // anything else stays a list down the side
+
+        var left = new Grid { Tag = ShellTag, Uid = across ? place : place == "right" ? "right" : place == "drawer" ? "drawer" : "left" };
+        if (!across) left.Width = UiLayoutPages.NavWidth(navWidth); // 9.0.31: Experimental > UI layout
+        if (across)
+        {
+            left.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            left.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            left.Margin = place == "top" ? new Thickness(20, 0, 20, 8) : new Thickness(20, 8, 20, 4);
+            left.Children.Add(nav is ScrollViewer ? nav : new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                PanningMode = PanningMode.HorizontalOnly, Focusable = false, Content = nav
+            });
+            if (underNav != null)
+            {
+                Grid.SetColumn(underNav, 1);
+                if (underNav is FrameworkElement fe) { fe.VerticalAlignment = VerticalAlignment.Center; fe.Margin = new Thickness(18, 0, 0, 0); }
+                left.Children.Add(underNav);
+            }
+        }
+        else
+        {
+            left.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            left.Children.Add(nav is ScrollViewer ? nav : new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                PanningMode = PanningMode.VerticalOnly, Focusable = false, Content = nav
+            });
+            if (underNav != null)
+            {
+                Grid.SetRow(underNav, 1);
+                left.Children.Add(underNav);
+            }
         }
         var divider = new Rectangle { Width = 1, Margin = new Thickness(8, 18, 18, 18) };
         divider.SetResourceReference(Shape.FillProperty, "S2Line");
 
         var grid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.Children.Add(left);
-        Grid.SetColumn(divider, 1);
-        grid.Children.Add(divider);
-        Grid.SetColumn(page, 2);
-        grid.Children.Add(page);
+        ShellPages.AddOrUpdate(left, page);
+        switch (place)
+        {
+            case "top" or "bottom" when across:
+            {
+                bool top = place == "top";
+                grid.RowDefinitions.Add(new RowDefinition { Height = top ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                grid.RowDefinitions.Add(new RowDefinition { Height = top ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+                divider.Width = double.NaN;
+                divider.Height = 1;
+                divider.Margin = new Thickness(30, 0, 30, 0);
+                Grid.SetRow(left, top ? 0 : 2);
+                Grid.SetRow(divider, 1);
+                Grid.SetRow((UIElement)page, top ? 2 : 0);
+                grid.Children.Add(left);
+                grid.Children.Add(divider);
+                grid.Children.Add(page);
+                break;
+            }
+            case "right":
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                divider.Margin = new Thickness(18, 18, 8, 18);
+                Grid.SetColumn(page, 0);
+                Grid.SetColumn(divider, 1);
+                Grid.SetColumn(left, 2);
+                grid.Children.Add(page);
+                grid.Children.Add(divider);
+                grid.Children.Add(left);
+                break;
+            default: // left, drawer
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.Children.Add(left);
+                Grid.SetColumn(divider, 1);
+                grid.Children.Add(divider);
+                Grid.SetColumn(page, 2);
+                grid.Children.Add(page);
+                if (place == "drawer") MakeDrawer(left, divider);
+                break;
+        }
         UiLayoutPages.Dress(grid, left, divider, page);
         return grid;
+    }
+
+    /// <summary>Marks a page's sections (Shell) for the controller handling in MainWindow (9.1.3).</summary>
+    public const string ShellTag = "s2-shell-nav";
+
+    /// <summary>The page beside each list of sections, to move the highlight into.</summary>
+    internal static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, UIElement> ShellPages = new();
+
+    /// <summary>
+    /// The drawer (Cinema): the sections fold away to a slim handle with ☰, and slide open while they have
+    /// the highlight (Left from the page, or the mouse over them), folding back when the highlight leaves.
+    /// </summary>
+    private static void MakeDrawer(Grid holder, Rectangle divider)
+    {
+        double open = holder.Width;
+        const double shut = 46;
+        var handle = new TextBlock { Text = "\uE700", FontFamily = Ui.IconFont, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Left,
+                                     VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(4, 18, 0, 0), IsHitTestVisible = false };
+        // 9.2.0: in the middle of the folded pane's glass panel (which reaches 10 to the left of the pane and stops 8 short of
+        // its right edge, so its middle is at 14). It sat at 14 to 34, hard against the panel's right edge and its rounded corner.
+        handle.SetResourceReference(TextBlock.ForegroundProperty, "SubtleBrush");
+        Grid.SetRowSpan(handle, 2);
+        holder.Children.Add(handle);
+        var list = holder.Children.OfType<ScrollViewer>().FirstOrDefault();
+        holder.Background = Brushes.Transparent; // the mouse can open it
+        holder.ClipToBounds = true;
+        void Set(bool wide)
+        {
+            double to = wide ? open : shut;
+            if (list != null) list.Opacity = wide ? 1 : 0.0;
+            handle.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
+            divider.Opacity = wide ? 1 : 0.35;
+            if (Theme.ReduceMotion || double.IsNaN(holder.ActualWidth) || holder.ActualWidth <= 0) { holder.BeginAnimation(FrameworkElement.WidthProperty, null); holder.Width = to; return; }
+            holder.BeginAnimation(FrameworkElement.WidthProperty, new System.Windows.Media.Animation.DoubleAnimation(holder.ActualWidth, to, TimeSpan.FromMilliseconds(200))
+            { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
+        }
+        Set(false);
+        holder.IsKeyboardFocusWithinChanged += (_, e) => Set((bool)e.NewValue || holder.IsMouseOver);
+        holder.MouseEnter += (_, _) => Set(true);
+        holder.MouseLeave += (_, _) => { if (!holder.IsKeyboardFocusWithin) Set(false); };
+    }
+
+    /// <summary>The list of sections (Shell) on a page, if it has one (for the controller handling).</summary>
+    public static FrameworkElement? ShellNavOf(DependencyObject root)
+    {
+        if (root is FrameworkElement { Tag: ShellTag } found) return found;
+        int n = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < n; i++)
+            if (ShellNavOf(VisualTreeHelper.GetChild(root, i)) is { } deeper) return deeper;
+        return null;
     }
 
     /// <summary>A section on the left: its name, and a count in gray; blue with a bar beside it when it's the one shown.</summary>
@@ -311,7 +443,7 @@ public static class Switch2Pages
     private static Style? _tile;
 
     /// <summary>A grid tile: a little padding round the picture, and the rimmed card behind it when highlighted.</summary>
-    public static Style TileStyle => _tile ??= (Style)System.Windows.Markup.XamlReader.Parse(
+    public static Style TileStyle => PageDesigns.StyleFor("tile") ?? (_tile ??= (Style)System.Windows.Markup.XamlReader.Parse(
         """
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sd="clr-namespace:SquareDeck;assembly=SquareDeck" TargetType="Button">
           <Setter Property="Foreground" Value="{DynamicResource FgBrush}"/>
@@ -345,5 +477,5 @@ public static class Switch2Pages
             </Setter.Value>
           </Setter>
         </Style>
-        """);
+        """));
 }

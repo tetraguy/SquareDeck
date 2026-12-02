@@ -1,6 +1,323 @@
 # Changelog
 
 
+## 9.2.7
+
+- Opens where you left off: the same Home tab, highlighted game and page (a game's page, a Settings section, the Game library, Stores and so on) as when SquareDeck was closed. Not after a crash (crash recovery offers the way back then). Settings > Home screen > Starting and closing > Open where you left off turns it off.
+- Stores, deals, free games, the News feeds and Steam's specials open from what was saved last time and update in the background, like game pages. Refresh on a News feed still asks right away.
+- Offline: pages that show things from the web (a game's page, Stores, the wishlist and release calendar, free games, the friends leaderboard, game news) say "Offline · showing what was saved" in the footer while there's no internet.
+- One shared web connection setup for all of SquareDeck's requests (SteamGridDB used to set up a new one for every lookup), with compressed answers. Fewer connections, less memory, quicker lookups.
+- Home covers are read at the size they're drawn at on this screen instead of a fixed 640 pixels: on a 1080p handheld at the standard Game art size they take a little over half the memory. A bigger Game art size reads them again, sharper.
+- Settings: Experimental isn't listed while it's empty (every feature has moved to its own place). A game profile's frame cap, launch options and scripts are under Advanced. Credits no longer list the kits and fonts of removed styles.
+- Behind the scenes: the Settings page and the main window's code are split into smaller files by section. Nothing changes in how they work.
+- Game pages open filled in: store details, news, review summaries, achievements, DLC names and the pictures on the page (screenshots, achievement icons, news pictures) are kept on this PC and shown at once, then brought up to date in the background. Achievements show what was kept from last time straight away and switch to Steam's answer if anything was unlocked since. DLC names are asked for side by side instead of one after another. These count toward Downloaded art and video, and its limit trims them like the rest.
+- Home: a Steam game highlighted for a second gets its page ready in the background, so pressing A opens it already filled in. Not while a game is running or in performance mode.
+- Game library: two new filters next to the stores and categories, Never played (installed games you haven't started) and Not played in 6 months.
+- In-game menu: a Switch game strip under Resume with the five games you played last. Picking one brings it to the front if it's running, or starts it (SquareDeck asks first if another game has to be stopped).
+
+## 9.2.6
+
+- Experimental: Game shaders is removed, with its page and the "Shader while playing" row in a game's profile. Retro Lounge's shaders and bezels per console (RetroArch's own) are a separate feature and stay.
+- My Device: the device's name is on one line under the picture, above the specification chips (it was wrapping a few letters at a time beside the picture).
+- Starting a game: the splash comes up straight away and gets a moment to itself before the game is started. It used to wait for the game's display, sound and power settings and for the hand-off to Windows or Steam, so there was a pause and then it stuttered in. The game is now started off the screen's own thread, and the splash's blurred backdrop is drawn once instead of every frame.
+- Game profiles, light effect: an effect chosen in a game's profile is now used while it plays even with "Game lights while playing" off. That switch used to make the profile's own choice do nothing.
+- Game profiles, HDR: on Windows 11 24H2 and later SquareDeck now asks about HDR itself and uses the same switch as Windows' "Use HDR". The older question could answer "on" for a wide-color screen with HDR off, so the profile's HDR was taken as already set and never switched. After switching, the game waits a moment so it starts with HDR already on.
+- UI layouts: Side Rail and Console Home are removed. Classic and Cinema remain, and anyone on a removed layout is back on Classic.
+- Cinema shows the same game covers as Classic, at the same size (they were a smaller strip), following Game art size the same way. The game's name or logo sits to the left above the row, with the buttons beside it on the right.
+- Rumble no longer keeps going while a page loads. The motors were switched off by the same thread that builds pages, so opening a game's details (or anything slow) held the rumble on until it finished. It's timed on its own now, so a tap is always a tap.
+- Settings > Home screen: the Layout group is removed. The UI layout is chosen in Settings > Themes.
+- Cinema: the fold-away sections pane and its menu handle are gone from a game's details page (the page has the whole width) and from its options pop-up (the option groups stay open down the left, as in Classic, since they're how you get around it).
+- The welcome greeting's waving hand is no longer cut off with styles whose font is wider: the bubble is sized in the font it's shown in.
+- Home: "Continue where you left off" is no longer shown under the game's name or logo at the top left; the Continue tile on the row already says it.
+- Switch style: a highlight color you choose in Settings > Themes now shows on the game tiles' highlight. Switch's own blue-to-pink ring stayed whatever color you picked; it now gives way to your color. A highlight effect you set up yourself still wins.
+- Home: the Details hint at the bottom right is hidden on Apps (apps have no details page) and comes back on Home and Favorites.
+- Game profile: redesigned to match the game's details page. A card at the top with the game's cover, its name and the artwork blurred behind, plus a chip for each thing the profile changes. The settings are grouped under Battery and performance, Display, Power, Sound, Lights and Screen, with short notes on the display rows. The page's title is the game's name, as on its details page.
+- Home: game logos are the same size from game to game. Each takes up about the same room, shaped to its own proportions within a set largest width and height, and any empty border in the logo file is trimmed first. A wide logo and a tall one used to fill the space their own way, so some looked twice the size of others.
+- A page title too long for its bar (a long game's name on its details page and its profile) now scrolls: it waits, glides to the end, waits and glides back. It used to be cut short with "…". With Reduce motion it's still cut short.
+- Hidden shortcut: tapping (touch) or clicking (mouse) the controller or handheld icon at the bottom left, on Home and on pages, opens your play time. The controller doesn't reach it.
+- Quitting a game from Home: the running game and its Stop button are gone from the footer. Instead, with the running game's tile highlighted, View asks whether to close it, and the footer shows "View  Quit game" (and "Resume" for A) only on that tile. View no longer opens quick settings; they're still in the top bar and a pull down from the top edge.
+- Cinema: the name, its line and the logo stop short of the round buttons beside them (the Game library tile's line ran under the buttons); the line wraps instead.
+- Cinema, Stores: the sections (Your stores, Cloud gaming, Deals and releases and the rest) stay open down the left instead of folding away into a blade.
+- Full screen: no more thin white line down the left and along the bottom of the screen. Windows 11 was drawing its window outline (and rounded corners) around the launcher; full screen now turns both off.
+- Settings, tidied: everything behind the launcher is together in Look and feel > Wallpaper and background (the wallpaper, now pickable with any style, the moving background, Wallpaper Engine import and the lock screen; Wallpaper Engine was in Home screen). Sound output and the SquareDeck EQ share one group, with music that follows the game under Background music. Library's long first group is now Your library, Wishlist and releases and Game pages. The charger check sits with the battery in System and tools. Updates and data splits into Updates, What's new, Update screen and Crashes and bug reports.
+- Game options: Your play time and Achievements under Game details, each opening the game's details page at that section (or going there, when the menu is opened from the page). The details page has a new Your play time section: time played, last played, this week, sessions, the longest one and the last eight weeks. Customize starts with Game profile. Steam's own achievement page is still there as Full achievement list.
+- Game options > Achievements opens the details page right at Achievements, with a Loading line until they arrive. Your achievements are now asked for at once, beside the store page, instead of after the news and DLC, and the page holds that spot while the rest fills in above it (until you move). Your play time opens there the same way.
+- Cinema: a name too long for the room beside the round buttons (Game library, in wide fonts) gets smaller until it fits instead of being cut off with "…". Only a very long name, still too wide at the smallest size, is cut off.
+- UI styles with a live wallpaper start it with Light blur again (it was none). It can still be changed on the Moving background page.
+
+## 9.2.5
+
+- Switch style: the OLED theme now reaches the pages (Settings, the library and the rest). They kept the dark gray; they're true black now, with darker lines and cards to match.
+- Switch style: a highlight color you choose in Settings > Themes is used on the pages too, for the highlight's rim, its glow and the accents. They kept the Switch 2's blue-to-pink whatever you picked. With no color chosen, the blue-to-pink rim stays.
+
+## 9.2.0
+
+- A leaner SquareDeck: the 9.1.17 to 9.1.30 changes together. Four UI layouts (Classic, Cinema, Side Rail, Console Home) and 29 UI styles remain; styles with a live wallpaper always play it; Home, the style gallery and the background checks are lighter.
+- Side Rail: the rail's bottom corners are rounded under the last button, like the footer's pill.
+- Settings > Themes: the "See them as a list of pictures" row is removed; styles are chosen in the style gallery.
+- SquareDeck EQ: an Equalizer On / Off row at the top of its page. Off plays the sound as it is and keeps your presets; before, there was no way to switch it off once it was set up.
+- Settings > Gaming: the Processor power (TDP) and Processor groups are removed. On a handheld they stay in the device's own section.
+- Cinema: the game covers along the bottom are about half as big again.
+- Choosing a UI layout sets logos or names with it: Cinema, Side Rail and Console Home turn game logos on, and going back to Classic turns them off so it shows the games' names. Settings > Themes > "Game logos instead of names" still changes either afterwards.
+- Cinema: the menu icon on the folded sections pane (game details, a game's options and the other pages) sits in the middle of the pane instead of against its right edge.
+- My Device: the specification chips (processor, graphics, memory, Windows, BIOS) are in a row of their own under the picture, so they're no longer cut off after a couple of letters; the device's name wraps onto a second line instead of being cut short.
+
+## 9.1.30
+
+- First-time setup checked against the trimmed styles and layouts: its Style and Layout steps are built from the same lists as Settings, so they show only the 29 styles and 4 layouts that remain. The Style step's note no longer mentions styles you unlock by playing.
+
+## 9.1.29
+
+- Lighter background work. The check for running games (every two seconds, all the time) asked Windows for every process's threads, memory and names and made an object for each, only to read their ids; it now asks for the ids alone. Less CPU and far less memory churn, on battery and while a game runs.
+- The controller check (sixty times a second) no longer walks the whole library each time to see whether a game is running when the in-game quick menu is on; it uses what the last running-games check found.
+- Unused code removed (about 200 lines nothing called): the old handheld Settings page and its header, an old settings snapshot and restore, and a dozen small leftovers.
+
+## 9.1.28
+
+- UI styles: Arcade Cabinet is removed, leaving 29. Anyone on it is put on Switch. Its light effect is gone and the README count is updated.
+
+## 9.1.27
+
+- The update screen's animation is Building blocks by default (it was a different one each time). An animation you've chosen in Settings > Updates, or one a style of your own brings, is kept. "A different one each time" is still in the list.
+
+## 9.1.26
+
+- UI styles: Cozy Pixel is removed, leaving 30. Anyone on it is put on Switch. Its light effect is gone, the Credits list Cozy Place for the Pixel Operator font, and the README count is updated.
+
+## 9.1.25
+
+- Live wallpapers (Cozy Place's Gamer Den and the rest) play while Wallpaper Engine or Lossless Scaling is open. Steam reports those tools as running for as long as they're open, so SquareDeck treated them as a game being played: the live wallpaper stopped, the menu music paused, and Home let go of its artwork and animations until the tool was closed. They no longer count as a game for any of that. Real games still pause the wallpaper and the music as before.
+
+## 9.1.24
+
+- Console Home (and styles with tabs in the top bar): the tabs (Home, Favorites, Apps and the icons after them) now sit on the same line as the clock, the Wi-Fi and the other status icons. They used to sit higher. They're centered on the top bar's middle once both are laid out, and again whenever either changes size.
+
+## 9.1.23
+
+- Styles with a live wallpaper now start it with no blur (9.1.22 used the Light blur), both when you choose the style and when the wallpaper is started at start-up. The blur can still be set on the Moving background page.
+
+## 9.1.22
+
+- Smoother Home with a live wallpaper. Each video frame redrew the whole home screen, and every shadow, glow and blur on it (the tiles' shadows, the game's name, the buttons, the top bar, the footer, the layout's shading) was worked out again for every frame. While a live wallpaper plays, those parts are now kept as ready-made pictures that the video only has to show through. They're drawn at the row's own size so they stay sharp, and they update by themselves when something changes. The highlighted tile stays live. Nothing changes without a live wallpaper.
+- Styles with a live wallpaper start it with the Light blur, both when you choose the style and when the wallpaper is started at start-up. The blur can still be changed on the Moving background page. The Light blur also plays the video at a smaller size behind the scenes, which is lighter work than no blur.
+
+## 9.1.21
+
+- UI styles: Frosted and Neon are removed (Frosted Dark and Frosted Light stay), leaving 31 (the README says so too). Anyone on Frosted or Neon is put on Switch. The old "glass" style id now maps to Frosted Dark.
+- Styles with a live wallpaper (Frosted Dark, Aero, First Light, Cloud Nine, Geyser Steam, Plague Doctor, Plumber's Holiday, Emerald Skies, Pixel Woods, Blossom Night, Tropical Night, Cozy Place) always start it when chosen, even with style matching off, and turn off the game artwork behind Home so the wallpaper shows. At start-up, if your style has a live wallpaper but none is playing, it starts. A moving background you picked yourself is kept, and the game artwork stays off while it plays.
+- Cinema and Console Home leave out the game's full-screen artwork while a live wallpaper plays.
+
+## 9.1.20
+
+- UI styles cut from 196 to 33. The ones kept: Switch, Frosted, Frosted Dark, Frosted Light, Sunset Drive, Terminal, Pop Art, Neon, Retro, Aero, First Light, Cloud Nine, Geyser Steam, Plague Doctor, Plumber's Holiday, Emerald Skies, Lavender Fields, The View, Blossom Night, Arcade Cabinet, Cozy Cabin, Rewind, Axiom, Pixel Woods, Meridian, Teal Sketchbook, Amber Glow, Sunset Noir, Tropical Night, Cozy Pixel, Retro Windows, Luna XP and Cozy Place. Every other style is removed, the Unlockable ones included. Anyone using a removed style is put on Switch (a style of your own built from one starts from Switch's look). Removed styles' light effects are gone from the style lights list, and the Mythical order is tidied.
+- Settings > Themes: the Unlockable tab is hidden now that no style is earned by playing (LT / RT step through Themes and My own style). Unlockables still earn highlight colors and companion outfits.
+- README: the style count and tiers are updated.
+
+## 9.1.19
+
+- UI layouts: Big Screen is removed. Classic, Cinema, Side Rail and Console Home remain, and anyone on Big Screen is back on Classic. Its sliding menu, the menu handle at the left edge, the RECENT GAMES heading, the green Play button, the tall-poster tiles and its page decorations went with it. Style tiles that are posters still show as posters. The Settings and Experimental descriptions list the remaining layouts.
+
+## 9.1.18
+
+- UI layouts: Hero Spotlight, Diagonal Split, Library List and Minimal are removed. Classic, Cinema, Side Rail, Console Home and Big Screen remain. Anyone using a removed layout is back on Classic. Minimal's White / Dark / OLED colors went with it, so the theme setting decides light, dark or OLED again. Their home-screen code, page decorations, page designs, setup choices and layout pictures were removed too, and the Settings and Experimental descriptions list the remaining layouts.
+
+## 9.1.17
+
+- Style Gallery opens and scrolls faster and uses far less memory. Previews are drawn once as small pictures, only for the cards on screen and a few ahead in the direction you're scrolling, and cards you've scrolled well past let theirs go again (they used to stay as full live drawings for every card you'd passed). The per-card blur shadows are replaced with a light plate underneath, so the row no longer redraws every card while it glides. Recently seen previews are kept briefly, so scrolling back or switching groups is instant.
+
+## 9.1.16
+
+- **Every UI layout with every UI style.** UI layouts (Cinema, Hero Spotlight, Side Rail, Diagonal Split, Library List, Minimal, Console Home, Big Screen) now work with any UI style, not only Switch, and UI styles can be changed with any layout (9.1.5 kept them to Classic). The layout arranges Home and the pages; the style still brings its colors, fonts, sounds, wallpaper and shapes. The layout settings show with every style, and first-time setup always has its Layout step.
+- **Big Screen: a solid menu.** The menu that slides in from the left is no longer see-through and now sits over the covers and the game's name (they drew over its labels before). The extra round badge and name at its top, which overlapped your profile picture, are gone.
+- **Big Screen: a new menu handle.** With the menu closed, the left edge shows a slim solid handle (the menu icon over an arrow, with a line of the highlight color down its side) in place of the see-through "Menu" tab. Click or tap it, or move left from the first game.
+- **MSI Claw A8: its own picture** on the My Device page.
+
+## 9.1.15
+
+- **Side Rail: no empty band on the left of pages.** With the Side Rail layout, Settings, Captures and the other pages had a strip down the left edge with nothing in it. It's gone, so the pages use the whole width; the sections pane keeps Side Rail's look.
+
+## 9.1.14
+
+- **Game logos by default in the big-title layouts.** Cinema, Hero Spotlight, Side Rail, Diagonal Split, Console Home and Big Screen now show each game's logo (from SteamGridDB) in place of its name from the start; games without one keep their name. Settings > Themes > "Game logos instead of names" shows On with them, and turning it off there keeps names in all six. Classic, Library List and Minimal follow the setting as before (off to start with). Switching layout shows or hides the logos straight away.
+
+## 9.1.13
+
+- **Game art size in every UI layout.** Minimal now follows Settings > Home screen > Game art size too: its big card and the tiles beside it grow or shrink with it, and the buttons stay under them. (Cinema, Hero Spotlight, Side Rail, Diagonal Split, Console Home and Big Screen already scaled their row of covers with it, and Library List its rows.)
+- Settings > Home screen: the UI layout row says "Classic or eight others" (it still said eighteen).
+
+## 9.1.12
+
+- **Library: the fold buttons work with the controller.** The round arrow buttons that fold the sections away and bring them back now take the highlight (a ring in the highlight color), and A presses them. Up from the first section reaches the fold button, Down goes back to the sections and Right goes to the games. With the sections folded, moving left past the first game highlights the button that brings them back; press A (or B, or LB). LB still folds and unfolds from anywhere on the page.
+
+## 9.1.11
+
+- **Library: a cleaner button for the folded sections.** The tab from 9.1.10 (a menu icon, a cut-off "Sections" and the key) is replaced by a round button with an arrow at the top of the strip, matching the button that folds them (arrows in the highlight color, pointing the way they'll go). Click or tap it, or press LB.
+
+## 9.1.10
+
+- **Library: you can see the folded sections.** With the sections folded away, a tab now sits down the left edge: a menu icon, "Sections" written up the side, an arrow and the LB key (or PgUp on the keyboard). Click or tap it, or press LB, to bring them back. Before, the strip was empty. The button that folds them, at the top of the blade, is easier to see too.
+
+## 9.1.9
+
+- **Library: fold the sections away.** The blade on the left (Favorites, Updates, the stores, Not installed, Wishlist and the storage gauge) folds into a slim strip with LB, or with the small button at its top, and comes back with LB, the button in the strip, B, or by moving left past the first game. With it folded, the grids fit more games to a row: square icons and tall covers seven across instead of five (Spotlight eight instead of six), and banners one more. SquareDeck remembers whether it's folded. (LB no longer switches to the previous main page here; RB still goes to the next.)
+
+## 9.1.8
+
+- **Fewer UI layouts, each one better.** Nine layouts now, instead of nineteen: Classic (the default), Cinema, Hero Spotlight, Side Rail, Diagonal Split, Library List, Minimal, Console Home and Big Screen.
+  - **Removed:** Bento Grid, Coverflow, Arc Dock, Card Stack, Dashboard, Top Shelf, Living Room, Orbit, Spatial and Game Wall, with their code (their home screen drawings, page designs, page decorations, controller handling and previews), so the remaining layouts are lighter. If you were using one of them, SquareDeck is back on Classic.
+- **Minimal** (once Minimal Light) comes in three colors: **White**, **Dark** or **OLED black**. The whole app takes them while Minimal is in use. OLED black is true black with no wallpaper, so the pixels switch off (it saves battery on an OLED screen). Change it in Settings > Home screen > UI layout (Colors, under the layouts) or in first-time setup's Layout step.
+
+## 9.1.7
+
+- **Fixed: interface sound loudness had no effect** (Settings > Sound > Interface sounds > Loudness, and first-time setup's Loudness). It only changed the built-in sound sets, while most UI styles use a sound pack for moving around, so the navigation sound stayed at full volume. Loudness now applies to every interface sound: built-in sets, sound packs (every take of a keyboard pack's keys too), your own WAV files, the navigation sound, the battery warnings and the pack's game launch sound.
+
+## 9.1.6
+
+- **Recomp Zone catches up with RecompLauncher:**
+  - **Recommended version.** When a game has several recomps, the version the list recommends comes first in "Which one?", with the reason (like "Easy Setup · 94% from players"). Recomps are also grouped by the list's own title for each game.
+  - **Trending this week.** A row on Recomp Zone's Home with recomplauncher.com's weekly chart of the most played recomps: each one's place, and how it moved (▲ up, ▼ down, New, Back).
+  - **Hide ended projects.** A switch in the Catalog (a chip at the top, and in Filter and sort) takes archived projects and ones with no more updates coming out of the list. Installed ones stay.
+  - **Pause updates** for a recomp from its page: it stays on its version, and its page (and Downloads) still say when a new one is out. Resume from the page or from Downloads.
+  - **Update automatically** (Recomp Zone > Downloads > Settings): new versions install by themselves when they're found, even with Recomp Zone closed (checked every few hours). Leave a recomp out from its page. Paused recomps, and ones you're playing, wait.
+  - **Choose where recomps go.** Downloads > Settings has "Where new recomps go" (SquareDeck's folder, a Recomp Zone folder on another drive, or a folder you choose) and "Ask where each one goes". An installed recomp can move from its page (Move to another drive or folder), with its saves; a tile for it on Home follows it.
+  - **Coming soon: Notify me.** Choose Notify me on a coming-soon recomp, and SquareDeck tells you when it comes out, even with Recomp Zone closed. Coming soon marks the ones you're waiting for.
+  - **Console labels on covers.** The console's strip across the top of each cover, like the band on a real game box, with the list's own art. On by default; switch it in Filter and sort.
+  - **Play time per game.** Recomps started from Recomp Zone now count their play time (and a recomp's tile on Home adds its time too). A recomp's page shows its time, and the game's total across all its recomps when you've played more than one. Library tiles show it in the corner.
+- **UI styles only with the Classic layout.** The other UI layouts are made for the Switch style, and another style could break how they look. With any layout other than Classic, Settings > Themes hides the style options (the gallery, Surprise me, the schedule, My own style, Unlockable and the style matching switch) and says why, with a row to go back to Classic. The style gallery, the style schedule and first-time setup's style step follow the same rule.
+
+## 9.1.5
+
+- **Recomp Zone search, reworked.** It now finds games even when what you type isn't the exact name.
+  - **Spelling and punctuation don't matter:** "majoras mask" finds Majora's Mask, "pokemon" finds Pokémon, and "spiderman", "spider man" and "Spider-Man" are the same.
+  - **Words in any order, not next to each other:** "zelda majora", "kart 64".
+  - **The start of a word is enough** ("ocar"), and Roman numerals match numbers ("god of war 2" finds God of War II).
+  - **Short forms:** "oot", "sm64", "mk64", "dk64", "botw", "ssbm".
+  - **Small typos:** "ocarnia", "banjo kazoie".
+  - **Best matches first.** Names count most (the recomp, the original game, the list's own title, and each game in a release that holds several), then the console, the maker, the series, the genre and tags, then the description.
+  - A search that finds nothing on the chosen platform or genre shows every match instead, and says so. Matches that aren't shown (coming soon, or no Windows version) are named under the count.
+- **Recomp Zone keeps up with RecompLauncher's list:**
+  - **Makers show for every recomp.** The list now names them in a different field, so most had none before, and searching by maker found little.
+  - **New consoles get their proper names** from the list itself (Xbox Series X|S, Xbox One, Switch 2, PS Vita, TurboGrafx-16, Mobile and more), instead of codes like "XSERIES".
+  - **Releases with several games** (like COGBox, Athelas and Marvel Ultimate Alliance Recompiled) say so on their page, list every game, and are found by any of their names.
+  - **A listing the list replaces** (a project that moved) carries on: your install moves to the new listing, with the same folder and saves, and updates come from there.
+  - **Installs and updates pick the download the list names for Windows** when the release has it, instead of guessing from file names.
+  - **Verified developers** have a check mark next to their name and a badge on the recomp's page.
+  - **Archived projects** say "No longer updated" on their page.
+- **Explorer: Task Manager** under Recycle Bin in the sidebar opens SquareDeck's Task Manager.
+
+## 9.1.4
+
+- **New experimental feature: Game shaders** (Settings > Experimental > Play). It lets you play games with a shader over them, like a retro launcher's.
+  - **Eleven shaders:**
+    - **Original:** nothing on top.
+    - **Vivid:** richer color and a little more contrast.
+    - **Film:** a warm grade, fine moving grain and a soft vignette.
+    - **CRT:** scanlines, the red, green and blue stripes of a tube's screen, and darker corners.
+    - **Studio monitor:** crisp, fine scanlines.
+    - **Noir:** black and white with deep shadows, grain and a heavy vignette.
+    - **Warm** and **Cool**.
+    - **Retro handheld:** four shades of green on a pixel grid.
+    - **Night:** dim and red-shifted for the dark.
+    - **Comic:** bold, poster-like color.
+  - **The Shaders page:**
+    - A large before-and-after of the game's artwork, with the original on the left of the divider and the shader on the right. Drag across it, or move the divider with LT and RT.
+    - An Amount slider under it.
+    - The shaders down the right as cards, each with a small preview.
+  - **Per game:** each game profile has a new "Shader while playing" row with the same page. It can use the default (set from Experimental) or its own shader at its own strength.
+  - **When it shows:** only while the game is in front. It steps aside when you switch to SquareDeck, goes when the game closes, and is always cleared when SquareDeck closes.
+  - **How it works:**
+    - Colors go through Windows' own full-screen color filter, the one behind its accessibility color filters.
+    - Grain, vignettes, scanlines, the pixel grid and the tube stripes are drawn in a see-through layer over the game that never takes the mouse, touch or the focus.
+    - Nothing is added to the game itself, so it works with games in a window or borderless full screen. Exclusive full screen draws over it.
+    - Effects that need to read the game's own pixels, like sharpening or a curved tube, aren't possible this way.
+
+## 9.1.3
+
+- **The pages are now arranged differently in each UI layout, not just drawn differently.** This covers every page with sections (the Game library, Captures, Multimedia, News, Friends, Stores, the play pages, installed apps, notes and the rest). Their sections move:
+  - **Across the top as tabs:** Hero Spotlight, Bento Grid, Minimal Light, Game Wall, Console Home, Top Shelf, Living Room.
+  - **Along the bottom as a dock:** Coverflow, Arc Dock, Orbit.
+  - **Down the right:** Card Stack, Spatial.
+  - **In a drawer:** Cinema and Big Screen. The sections fold away to a slim ☰ handle and slide open when the highlight reaches them, by pressing Left from the page or with the mouse.
+  - **Down the left:** Side Rail (slimmer), Library List (wider), Diagonal Split and Dashboard.
+- **The controller follows the arrangement:**
+  - Tabs: Left and Right move along them, and Down (or Up for a dock) goes into the page.
+  - From the page's top row (or bottom row for a dock), Up (or Down) goes back to the section you're in.
+  - Sections on the right: Left goes into the page, and Right from the page's edge goes back to them.
+- **Each layout moves its own way.** It has its own page transitions, highlighted-tile motion and button motion:
+
+  | Layout | Pages | Highlighted tile | Buttons |
+  |---|---|---|---|
+  | Side Rail | Slide in from the side | Steady | Lift |
+  | Hero Spotlight | Zoom | Grow | Grow |
+  | Bento Grid | Pop | Jelly | Bounce |
+  | Coverflow | Card flip | Tilt | Lift |
+  | Library List | Drop down | Steady | Lift |
+  | Diagonal Split | Swing | Lock-on | Wiggle |
+  | Arc Dock | Rise | Float | Pulse |
+  | Minimal Light | Fade | Breathe | Lift |
+  | Cinema | Come into focus | Glow pulse | Grow |
+  | Card Stack | Bounce | Bounce | Bounce |
+  | Game Wall | Rise | Grow | Pulse |
+  | Console Home | Fade | Grow | Grow |
+  | Dashboard | Slide in from the side | Steady | Lift |
+  | Big Screen | Slide in from the side | Glow pulse | Grow |
+  | Top Shelf | Zoom | Lift | Lift |
+  | Living Room | Fade | Float | Pulse |
+  | Orbit | Spring | Wobble | Bounce |
+  | Spatial | Come into focus | Breathe | Lift |
+
+  This applies while Settings > Animations is at its defaults. A choice of your own there always wins, and the previews in Settings show each choice as it is.
+- **Tile sizes per layout** on the pages' grids: bigger for Hero Spotlight, Cinema, Coverflow and Top Shelf, smaller for Game Wall, Side Rail, Library List and Dashboard.
+- This adds to 9.1.2's highlights, row and button shapes, pop-up placements and titles. Classic, and UI styles other than Switch, are unchanged.
+
+## 9.1.2
+
+- **Every UI layout now has its own page design.** It covers the Game library, Captures, News, Friends, Stores, Multimedia, Settings, the play pages and the rest of the Switch-style pages, plus their sub-menus and pop-ups. Each layout sets:
+  - **The highlight:** Classic's colored rim, a lift that grows with a shadow, a solid frame, a lift with a thin frame, a glow, an underline, a fill of the highlight color, frosted glass, or a bar down the side.
+  - **Rows:** on thin lines, open with nothing between them, or each on its own card. They can be rounded or sharp, compact or roomy.
+  - **The section you're in:** a bar, a pill, an underline, a block or a dot.
+  - **Pop-ups and menus:** in the middle, a smaller card, a sheet rising from the bottom, a panel down the right or left side, dropping from the top, a banner across the screen, or frosted glass. Card Stack's pop-ups have a card behind them.
+  - **Page titles:** standard, big, spaced capitals in the highlight color, or small, with or without the line under them.
+
+  | Layout | Highlight | Rows | Section you're in | Pop-ups | Titles |
+  |---|---|---|---|---|---|
+  | Side Rail | Side bar | Lines | Dot | Left panel | Small |
+  | Hero Spotlight | Lift | Open | Pill | Center | Big |
+  | Bento Grid | Frame | Cards | Pill | Compact | Standard |
+  | Coverflow | Glow | Open | Underline | Compact | Spaced capitals |
+  | Library List | Underline | Lines | Bar | Right panel | Standard |
+  | Diagonal Split | Sharp frame | Lines | Block | Left panel | Spaced capitals |
+  | Arc Dock | Glow pill | Open | Pill | Bottom sheet | Standard |
+  | Minimal Light | Lift | Cards | Pill | Center | Big |
+  | Cinema | Underline | Open | Underline | Banner | Spaced capitals |
+  | Card Stack | Lift | Cards | Block | Compact, with a card behind | Standard |
+  | Game Wall | Frame | Compact lines | Dot | Drops from the top | Small |
+  | Console Home | Lift with a thin frame | Open | Underline | Compact | Standard |
+  | Dashboard | Frame | Cards | Block | Right panel | Standard |
+  | Big Screen | Highlight fill | Open | Block | Left panel | Spaced capitals |
+  | Top Shelf | Lift | Open | Pill | Glass | Big |
+  | Living Room | Soft fill pill | Open | Pill | Bottom sheet | Standard |
+  | Orbit | Glow | Open | Dot | Compact | Spaced capitals |
+  | Spatial | Glass | Glass cards | Pill | Glass | Standard |
+
+- With a UI layout in use, every pop-up and menu takes its look and its place on screen, including the ones opened from Home.
+- Classic, and any UI style other than Switch, keeps exactly the design it had.
+- If a layout's design ever fails to load, that page uses Classic's instead and the problem goes in the crash log.
+
+## 9.1.1
+
+- **Fixed: Game art size didn't change the UI layouts.** It now applies everywhere on Home:
+  - **Row layouts** (Side Rail, Hero Spotlight, Coverflow, Diagonal Split, Arc Dock, Cinema, Console Home, Dashboard, Big Screen and Top Shelf): the games row takes the size. The details and buttons under it move down to make room.
+  - **Card layouts:**
+    - Library List: its rows.
+    - Card Stack: the deck.
+    - Game Wall: its covers, with more or fewer across and rows showing to fit.
+    - Living Room: its shelves.
+    - Orbit: the ring of covers.
+    - Spatial: the glass window's covers.
+- **Fixed: Large hardly changed Classic.** Its home row was a fixed height, so bigger art was held back to what fitted. Bigger art now gets a taller row, taking the free space under the buttons first, then a little from the top bar. The buttons keep their place, so Classic grows as far as there's room.
+- **New Game art size: Custom.** Choosing it opens a pop-up with a slider from 60% to 150% of the standard size and a picture of the home row at that size. Home behind it follows as you move the slider, and Settings shows the size you picked (Custom (120%), for example).
+
 ## 9.1.0
 
 - **Version 9.1.0.** It brings together everything since 9.0.30: UI layouts (Classic and eighteen others, for the Switch UI style, in Settings and setup), game logos instead of names, the Steam friend notification settings, and the controller and Settings navigation fixes.

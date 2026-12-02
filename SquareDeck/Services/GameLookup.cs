@@ -19,7 +19,7 @@ public static class GameLookup
 
     private static HttpClient CreateClient()
     {
-        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var c = Net.Client(TimeSpan.FromSeconds(15));
         // Wikipedia asks every program to say who it is.
         c.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/5 (https://github.com/tetraguy/SquareDeck)");
         return c;

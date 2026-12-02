@@ -35,6 +35,24 @@ public partial class MainWindow
     /// <summary>One of the actions the Ally's buttons can do (screenshot, record, keyboard, SquareDeck…).</summary>
     public void QuickMenuAction(string id) => RunAllyAction(id);
 
+    /// <summary>9.2.7: the five games played most recently (not the one running), for the menu's Switch game strip.</summary>
+    public List<(string Key, string Name)> QuickMenuRecentGames() =>
+        AllGames.Where(g => g.IsGame && g.IsInstalled && !g.IsActionTile && !g.IsRunning)
+            .OrderByDescending(g => g.RecentAt).Take(5).Select(g => (g.Key, g.Name)).ToList();
+
+    /// <summary>
+    /// 9.2.7: from the menu's Switch game strip. A game that's running comes to the front; any other starts the usual
+    /// way, with SquareDeck in front so it can ask to stop the game that's running first.
+    /// </summary>
+    public void QuickMenuSwitchTo(string key)
+    {
+        if (AllGames.FirstOrDefault(g => g.Key == key) is not { } game) return;
+        if (game.IsRunning) { ReturnToGame(game); return; }
+        if (WindowState == System.Windows.WindowState.Minimized) WindowState = System.Windows.WindowState.Maximized;
+        WindowActivator.BringToFront(this);
+        _ = ActivateAsync(game);
+    }
+
     /// <summary>A game's cover for the menu's game card.</summary>
     public ImageSource? QuickMenuCover(string key)
     {

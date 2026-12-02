@@ -1653,7 +1653,11 @@ public sealed class LaunchSplashScreen : Screen
         // Behind everything: the game's artwork (or cover), blurred, with the page color washed over it.
         _backdrop.Effect = new BlurEffect { Radius = 40, RenderingBias = RenderingBias.Performance };
         _backdrop.Margin = new Thickness(-80);
-        root.Children.Add(_backdrop);
+        // 9.2.5: the blurred artwork is drawn once and kept as a small picture. It was blurred again, at full size, for every
+        // frame of the animation over it, which is what made the splash stutter as it came in.
+        var backdropHolder = new Grid { IsHitTestVisible = false, CacheMode = new BitmapCache(0.35) };
+        backdropHolder.Children.Add(_backdrop);
+        root.Children.Add(backdropHolder);
         var bg = (Application.Current.Resources["BgBrush"] as SolidColorBrush)?.Color ?? Colors.Black;
         var wash = new RadialGradientBrush { RadiusX = 0.8, RadiusY = 0.8 };
         wash.GradientStops.Add(new GradientStop(Color.FromArgb(0x66, bg.R, bg.G, bg.B), 0));

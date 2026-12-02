@@ -13,7 +13,7 @@ public static class WishTabs
 {
     public static readonly (string Id, string Name, string Glyph)[] Tabs =
     {
-        ("wishlist", "Wishlist and sales", ""), ("calendar", "Release calendar", ""),
+        ("wishlist", "Wishlist and sales", "\uE8EC"), ("calendar", "Release calendar", "\uE787"),
     };
 
     public static FrameworkElement Bar(string active, Action<string> go)
@@ -73,6 +73,7 @@ public static class WishTabs
 /// </summary>
 public sealed class WishlistScreen : Screen
 {
+    protected override bool UsesWeb => true; // 9.2.7: says so in the footer when offline
     private readonly StackPanel _page = new() { Margin = new Thickness(0, 0, 0, 24) };
     private readonly TextBlock _status = Ui.Text("", 15, "SubtleBrush");
     private int? _focusId;
@@ -152,10 +153,10 @@ public sealed class WishlistScreen : Screen
             actions.Children.Add(b);
             return b;
         }
-        Action("", "Check prices now", () => _ = CheckAsync());
-        Action("", "Watch another game", () => _ = AddAsync());
-        Action("", "Sale alerts: " + (s.SaleAlerts ? (s.SaleAlertMin <= 1 ? "any discount" : $"{s.SaleAlertMin}% off or more") : "off"), () => _ = AlertsAsync());
-        Action("", "Release-day alerts: " + (s.ReleaseAlerts ? "on" : "off"), () => { s.ReleaseAlerts = !s.ReleaseAlerts; s.Save(); Build(); });
+        Action("\uE72C", "Check prices now", () => _ = CheckAsync());
+        Action("\uE710", "Watch another game", () => _ = AddAsync());
+        Action("\uE7E7", "Sale alerts: " + (s.SaleAlerts ? (s.SaleAlertMin <= 1 ? "any discount" : $"{s.SaleAlertMin}% off or more") : "off"), () => _ = AlertsAsync());
+        Action("\uE787", "Release-day alerts: " + (s.ReleaseAlerts ? "on" : "off"), () => { s.ReleaseAlerts = !s.ReleaseAlerts; s.Save(); Build(); });
         top.Children.Add(actions);
         summary.Child = top;
         _page.Children.Add(summary);
@@ -250,9 +251,9 @@ public sealed class WishlistScreen : Screen
     private async Task OptionsAsync(WatchedGame g)
     {
         _focusId = g.AppId;
-        var options = new List<(string Label, string Glyph)> { ("Open in the Steam store", "") };
-        if (g.Source == "watch") options.Add(("Stop watching", ""));
-        options.Add(("Cancel", ""));
+        var options = new List<(string Label, string Glyph)> { ("Open in the Steam store", "\uE719") };
+        if (g.Source == "watch") options.Add(("Stop watching", "\uE74D"));
+        options.Add(("Cancel", "\uE711"));
         string message = (g.OnSale ? $"{g.Discount}% off: {g.Price} (was {g.RegularPrice}). " : g.Price.Length > 0 ? g.Price + ". " : "") +
                          (g.LowestPrice.Length > 0 ? $"Lowest seen: {g.LowestPrice}. " : "") +
                          (g.Source == "wishlist" ? "Remove it from your wishlist on Steam to stop following it." : "");
@@ -297,6 +298,7 @@ public sealed class WishlistScreen : Screen
 /// </summary>
 public sealed class ReleaseCalendarScreen : Screen
 {
+    protected override bool UsesWeb => true; // 9.2.7: says so in the footer when offline
     private readonly StackPanel _page = new() { Margin = new Thickness(0, 0, 0, 24) };
     private DateTime _month = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     private string? _focusTag;
@@ -393,9 +395,9 @@ public sealed class ReleaseCalendarScreen : Screen
             nav.Children.Add(b);
             return b;
         }
-        var prev = NavButton("", "Previous month", "prev", () => Step(-1));
-        var next = NavButton("", "Next month", "next", () => Step(1));
-        var today = Ui.PanelButton("", "This month");
+        var prev = NavButton("\uE76B", "Previous month", "prev", () => Step(-1));
+        var next = NavButton("\uE76C", "Next month", "next", () => Step(1));
+        var today = Ui.PanelButton("\uE8D1", "This month");
         today.Tag = "today";
         today.Click += (_, _) => { _month = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1); _focusTag = "today"; Build(); };
         nav.Children.Add(today);

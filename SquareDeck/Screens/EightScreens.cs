@@ -99,7 +99,7 @@ public sealed class FpsCapScreen : EightOptionsScreen
             : "No AMD frame limiter was found on this PC (it needs AMD Radeon graphics and its driver), so caps can't be applied here.");
         var options = new List<(string, string)> { ("0", "Off") };
         options.AddRange(Eight.FpsSteps.Select(f => (f.ToString(), f + " FPS")));
-        Cycle("Cap for every game", "fps.default", "0", options.ToArray(), "", "A game's own cap, in its game profile, comes first");
+        Cycle("Cap for every game", "fps.default", "0", options.ToArray(), "\uEC4A", "A game's own cap, in its game profile, comes first");
         AddHeader("Each game");
         AddNote("Open a game's options, then Game profile: “Frame rate cap” sets its own (or none). Games with their own:");
         int n = 0;
@@ -107,10 +107,10 @@ public sealed class FpsCapScreen : EightOptionsScreen
         {
             string c = Eight.FpsChoice(g.Key);
             var game = g;
-            AddRow(g.Name, c == "off" ? "No cap" : c + " FPS", "", click: () => Host.Push(new GameProfileScreen(game)));
+            AddRow(g.Name, c == "off" ? "No cap" : c + " FPS", "\uE7FC", click: () => Host.Push(new GameProfileScreen(game)));
             n++;
         }
-        if (n == 0) AddRow("None yet", null, "");
+        if (n == 0) AddRow("None yet", null, "\uE946");
     }
 }
 
@@ -121,14 +121,14 @@ public sealed class DockedScreen : EightOptionsScreen
     protected override void Build()
     {
         bool external = Eight.ExternalDisplay();
-        AddRow(external ? "A TV or monitor is connected" : "Using the built-in screen", null, external ? "" : "",
+        AddRow(external ? "A TV or monitor is connected" : "Using the built-in screen", null, external ? "\uE7F4" : "\uE70A",
             subtitle: external ? "TV mode is on while it stays connected" : "TV mode turns on by itself when a TV or monitor is connected");
         AddHeader("When docked");
-        Switch("Bigger text and controls", "docked.text", true, "", "130%, easier to read from the couch");
-        Switch("More power", "docked.power", true, "", TdpControl.Ready ? "The highest TDP while docked (it's plugged in)" : "Needs TDP control (Settings > Power)");
-        Switch("Hide the mouse pointer", "docked.cursor", true, "", "Controller only");
+        Switch("Bigger text and controls", "docked.text", true, "\uE8D3", "130%, easier to read from the couch");
+        Switch("More power", "docked.power", true, "\uE83F", TdpControl.Ready ? "The highest TDP while docked (it's plugged in)" : "Needs TDP control (Settings > Power)");
+        Switch("Hide the mouse pointer", "docked.cursor", true, "\uE7C9", "Controller only");
         var tv = Eight.TvSoundOutput();
-        Switch("Sound on the TV", "docked.audio", true, "", tv is { } t ? "Switches to " + t.Name : "Switches to the TV's sound (HDMI / DisplayPort) when it's found");
+        Switch("Sound on the TV", "docked.audio", true, "\uE7F5", tv is { } t ? "Switches to " + t.Name : "Switches to the TV's sound (HDMI / DisplayPort) when it's found");
         AddNote("Everything is put back when you unplug.");
     }
 }
@@ -139,9 +139,9 @@ public sealed class SessionTimerScreen : EightOptionsScreen
 
     protected override void Build()
     {
-        Cycle("Remind me after", "timer.minutes", "120", new[] { ("0", "Off"), ("45", "45 minutes"), ("60", "1 hour"), ("90", "1 hour 30 minutes"), ("120", "2 hours"), ("180", "3 hours") }, "");
-        Switch("Remind me again after the same time", "timer.repeat", true, "");
-        Cycle("Battery reminder", "timer.battery", "20", new[] { ("0", "Off"), ("30", "At 30%"), ("20", "At 20%"), ("15", "At 15%"), ("10", "At 10%") }, "",
+        Cycle("Remind me after", "timer.minutes", "120", new[] { ("0", "Off"), ("45", "45 minutes"), ("60", "1 hour"), ("90", "1 hour 30 minutes"), ("120", "2 hours"), ("180", "3 hours") }, "\uE916");
+        Switch("Remind me again after the same time", "timer.repeat", true, "\uE8EE");
+        Cycle("Battery reminder", "timer.battery", "20", new[] { ("0", "Off"), ("30", "At 30%"), ("20", "At 20%"), ("15", "At 15%"), ("10", "At 10%") }, "\uE850",
             "Shown once a session, when the battery gets this low and it isn't charging");
         AddNote("Reminders appear over the game without pausing it or taking the controller.");
     }
@@ -154,12 +154,12 @@ public sealed partial class GameProfileScreen
         bool fps = Labs.On("fpscap"), opts = Labs.On("launchopts"), scripts = Labs.On("scripts");
         if (!fps && !opts && !scripts) return;
         string key = _game.Key;
-        AddHeader("Experimental");
+        AddHeader("Advanced"); // 9.2.7: these left Experimental long ago
         if (fps)
         {
             string c = Eight.FpsChoice(key);
             int all = int.TryParse(Labs.Get("fps.default"), out var a) ? a : 0;
-            AddRow("Frame rate cap", c == "off" ? "No cap" : c.Length > 0 ? c + " FPS" : "Default (" + (all > 0 ? all + " FPS" : "none") + ")", "", click: async () =>
+            AddRow("Frame rate cap", c == "off" ? "No cap" : c.Length > 0 ? c + " FPS" : "Default (" + (all > 0 ? all + " FPS" : "none") + ")", "\uEC4A", click: async () =>
             {
                 var labels = new List<string> { "Default (" + (all > 0 ? all + " FPS" : "none") + ")", "No cap" };
                 labels.AddRange(Eight.FpsSteps.Select(f => f + " FPS" + (f == 40 ? "  ·  battery sweet spot" : "")));
@@ -171,7 +171,7 @@ public sealed partial class GameProfileScreen
         }
         if (opts)
         {
-            AddRow("Launch options", Eight.Args(key).Length > 0 ? Eight.Args(key) : "None", "", click: async () =>
+            AddRow("Launch options", Eight.Args(key).Length > 0 ? Eight.Args(key) : "None", "\uE756", click: async () =>
             {
                 var text = await Host.PromptAsync("Launch options – " + _game.Name, "Passed to the game when it starts, for example -dx11 -skipintro.", Eight.Args(key));
                 if (text == null) return;
@@ -180,14 +180,14 @@ public sealed partial class GameProfileScreen
             }, subtitle: _game.IsSteam ? "Passed through Steam, after the options set in Steam itself" : null);
             if (!_game.IsSteam && !_game.LaunchPath.Contains("://") && !_game.LaunchPath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
             {
-                AddRow("Environment variables", Eight.Env(key).Length > 0 ? Eight.Env(key) : "None", "", click: async () =>
+                AddRow("Environment variables", Eight.Env(key).Length > 0 ? Eight.Env(key) : "None", "\uE943", click: async () =>
                 {
                     var text = await Host.PromptAsync("Environment variables – " + _game.Name, "NAME=value, separated by ; (for example DXVK_HUD=fps;PROTON_LOG=1).", Eight.Env(key));
                     if (text == null) return;
                     Eight.SetEnv(key, text);
                     Rebuild();
                 });
-                AddRow("Run as administrator", Eight.Admin(key) ? "On" : "Off", "", click: () => { Eight.SetAdmin(key, !Eight.Admin(key)); Rebuild(); },
+                AddRow("Run as administrator", Eight.Admin(key) ? "On" : "Off", "\uE7EF", click: () => { Eight.SetAdmin(key, !Eight.Admin(key)); Rebuild(); },
                     subtitle: "Windows asks to allow it each time it starts");
             }
             else AddNote(_game.IsSteam ? "Environment variables and “Run as administrator” aren't available for Steam games: Steam starts them itself."
@@ -195,11 +195,11 @@ public sealed partial class GameProfileScreen
         }
         if (scripts)
         {
-            AddRow("Before it starts", Eight.PreScript(key).Length > 0 ? Eight.PreScript(key) : "Nothing", "", click: () => _ = ScriptAsync(before: true),
+            AddRow("Before it starts", Eight.PreScript(key).Length > 0 ? Eight.PreScript(key) : "Nothing", "\uE768", click: () => _ = ScriptAsync(before: true),
                 subtitle: "A program or a command, run hidden");
             if (Eight.PreScript(key).Length > 0)
-                AddRow("Wait for it to finish first", Eight.WaitForPre(key) ? "On (up to a minute)" : "Off", "", click: () => { Eight.SetWaitForPre(key, !Eight.WaitForPre(key)); Rebuild(); });
-            AddRow("After it closes", Eight.PostScript(key).Length > 0 ? Eight.PostScript(key) : "Nothing", "", click: () => _ = ScriptAsync(before: false));
+                AddRow("Wait for it to finish first", Eight.WaitForPre(key) ? "On (up to a minute)" : "Off", "\uE916", click: () => { Eight.SetWaitForPre(key, !Eight.WaitForPre(key)); Rebuild(); });
+            AddRow("After it closes", Eight.PostScript(key).Length > 0 ? Eight.PostScript(key) : "Nothing", "\uE72C", click: () => _ = ScriptAsync(before: false));
         }
     }
 
@@ -228,7 +228,7 @@ public sealed partial class LibraryScreen
         if (!Labs.On("microsd")) return;
         if (_chips.Children.Count == 0) add("all", "Everything", null, null);
         foreach (var card in Eight.KnownCards(Host.AllGames))
-                add("card:" + card.Id, card.Label + (card.Present ? "" : " (out)"), card.Games.Count, "");
+                add("card:" + card.Id, card.Label + (card.Present ? "" : " (out)"), card.Games.Count, "\uE88E");
     }
 
     private string EightFilterName(string filter)
@@ -251,12 +251,12 @@ public sealed partial class RetroLoungeScreen
         if (!Labs.On("rasurprise") || all.Count == 0) return;
         var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         Body.Children.Add(bar);
-        Chip(bar, "", "Surprise me", () =>
+        Chip(bar, "\uE8B1", "Surprise me", () =>
         {
             var pick = all[Random.Shared.Next(all.Count)];
             Host.Push(new RetroGameScreen(pick));
         }, "surprise");
-        Chip(bar, "", "Surprise me and play", () =>
+        Chip(bar, "\uE768", "Surprise me and play", () =>
         {
             var ready = all.Where(g => RetroLounge.SystemOf(g.System) is { } s && RetroLounge.Ready(RetroLounge.PlayerFor(s, g))).ToList();
             if (ready.Count == 0) { _ = Host.AskAsync("Surprise me", "Nothing can play yet: get an emulator in Retro Lounge > Emulators.", "OK"); return; }
@@ -276,13 +276,13 @@ public sealed partial class RetroGameScreen
         {
             var list = RetroEight.States(_game);
             AddHeader("Save states");
-            if (list.Count == 0) AddRow("No save states yet", null, "", subtitle: "Save one in RetroArch (its menu, or the hotkeys above) and it shows here");
+            if (list.Count == 0) AddRow("No save states yet", null, "\uE74E", subtitle: "Save one in RetroArch (its menu, or the hotkeys above) and it shows here");
             foreach (var st in list.Take(6)) AddStateRow(st);
-            if (list.Count > 6) AddRow("All " + list.Count + " save states", null, "", click: () => Host.Push(new SaveStatesScreen(_game)));
+            if (list.Count > 6) AddRow("All " + list.Count + " save states", null, "\uE8A9", click: () => Host.Push(new SaveStatesScreen(_game)));
         }
         if (scrape)
         {
-            AddRow("Get its box art and screenshot", RetroEight.Cover(_game) != null ? "Downloaded" : null, "", click: async () =>
+            AddRow("Get its box art and screenshot", RetroEight.Cover(_game) != null ? "Downloaded" : null, "\uEB9F", click: async () =>
             {
                 if (!RetroEight.Ready) { Host.Push(new ScreenScraperScreen()); return; }
                 var r = await RetroEight.ScrapeAsync(new[] { _game }, onlyMissing: false, null, CancellationToken.None);
@@ -297,7 +297,7 @@ public sealed partial class RetroGameScreen
         Image? icon = null;
         if (st.Picture != null && ImageLoader.FromFile(st.Picture, 160) is { } pic) icon = new Image { Source = pic, Width = 64, Height = 48, Stretch = Stretch.UniformToFill };
         string slot = st.Slot < 0 ? "Auto save" : "Slot " + st.Slot;
-        AddRow(slot, st.When.ToString("MMM d, h:mm tt"), icon == null ? "" : null, icon: icon, click: async () =>
+        AddRow(slot, st.When.ToString("MMM d, h:mm tt"), icon == null ? "\uE74E" : null, icon: icon, click: async () =>
         {
             if (st.Slot < 0)
             {
@@ -322,7 +322,7 @@ public sealed class SaveStatesScreen : ListScreen
             var s = st;
             Image? icon = null;
             if (s.Picture != null && ImageLoader.FromFile(s.Picture, 160) is { } pic) icon = new Image { Source = pic, Width = 64, Height = 48, Stretch = Stretch.UniformToFill };
-            AddRow(s.Slot < 0 ? "Auto save" : "Slot " + s.Slot, s.When.ToString("MMM d, h:mm tt"), icon == null ? "" : null, icon: icon, click: async () =>
+            AddRow(s.Slot < 0 ? "Auto save" : "Slot " + s.Slot, s.When.ToString("MMM d, h:mm tt"), icon == null ? "\uE74E" : null, icon: icon, click: async () =>
             {
                 if (s.Slot < 0) return;
                 RetroEight.PendingSlot = s.Slot;
@@ -346,34 +346,34 @@ public sealed class ScreenScraperScreen : ListScreen
         AddNote("ScreenScraper is a free, community-run database of game art. It needs a free account, and a developer ID " +
                 "and password that ScreenScraper gives to each app (ask for one on its forum). Pictures are kept on this PC.");
         AddHeader("Account");
-        AddRow("Username", RetroEight.User.Length > 0 ? RetroEight.User : "Not set", "", click: async () =>
+        AddRow("Username", RetroEight.User.Length > 0 ? RetroEight.User : "Not set", "\uE77B", click: async () =>
         {
             if (await Host.PromptAsync("ScreenScraper username", null, RetroEight.User) is { } v) { Labs.Put("ss.user", v.Trim()); Rebuild(); }
         });
-        AddRow("Password", RetroEight.Password.Length > 0 ? "Saved" : "Not set", "", click: async () =>
+        AddRow("Password", RetroEight.Password.Length > 0 ? "Saved" : "Not set", "\uE72E", click: async () =>
         {
             if (await Host.PromptSecretAsync("ScreenScraper password", null) is { } v) { Labs.Put("ss.password", v); Rebuild(); }
         });
-        AddRow("Developer ID", RetroEight.DevId.Length > 0 ? "Saved" : "Not set", "", click: async () =>
+        AddRow("Developer ID", RetroEight.DevId.Length > 0 ? "Saved" : "Not set", "\uE943", click: async () =>
         {
             if (await Host.PromptAsync("ScreenScraper developer ID", null, RetroEight.DevId) is { } v) { Labs.Put("ss.devid", v.Trim()); Rebuild(); }
         });
-        AddRow("Developer password", RetroEight.DevPassword.Length > 0 ? "Saved" : "Not set", "", click: async () =>
+        AddRow("Developer password", RetroEight.DevPassword.Length > 0 ? "Saved" : "Not set", "\uE72E", click: async () =>
         {
             if (await Host.PromptSecretAsync("ScreenScraper developer password", null) is { } v) { Labs.Put("ss.devpassword", v); Rebuild(); }
         });
-        AddRow("Create a free account", null, "", click: () => Host.Push(BrowserScreen.Open(Host, "https://www.screenscraper.fr/")));
+        AddRow("Create a free account", null, "\uE774", click: () => Host.Push(BrowserScreen.Open(Host, "https://www.screenscraper.fr/")));
 
         AddHeader("Get pictures");
         var games = RetroLounge.Visible();
         int missing = games.Count(g => RetroEight.Cover(g) == null);
-        if (_status.Length > 0) AddRow(_status, null, "");
-        if (_cts != null) AddRow("Stop", null, "", click: () => _cts?.Cancel());
+        if (_status.Length > 0) AddRow(_status, null, "\uE895");
+        if (_cts != null) AddRow("Stop", null, "\uE71A", click: () => _cts?.Cancel());
         else
         {
-            AddRow("Games without ScreenScraper art", missing + " games", "", click: () => _ = RunAsync(games, onlyMissing: true),
+            AddRow("Games without ScreenScraper art", missing + " games", "\uEB9F", click: () => _ = RunAsync(games, onlyMissing: true),
                 subtitle: "About a second each, as ScreenScraper asks; you can leave this page");
-            AddRow("Every game again", games.Count + " games", "", click: () => _ = RunAsync(games, onlyMissing: false));
+            AddRow("Every game again", games.Count + " games", "\uE72C", click: () => _ = RunAsync(games, onlyMissing: false));
         }
     }
 
@@ -404,15 +404,15 @@ public sealed class RetroLooksScreen : ListScreen
         AddNote("For games played in RetroArch. Shaders come from RetroArch's own shaders folder (" + folder.Replace("shaders_", "") +
                 " shaders, for its video driver). Bezels are the overlays in its overlays folder: RetroArch's Online Updater can download a pack of them.");
         var systems = RetroLounge.Visible().Select(g => g.System).Distinct().Select(RetroLounge.SystemOf).Where(s => s != null).Select(s => s!).OrderBy(s => s.Name).ToList();
-        if (systems.Count == 0) AddRow("No retro games yet", null, "");
+        if (systems.Count == 0) AddRow("No retro games yet", null, "\uE7FC");
         foreach (var s in systems)
         {
             var system = s;
             AddHeader(s.Name);
             string shader = RetroEight.Shader(s.Id), overlay = RetroEight.Overlay(s.Id);
-            AddRow("Shader", shader.Length == 0 ? "RetroArch's setting" : shader == "none" ? "None" : Path.GetFileNameWithoutExtension(shader), "",
+            AddRow("Shader", shader.Length == 0 ? "RetroArch's setting" : shader == "none" ? "None" : Path.GetFileNameWithoutExtension(shader), "\uE790",
                 click: () => Host.Push(new RetroLookPickerScreen(system, shader: true)));
-            AddRow("Bezel", overlay.Length == 0 ? "RetroArch's setting" : overlay == "none" ? "None" : Path.GetFileNameWithoutExtension(overlay), "",
+            AddRow("Bezel", overlay.Length == 0 ? "RetroArch's setting" : overlay == "none" ? "None" : Path.GetFileNameWithoutExtension(overlay), "\uE91B",
                 click: () => Host.Push(new RetroLookPickerScreen(system, shader: false)));
         }
     }
@@ -441,8 +441,8 @@ public sealed class RetroLookPickerScreen : ListScreen
     {
         string now = _shader ? RetroEight.Shader(_system.Id) : RetroEight.Overlay(_system.Id);
         string Mark(string v) => v == now ? "✓" : "";
-        AddRow("RetroArch's own setting", Mark(""), "", click: () => Choose(""));
-        AddRow("None", Mark("none"), "", click: () => Choose("none"));
+        AddRow("RetroArch's own setting", Mark(""), "\uE713", click: () => Choose(""));
+        AddRow("None", Mark("none"), "\uE711", click: () => Choose("none"));
         var all = _shader ? RetroEight.ShaderPresets() : RetroEight.Overlays();
         if (_shader && RetroEight.Suggested.TryGetValue(_system.Id, out var suggested))
         {
@@ -450,7 +450,7 @@ public sealed class RetroLookPickerScreen : ListScreen
             if (found.Count > 0)
             {
                 AddHeader("Suggested for " + _system.Short);
-                foreach (var f in found) { var v = f; AddRow(Path.GetFileNameWithoutExtension(f), Mark(f), "", click: () => Choose(v), subtitle: f); }
+                foreach (var f in found) { var v = f; AddRow(Path.GetFileNameWithoutExtension(f), Mark(f), "\uE734", click: () => Choose(v), subtitle: f); }
             }
         }
         AddHeader(_shader ? "All shaders" : "All bezels");
@@ -646,15 +646,15 @@ public sealed class UpdateGuardScreen : ListScreen
 
     protected override void Build()
     {
-        AddRow(_pending switch { true => "A restart is waiting", false => "No restart waiting", _ => "Checking…" }, null, _pending == true ? "" : "",
+        AddRow(_pending switch { true => "A restart is waiting", false => "No restart waiting", _ => "Checking…" }, null, _pending == true ? "\uE7BA" : "\uE73E",
             subtitle: _pending == true ? "Restart from the Power menu when it suits you" : null);
         var hours = Eight.ActiveHours();
-        AddRow("Active hours", hours is (int a, int b) ? $"{Hour(a)} to {Hour(b)}" : "Not set", "", click: () => _ = SetHoursAsync(),
+        AddRow("Active hours", hours is (int a, int b) ? $"{Hour(a)} to {Hour(b)}" : "Not set", "\uE823", click: () => _ = SetHoursAsync(),
             subtitle: "Windows doesn't restart by itself between these hours. Pick the hours you usually play");
         var paused = Eight.PausedUntil();
-        AddRow("Pause updates for a week", paused is DateTime p ? "Paused until " + p.ToString("MMM d") : null, "", click: () => _ = PauseAsync(),
+        AddRow("Pause updates for a week", paused is DateTime p ? "Paused until " + p.ToString("MMM d") : null, "\uE769", click: () => _ = PauseAsync(),
             subtitle: "Windows' own pause, as in Settings > Windows Update");
-        AddRow("Open Windows Update", null, "", click: () => ProcessUtil.OpenOutside("ms-settings:windowsupdate"));
+        AddRow("Open Windows Update", null, "\uE895", click: () => ProcessUtil.OpenOutside("ms-settings:windowsupdate"));
         AddNote("While a game runs, SquareDeck checks every ten minutes and tells you if Windows wants to restart. Changing active hours or pausing asks Windows for permission.");
     }
 
@@ -697,11 +697,11 @@ public sealed class DriverCheckScreen : ListScreen
                 var driver = d;
                 int? age = d.Date is DateTime when ? (int)(DateTime.Now - when).TotalDays : null;
                 string old = age is > 180 ? "  ·  over 6 months old: worth checking" : "";
-                AddRow(d.Name, d.Version, age is > 180 ? "" : "", click: () => WebLinks.Open(Eight.DownloadPage(driver), Host),
+                AddRow(d.Name, d.Version, age is > 180 ? "\uE7BA" : "\uE73E", click: () => WebLinks.Open(Eight.DownloadPage(driver), Host),
                     subtitle: (d.Date is DateTime dt ? dt.ToString("MMM d, yyyy") : "Date unknown") + (d.Maker.Length > 0 ? "  ·  " + d.Maker : "") + old);
             }
         }
-        if (drivers.Count == 0) AddRow("Couldn't read the driver list", null, "");
+        if (drivers.Count == 0) AddRow("Couldn't read the driver list", null, "\uE7BA");
     }
 }
 
@@ -721,7 +721,7 @@ public sealed class StartupAppsScreen : ListScreen
             foreach (var a in group)
             {
                 var app = a;
-                AddRow(a.Name, a.Enabled ? "On" : "Off", a.Enabled ? "" : "", click: async () =>
+                AddRow(a.Name, a.Enabled ? "On" : "Off", a.Enabled ? "\uE7E8" : "\uE711", click: async () =>
                 {
                     if (!app.CanChange)
                     {
@@ -734,8 +734,8 @@ public sealed class StartupAppsScreen : ListScreen
                 }, subtitle: a.Command.Length > 90 ? a.Command[..90] + "…" : a.Command);
             }
         }
-        if (apps.Count == 0) AddRow("Nothing starts with Windows", null, "");
-        AddRow("Open Windows' Startup apps", null, "", click: () => ProcessUtil.OpenOutside("ms-settings:startupapps"));
+        if (apps.Count == 0) AddRow("Nothing starts with Windows", null, "\uE73E");
+        AddRow("Open Windows' Startup apps", null, "\uE713", click: () => ProcessUtil.OpenOutside("ms-settings:startupapps"));
     }
 }
 

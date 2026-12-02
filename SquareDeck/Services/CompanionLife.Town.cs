@@ -100,7 +100,6 @@ public static partial class CompanionLife
         Labs.Get("pg.fish", "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split(':'))
             .Where(p => p.Length == 2 && int.TryParse(p[1], out _)).ToDictionary(p => p[0], p => int.Parse(p[1]));
 
-    public static int CaughtCount(string fish) => Caught().GetValueOrDefault(fish);
 
     /// <summary>Adds a fish to the collection; true when it's the first of its kind.</summary>
     public static bool AddFish(string fish)

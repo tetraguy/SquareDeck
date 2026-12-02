@@ -356,6 +356,32 @@ public static class Ui
     /// Makes runs of list rows read as grouped cards: rounded at the top of a group and the bottom, square
     /// in between, with a hairline gap. Headers, notes and other elements start a new group.
     /// </summary>
+    /// <summary>
+    /// 9.2.6, a hidden shortcut: tapping (touch) or clicking (mouse) the controller or handheld icon at the bottom left
+    /// opens your play time. The controller can't reach it; it's only for touch and mouse.
+    /// </summary>
+    public static void PlaytimeShortcut(FrameworkElement icon)
+    {
+        if (icon.Uid == "playtime-shortcut") return;
+        icon.Uid = "playtime-shortcut";
+        icon.Cursor = System.Windows.Input.Cursors.Hand;
+        icon.IsHitTestVisible = true;
+        if (icon is TextBlock { Background: null } glyph) glyph.Background = Brushes.Transparent; // the whole icon answers, not just its lines
+        bool down = false;
+        icon.PreviewMouseLeftButtonDown += (_, e) => { down = true; e.Handled = true; };
+        icon.MouseLeave += (_, _) => down = false;
+        icon.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (!down) return;
+            down = false;
+            e.Handled = true;
+            if (Application.Current.MainWindow is not MainWindow main) return;
+            if (main.TopScreen is SquareDeck.Screens.PlaytimeScreen) return;
+            Services.UiSound.Select();
+            main.Push(new SquareDeck.Screens.PlaytimeScreen());
+        };
+    }
+
     public static void GroupRows(Panel panel)
     {
         var rowStyle = StyleOf("RowButton");
@@ -613,14 +639,20 @@ public static class Motion
     private static bool Animate => ButtonAnimations && !Theme.ReduceMotion;
     private static readonly Dictionary<UIElement, bool> Focused = new();
 
+    // 9.1.3: each UI layout moves its own way while these are at their defaults (Screens.PageDesigns.Motion).
+    private static string _buttonStyle = "grow", _pageStyle = "slide", _tileStyle = "pulse";
+
+    /// <summary>While Settings' animation previews play: the choices as they are, not the UI layout's.</summary>
+    public static bool Previewing { get; set; }
+
     /// <summary>Set from Settings: "grow", "lift", "bounce", "pulse" or "wiggle".</summary>
-    public static string ButtonStyle { get; set; } = "grow";
+    public static string ButtonStyle { get => Screens.PageDesigns.Motion("button", _buttonStyle); set => _buttonStyle = value; }
 
     /// <summary>Set from Settings: how pages open ("slide", "fade", "zoom" or "none").</summary>
-    public static string PageStyle { get; set; } = "slide";
+    public static string PageStyle { get => Screens.PageDesigns.Motion("page", _pageStyle); set => _pageStyle = value; }
 
     /// <summary>Set from Settings: the selected game tile ("pulse", "steady" or "grow").</summary>
-    public static string TileStyle { get; set; } = "pulse";
+    public static string TileStyle { get => Screens.PageDesigns.Motion("tile", _tileStyle); set => _tileStyle = value; }
 
     /// <summary>Settings > Home screen > Animations > "Punch-in when opening": a game or app punches in as it's opened.</summary>
     public static bool PunchIn { get; set; } = true;

@@ -731,6 +731,8 @@ public sealed partial class ExplorerScreen : Screen
         Nav("", "Music", Environment.GetFolderPath(Environment.SpecialFolder.MyMusic));
         Nav("", "Videos", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
         Nav("\uE74D", "Recycle Bin", RecycleBin.Key);
+        // SquareDeck's own Task Manager (apps, processes, performance), as in Settings.
+        Nav("\uE9D9", "Task Manager", null, open: () => Host.Push(new TaskManagerScreen()));
 
         var pins = _settings.ExplorerPins.Where(Directory.Exists).ToList();
         if (pins.Count > 0)
@@ -764,9 +766,9 @@ public sealed partial class ExplorerScreen : Screen
         _nav.Children.Add(header);
     }
 
-    private void Nav(string glyph, string label, string? path, double? used = null, string? sub = null)
+    private void Nav(string glyph, string label, string? path, double? used = null, string? sub = null, Action? open = null)
     {
-        if (path != null && !NetworkPlaces.IsFtp(path) && !RecycleBin.Is(path) && !Directory.Exists(path)) return;
+        if (open == null && path != null && !NetworkPlaces.IsFtp(path) && !RecycleBin.Is(path) && !Directory.Exists(path)) return;
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -787,9 +789,9 @@ public sealed partial class ExplorerScreen : Screen
         grid.Children.Add(text);
 
         var button = new Button { Style = Ui.StyleOf("RowButton"), Content = grid, FontSize = 15, Margin = new Thickness(0, 1, 0, 1) };
-        bool here = string.Equals(path?.TrimEnd('\\'), _folder?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        bool here = open == null && string.Equals(path?.TrimEnd('\\'), _folder?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
         if (here) button.Tag = "selected";
-        button.Click += (_, _) => NavigateTo(path);
+        button.Click += (_, _) => { if (open != null) open(); else NavigateTo(path); };
         if (path != null && _settings.ExplorerPins.Contains(path, StringComparer.OrdinalIgnoreCase))
             button.MouseRightButtonUp += (_, e) => { e.Handled = true; TogglePin(path); };
         _nav.Children.Add(button);

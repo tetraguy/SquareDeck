@@ -1176,8 +1176,6 @@ public partial class MainWindow
     public int WishlistTotal => _lists.WishlistTotal;
     public bool OwnedRefreshing => _ownedRefreshing;
     public bool WishlistRefreshing => _wishRefreshing;
-    public DateTime OwnedUpdatedAt => _lists.OwnedAt;
-    public DateTime WishlistUpdatedAt => _lists.WishlistAt;
 
     /// <summary>Fills the not-installed list and the wishlist from the saved copies (once).</summary>
     public void ApplyCachedLists()

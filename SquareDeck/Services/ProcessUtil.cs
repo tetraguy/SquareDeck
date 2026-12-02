@@ -17,6 +17,35 @@ public static class ProcessUtil
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);
 
+    [DllImport("psapi.dll", SetLastError = true)]
+    private static extern bool EnumProcesses([Out] int[] ids, int bytes, out int bytesReturned);
+
+    /// <summary>
+    /// The ids of every running process, and nothing else (9.1.29). Process.GetProcesses() also gathers every process's
+    /// threads, memory and names and makes an object for each, which is a lot of work to throw away when only the ids
+    /// are wanted; the check for running games asks every two seconds.
+    /// </summary>
+    private static int[] RunningPids()
+    {
+        try
+        {
+            var ids = new int[1024];
+            while (true)
+            {
+                if (!EnumProcesses(ids, ids.Length * sizeof(int), out int bytes)) break;
+                int count = bytes / sizeof(int);
+                if (count < ids.Length) return ids.AsSpan(0, count).ToArray();
+                ids = new int[ids.Length * 2]; // the list filled up: there may be more
+            }
+        }
+        catch (Exception) { }
+        // The old way, if Windows wouldn't say.
+        var all = Process.GetProcesses();
+        var fallback = all.Select(x => x.Id).ToArray();
+        foreach (var x in all) x.Dispose();
+        return fallback;
+    }
+
     private static string? GetImagePath(int pid)
     {
         var handle = OpenProcess(QueryLimitedInformation, false, pid);
@@ -174,16 +203,17 @@ public static class ProcessUtil
     /// <summary>Full paths of every running program we are allowed to look at.</summary>
     public static List<string> GetRunningImagePaths()
     {
-        var paths = new List<string>();
-        foreach (var p in Process.GetProcesses())
+        var pids = RunningPids();
+        var paths = new List<string>(pids.Length);
+        foreach (int pid in pids)
         {
+            if (pid == 0) continue; // the idle process
             try
             {
-                var path = GetImagePath(p.Id);
+                var path = GetImagePath(pid);
                 if (path != null) paths.Add(path);
             }
             catch (Exception) { }
-            finally { p.Dispose(); }
         }
         return paths;
     }

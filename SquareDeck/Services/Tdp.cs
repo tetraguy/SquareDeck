@@ -57,11 +57,6 @@ public static class TdpControl
     public static bool Installed =>
         File.Exists(Path.Combine(InstallDir, "ryzenadj.exe")) && File.Exists(Path.Combine(InstallDir, "apply-tdp.ps1"));
 
-    /// <summary>
-    /// The limits go through the ROG Ally's firmware (ASUS's ATKACPI driver, as HandheldCompanion and G-Helper do)
-    /// rather than RyzenAdj: chosen in Settings, or by itself when RyzenAdj isn't set up and the firmware is there.
-    /// </summary>
-    public static bool UsesAsus => Method == "asus";
 
     /// <summary>
     /// The ways this PC can set the power limit, best first: the ROG Ally's own firmware (ASUS's driver), then RyzenAdj.
@@ -510,7 +505,7 @@ public static class TdpControl
 
     private static HttpClient CreateHttp()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        var http = Net.Client(TimeSpan.FromSeconds(60));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck");
         return http;
     }

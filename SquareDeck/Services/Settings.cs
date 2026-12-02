@@ -46,6 +46,8 @@ public sealed class Settings
     public List<FtpServer> FtpServers { get; set; } = new();
     public string ExplorerView { get; set; } = "grid";
     public bool WelcomeMessage { get; set; } = true;
+    /// <summary>9.2.7: open on the same Home tab, game and page as when SquareDeck was closed.</summary>
+    public bool ResumeSpot { get; set; } = true;
     public bool SteamArtworkFirst { get; set; }              // set once SteamGridDB copies of Steam's own art were let go (6.3)
     public bool ShowHowLongToBeat { get; set; } = true;       // game pages: HowLongToBeat times (kept in hltb.json)
     public bool ShowPlayerStats { get; set; } = true;                 // game pages: players now, peaks, owners, monthly players, review history
@@ -53,7 +55,9 @@ public sealed class Settings
     public int WallpaperBlur { get; set; }                  // still wallpaper blur radius (same levels as the moving background)
     public string UiFont { get; set; } = "style";           // app-wide font, or "style" for the UI style's own
     public string TileArt { get; set; } = "style";          // home row art: style | square | tall | wide
-    public string TileSize { get; set; } = "style";         // home row size: style | small | medium | large
+    public string TileSize { get; set; } = "style";         // home row size: style | small | medium | large | custom
+    /// <summary>9.1.1: Game art size > Custom, in percent of the standard size (60 to 150).</summary>
+    public int TileSizeCustom { get; set; } = 100;
     // The choices of home button style, button shelf and footer were removed in 6.4.1 (theming is being rebuilt).
     // Kept so older settings files load; always "style" (the UI style's own) and no longer read.
     public string NavButtonStyle { get; set; } = "style";
@@ -592,8 +596,9 @@ public sealed class Settings
     /// <summary>Adrenaline Hook: add new games from the library to AMD Software by themselves.</summary>
     public bool AdrenalineAutoHook { get; set; }
 
-    /// <summary>The update screen's moving background (an id from SilentUpdate.Looks; "random" = a different one each time).</summary>
-    public string UpdaterLook { get; set; } = "random";
+    /// <summary>The update screen's moving background (an id from SilentUpdate.Looks; "random" = a different one each time).
+    /// Building blocks to start with (9.1.27; a different one each time before).</summary>
+    public string UpdaterLook { get; set; } = "blocks";
     /// <summary>The update screen's vibration style (an id from SilentUpdate.Haptics).</summary>
     public string UpdaterHaptic { get; set; } = "random";
     /// <summary>How TDP is set: "" (RyzenAdj helper) or "asus" (the Ally's firmware, no setup needed).</summary>

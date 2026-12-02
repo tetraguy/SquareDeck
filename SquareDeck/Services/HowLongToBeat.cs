@@ -49,7 +49,7 @@ public static class HowLongToBeat
 
     private static HttpClient MakeClient()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var http = Net.Client(TimeSpan.FromSeconds(20));
         // The site turns away requests that don't look like a browser.
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         http.DefaultRequestHeaders.Referrer = new Uri(Base);

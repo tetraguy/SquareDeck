@@ -22,14 +22,17 @@ public static partial class SettingsSections
         },
         ["data"] = new()
         {
-            ["Updates"] = new[] { "AutoUpdateCheck", "UpdaterHaptic", "UpdaterLook", "WhatsNewAfterUpdate" },
+            ["Update screen"] = new[] { "UpdaterHaptic", "UpdaterLook" },
+            ["Updates"] = new[] { "AutoUpdateCheck", "WhatsNewAfterUpdate" },
         },
         ["games"] = new()
         {
             ["Achievements, play time and captures"] = new[] { "AchievementToasts", "CaptureAlbumIcons", "CaptureAlbums" },
             ["Cloud gaming"] = new[] { "CloudCorner", "CloudIntro", "CloudLeaveButtons", "CloudLeaveHold", "CloudServices" },
             ["Launching games"] = new[] { "AskAboutUpdates", "LaunchCountdown", "LaunchCountdownSeconds", "LaunchCountdownLook", "LaunchSplash", "SteamDirectLaunch" },
-            ["Library and stores"] = new[] { "DisabledStores", "LibraryView", "OtherStores", "ReleaseAlerts", "SaleAlertMin", "SaleAlerts", "ShowHowLongToBeat", "ShowPlayerStats" },
+            ["Game pages"] = new[] { "ShowHowLongToBeat", "ShowPlayerStats" },
+            ["Wishlist and releases"] = new[] { "ReleaseAlerts", "SaleAlertMin", "SaleAlerts" },
+            ["Your library"] = new[] { "DisabledStores", "LibraryView", "OtherStores" },
             ["Service keys"] = new[] { "GeniePrepare" },
             ["While playing"] = new[] { "BatteryEstimate", "SuspendGames", "ClosePagesWhilePlaying", "DoNotDisturb", "FreeGpuDuringGames", "LeanInBackground", "LeanWhilePlaying", "ReturnToLauncher", "SessionSummary" },
         },

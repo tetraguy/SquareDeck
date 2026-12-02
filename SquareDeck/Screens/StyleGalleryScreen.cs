@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using SquareDeck.Services;
 
 namespace SquareDeck.Screens;
@@ -38,15 +39,20 @@ public sealed class StyleGalleryScreen : Screen
     private readonly TextBlock _tier = new() { FontSize = 13, FontWeight = FontWeights.SemiBold };
     private readonly HintBar _hints = new("");
     private readonly List<Border> _cardViews = new();
-    private readonly HashSet<int> _drawn = new();
+    // 9.1.17: previews are drawn once into small pictures, only for the cards around the highlight, and let go again
+    // as the row moves away from them (they were live drawings, kept for every card ever reached).
+    private readonly Dictionary<int, string> _shown = new();          // card → the picture it shows (style id + light/dark)
+    private readonly List<Brush> _standIns = new();                   // each card's flat color while it has no picture
+    private readonly Dictionary<string, Brush> _pics = new();         // the pictures drawn lately, newest last
+    private readonly LinkedList<string> _picOrder = new();
+    private int _lastDir = 1;                                         // which way the row last moved, so it draws ahead that way
+    private const int DrawReach = 5, DrawAhead = 3, KeepReach = 9, PicCap = 28;
     private readonly List<Border> _rings = new(); // the highlight, drawn around the outside of each card's frame (8.5.98)
     // Motion (8.5.97): the row glides to the highlight and the highlighted card grows with a short ease, instead of jumping.
     private int _lit = -1;
     private double _scrollPos, _scrollTarget;
     private TimeSpan _lastFrame;
     private bool _gliding, _drawQueued;
-    private static readonly BitmapCache CardCache = MakeCache();
-    private static BitmapCache MakeCache() { var c = new BitmapCache(1) { SnapsToDevicePixels = true }; c.Freeze(); return c; }
 
     private const double CardW = 208, CardH = 117;
 
@@ -57,6 +63,11 @@ public sealed class StyleGalleryScreen : Screen
     /// <summary>Opens the gallery over the home screen (closing the pages on top), on a group ("mythical", "legendary", "mine"…).</summary>
     public static void Open(MainWindow host, string group = "all", bool backToSettings = true)
     {
+        if (UiLayouts.StylesLocked)
+        {
+            _ = host.AskAsync("UI styles need the Classic layout", UiLayouts.StylesLockedNote, "OK");
+            return;
+        }
         if (host.RootScreen is { } root) host.Pop(root);
         host.Push(new StyleGalleryScreen(group, backToSettings));
     }
@@ -182,7 +193,8 @@ public sealed class StyleGalleryScreen : Screen
         _cards.Children.Clear();
         _cardViews.Clear();
         _rings.Clear();
-        _drawn.Clear();
+        _shown.Clear();
+        _standIns.Clear();
         _lit = -1;
         foreach (var style in Styles)
         {
@@ -191,16 +203,18 @@ public sealed class StyleGalleryScreen : Screen
             // The picture is clipped to the frame's rounded corners, so it never spills over them (8.5.98).
             var frame = new Border { Width = CardW, Height = CardH, CornerRadius = new CornerRadius(12),
                                      Clip = new RectangleGeometry(new Rect(0, 0, CardW, CardH), 12, 12) };
-            frame.Background = ColorOf(st);
-            // Each picture on a dark plate with a shadow, so its edges show against the panel.
+            var standIn = ColorOf(st);
+            _standIns.Add(standIn);
+            frame.Background = standIn;
+            // Each picture on a dark plate, so its edges show against the panel. Its shadow is a soft dark plate
+            // underneath (9.1.17: a blur effect on every card cost a redraw of each one while the row moved).
             var plate = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(2), Child = frame,
-                                     Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x1C, 0x1D, 0x23)),
-                                     BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
-                                     Effect = Perf.Active ? null : new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Opacity = 0.55 } };
+                                     Background = PlateBrush, BorderBrush = PlateEdge, BorderThickness = new Thickness(1) };
             // The highlight is a ring outside the frame, with a small gap, instead of a border painted over the picture.
             var ring = new Border { CornerRadius = new CornerRadius(19), BorderThickness = new Thickness(3), Margin = new Thickness(-6),
                                     IsHitTestVisible = false, Opacity = 0, BorderBrush = Brushes.Transparent };
             var holder = new Grid();
+            holder.Children.Add(new Border { CornerRadius = new CornerRadius(15), Background = ShadowBrush, Margin = new Thickness(1, 4, -1, -4), IsHitTestVisible = false });
             holder.Children.Add(plate);
             holder.Children.Add(ring);
             card.Children.Add(holder);
@@ -216,6 +230,11 @@ public sealed class StyleGalleryScreen : Screen
         Highlight(scroll: false);
         Dispatcher.BeginInvoke(new Action(() => Highlight(scroll: true, instant: true)), System.Windows.Threading.DispatcherPriority.Loaded);
     }
+
+    private static readonly Brush PlateBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xFF, 0x1C, 0x1D, 0x23)));
+    private static readonly Brush PlateEdge = Frozen(new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush ShadowBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x70, 0, 0, 0)));
+    private static Brush Frozen(Brush b) { b.Freeze(); return b; }
 
     /// <summary>A flat stand-in in the style's highlight color until its picture is drawn.</summary>
     private static Brush ColorOf(UiStyle s)
@@ -238,15 +257,83 @@ public sealed class StyleGalleryScreen : Screen
     {
         _drawQueued = false;
         if (_closing || _cardViews.Count == 0) return;
-        int lo = Math.Max(0, _index - 5), hi = Math.Min(_cardViews.Count - 1, _index + 8), pick = -1;
-        for (int r = 0; r <= 8 && pick < 0; r++)
-            foreach (int i in new[] { _index + r, _index - r })
-                if (i >= lo && i <= hi && !_drawn.Contains(i)) { pick = i; break; }
-        if (pick < 0) return;
-        _drawn.Add(pick);
-        try { _cardViews[pick].Child = new Viewbox { Stretch = Stretch.UniformToFill, Child = UiStyleScreen.Preview(Styles[pick]) }; }
-        catch (Exception) { }
+        ReleaseFar();
+        // The cards on screen and a few past them, nearest first, a little further the way the row is moving.
+        int lo = Math.Max(0, _index - DrawReach - (_lastDir < 0 ? DrawAhead : 0));
+        int hi = Math.Min(_cardViews.Count - 1, _index + DrawReach + (_lastDir > 0 ? DrawAhead : 0));
+        // Pictures already drawn just go back on (cheap, so several at once); a new one is drawn one per idle moment.
+        for (int budget = 0; budget < 16; budget++)
+        {
+            int pick = -1;
+            for (int r = 0; r <= DrawReach + DrawAhead && pick < 0; r++)
+                foreach (int i in _lastDir >= 0 ? new[] { _index + r, _index - r } : new[] { _index - r, _index + r })
+                    if (i >= lo && i <= hi && !(_shown.TryGetValue(i, out var had) && had == PicKey(Styles[i]))) { pick = i; break; }
+            if (pick < 0) return;
+            var st = Styles[pick];
+            string key = PicKey(st);
+            bool known = _pics.ContainsKey(key);
+            var pic = PictureOf(st, key);
+            _shown[pick] = key;
+            if (pic != null) _cardViews[pick].Background = pic;
+            if (!known) break; // drew one: let the buttons and the glide have the next moment
+        }
         DrawNear();
+    }
+
+    /// <summary>The pictures depend on light or dark for styles that follow the system, so they're kept by both.</summary>
+    private static string PicKey(UiStyle st) => st.Id + (Theme.CurrentIsDark ? "|d" : "|l");
+
+    /// <summary>A style's preview as a still picture at the card's size, drawn once and kept while it's recent.</summary>
+    private Brush? PictureOf(UiStyle st, string key)
+    {
+        if (_pics.TryGetValue(key, out var known))
+        {
+            _picOrder.Remove(key);
+            _picOrder.AddLast(key);
+            return known;
+        }
+        Brush? brush = null;
+        try
+        {
+            // Sharp on the screen's scaling, and when the highlighted card grows to 1.08.
+            double px = VisualTreeHelper.GetDpi(this).PixelsPerDip * 1.08;
+            var view = new Viewbox { Stretch = Stretch.UniformToFill, Width = CardW, Height = CardH, Child = UiStyleScreen.Preview(st) };
+            var box = new Border { Width = CardW, Height = CardH, ClipToBounds = true, Child = view };
+            box.Measure(new Size(CardW, CardH));
+            box.Arrange(new Rect(0, 0, CardW, CardH));
+            box.UpdateLayout();
+            var bmp = new RenderTargetBitmap((int)Math.Ceiling(CardW * px), (int)Math.Ceiling(CardH * px), 96 * px, 96 * px, PixelFormats.Pbgra32);
+            bmp.Render(box);
+            bmp.Freeze();
+            brush = new ImageBrush(bmp) { Stretch = Stretch.Fill };
+            brush.Freeze();
+        }
+        catch (Exception) { }
+        if (brush == null) return null;
+        _pics[key] = brush;
+        _picOrder.AddLast(key);
+        // Only the most recent few are kept; older ones go (a card showing one keeps it until it's let go too).
+        while (_picOrder.Count > PicCap && _picOrder.First is { } oldest)
+        {
+            _picOrder.RemoveFirst();
+            _pics.Remove(oldest.Value);
+        }
+        return brush;
+    }
+
+    /// <summary>Cards well away from the highlight give their picture back and show their flat color again.</summary>
+    private void ReleaseFar()
+    {
+        if (_shown.Count == 0) return;
+        List<int>? far = null;
+        foreach (int i in _shown.Keys)
+            if (i < _index - KeepReach - DrawAhead || i > _index + KeepReach + DrawAhead) (far ??= new()).Add(i);
+        if (far == null) return;
+        foreach (int i in far)
+        {
+            _shown.Remove(i);
+            if (i < _cardViews.Count && i < _standIns.Count) _cardViews[i].Background = _standIns[i];
+        }
     }
 
     /// <summary>Grows (or settles) one card with a short ease-out.</summary>
@@ -322,11 +409,6 @@ public sealed class StyleGalleryScreen : Screen
                 ring.Tag = want;
                 ring.BeginAnimation(OpacityProperty, new DoubleAnimation(want, TimeSpan.FromMilliseconds(want > 0 ? 120 : 90)));
             }
-            // Cards near the highlight are kept as pictures, so the glide only moves bitmaps (their shadows and previews
-            // aren't redrawn every frame); the highlighted one stays live so it's sharp when grown.
-            var card = (FrameworkElement)_cards.Children[i];
-            var cache = !on && i >= _index - 7 && i <= _index + 10 ? CardCache : null;
-            if (!ReferenceEquals(card.CacheMode, cache)) card.CacheMode = cache;
         }
         if (_lit != _index)
         {
@@ -360,6 +442,7 @@ public sealed class StyleGalleryScreen : Screen
         if (Styles.Count == 0) return;
         int next = Math.Clamp(_index + by, 0, Styles.Count - 1);
         if (next == _index) return;
+        _lastDir = Math.Sign(next - _index);
         _index = next;
         UiSound.Move();
         Host.Rumble();
@@ -445,6 +528,8 @@ public sealed class StyleGalleryScreen : Screen
         if (_busy || _closing) return;
         _closing = true;
         StopGlide();
+        _pics.Clear();
+        _picOrder.Clear();
         try
         {
             if (keep && Styles.Count > 0)

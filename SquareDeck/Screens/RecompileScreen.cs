@@ -243,7 +243,7 @@ public sealed class RecompileScreen : Screen
         try
         {
             var id = game.LaunchId.StartsWith("recomp-", StringComparison.Ordinal) ? game.LaunchId[7..] : "";
-            var entry = RecompZone.Games.FirstOrDefault(g => g.Id == id);
+            var entry = RecompZone.Find(id);
             if (entry != null) origin = entry.ConsoleName;
         }
         catch (Exception) { }

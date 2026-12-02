@@ -208,7 +208,7 @@ public static class AllyControl
         ("balanced", "Balanced", "ASUS's own curve", new byte[] { 8, 17, 22, 26, 34, 41, 48, 69 }),
         ("cool", "Cool", "Spins up earlier to keep it cooler", new byte[] { 20, 28, 35, 42, 50, 60, 70, 90 }),
         ("max", "Full speed", "Loud, coolest; for long sessions plugged in", new byte[] { 70, 75, 80, 85, 90, 95, 99, 99 }),
-        ("custom", "Custom", "Your own curve (Settings > Experimental > Custom fan curve)", null),
+        ("custom", "Custom", "Your own curve (Custom fan curve, under Fans and temperature)", null),
     };
 
     /// <summary>The curves to offer: Custom only while its Experimental feature is on.</summary>
@@ -430,7 +430,7 @@ public static class AllyControl
     {
         var s = _settings;
         if (s == null || !IsAlly || !s.AllyLightReactions || s.AllyLights is "" or "off" || _idleDark || _lowFlash) return;
-        if (_playing && s.AllyLightsOffPlaying && !s.AllyGameLights) return; // kept dark while playing
+        if (_playing && s.AllyLightsOffPlaying && !s.AllyGameLights && _runningProfile?.Lights == null) return; // kept dark while playing
         if (Interlocked.Exchange(ref _reacting, 1) == 1) return;
         LightLog("react:" + kind, "lights reacting (Settings > Lights react to achievements and downloads)");
         _ = Task.Run(async () =>
@@ -512,7 +512,9 @@ public static class AllyControl
         var two = Parse(s.AllyLightColor2, Color.FromRgb(0, 160, 255));
         Color? gameColor = _gameColor;
         // Game lights: while a game runs, its profile's effect (its own colors by default).
-        bool gameLights = _playing && s.AllyGameLights && _running != null;
+        // 9.2.5: a light effect chosen in the game's own profile is used even with "Game lights while playing" off (that
+        // switch is for the automatic cover color; it used to make a profile's own choice do nothing).
+        bool gameLights = _playing && _running != null && (s.AllyGameLights || _runningProfile?.Lights != null);
         if (gameLights)
         {
             var p = _runningProfile;

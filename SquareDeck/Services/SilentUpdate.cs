@@ -72,7 +72,7 @@ public static class SilentUpdate
             .Replace("__RESTART__", App.RestartArgument).Replace("__WIDGETARG__", App.WidgetUpdateArgument)
             .Replace("__WIDGETSTATUS__", Q(Path.Combine(folder, "widget-update.txt")))
             .Replace("__RUMBLE__", Math.Clamp(rumble, 0, 1).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))
-            .Replace("__STYLE__", Resolve(Looks, look)).Replace("__HAPTIC__", Resolve(Haptics, haptic))
+            .Replace("__STYLE__", Resolve(Looks, look is { Length: > 0 } && Looks.Any(x => x.Id == look) ? look : "blocks")) /* building blocks unless another is chosen (9.1.27) */.Replace("__HAPTIC__", Resolve(Haptics, haptic))
             .Replace("__PREVIEW__", preview ? "True" : "False")
             .Replace("__PAL__", Q(pal)).Replace("__PALNAME__", Q(CompanionArt.Name))
             .Replace("__BG__", background).Replace("__FG__", foreground).Replace("__ACCENT__", accent);

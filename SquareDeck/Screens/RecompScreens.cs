@@ -205,6 +205,9 @@ public sealed class RecompZoneScreen : GridScreen
         _error = null;
         try { await RecompZone.LoadAsync(force); }
         catch (Exception ex) { _error = ex.Message; }
+        try { await RecompTrending.LoadAsync(); } catch (Exception) { }
+        RecompDownloads.Host = Host;
+        RecompWatch.NotifyReleased(Host);
         _loaded = true;
         if (build) Build();
     }
@@ -276,7 +279,7 @@ public sealed class RecompZoneScreen : GridScreen
 
     private async Task SearchAsync()
     {
-        var text = await Host.PromptAsync("Search Recomp Zone", "A game, a recomp's name, a console, a series or a developer.", _search, "Search");
+        var text = await Host.PromptAsync("Search Recomp Zone", "A game, a recomp, a console, a series or a developer. Spelling and punctuation needn't be exact, and short forms work (oot, sm64, mk64).", _search, "Search");
         if (text == null) return;
         _search = text.Trim();
         Rebuild();
@@ -296,7 +299,9 @@ public sealed class RecompZoneScreen : GridScreen
     {
         var pick = await Host.AskAsync("Filter and sort", null,
             "Platform: " + PlatformLabel, "Genre: " + GenreLabel, "Sort: " + SortLabel, "Search" + (_search.Length > 0 ? $": \"{_search}\"" : ""),
-            "Show everything", "Refresh the list");
+            "Show everything", "Refresh the list",
+            "Ended projects: " + (RecompPrefs.Current.HideEnded ? "hidden" : "shown"),
+            "Console labels on covers: " + (RecompPrefs.Current.CoverLabels ? "on" : "off"));
         switch (pick)
         {
             case 0: await PickPlatformAsync(); break;
@@ -305,7 +310,16 @@ public sealed class RecompZoneScreen : GridScreen
             case 3: await SearchAsync(); break;
             case 4: _platform = _genre = _search = ""; _sort = "console"; Rebuild(); break;
             case 5: _loaded = false; Build(); await LoadAsync(true); break;
+            case 6: ToggleHideEnded(); break;
+            case 7: RecompPrefs.Current.CoverLabels = !RecompPrefs.Current.CoverLabels; RecompPrefs.Current.Save(); Rebuild(); break;
         }
+    }
+
+    private void ToggleHideEnded()
+    {
+        RecompPrefs.Current.HideEnded = !RecompPrefs.Current.HideEnded;
+        RecompPrefs.Current.Save();
+        Rebuild();
     }
 
     private string PlatformLabel => _platform.Length == 0 ? "All" : RecompZone.ConsoleName(_platform);
@@ -462,22 +476,50 @@ public sealed class RecompZoneScreen : GridScreen
 
         var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
         Body.Children.Add(bar);
-        var firstChip = Chip(bar, "", "Platform: " + PlatformLabel, () => _ = PickPlatformAsync());
-        Chip(bar, "", "Genre: " + GenreLabel, () => _ = PickGenreAsync());
-        Chip(bar, "", "Sort: " + SortLabel, () => _ = PickSortAsync());
-        Chip(bar, "", _search.Length > 0 ? $"\"{_search}\"" : "Search", () => _ = SearchAsync());
+        var firstChip = Chip(bar, "\uE7FC", "Platform: " + PlatformLabel, () => _ = PickPlatformAsync());
+        Chip(bar, "\uE8EC", "Genre: " + GenreLabel, () => _ = PickGenreAsync());
+        Chip(bar, "\uE8CB", "Sort: " + SortLabel, () => _ = PickSortAsync());
+        Chip(bar, "\uE721", _search.Length > 0 ? $"\"{_search}\"" : "Search", () => _ = SearchAsync());
+        Chip(bar, "\uE71C", RecompPrefs.Current.HideEnded ? "Ended: hidden" : "Ended: shown", ToggleHideEnded);
         if (_platform.Length > 0 || _genre.Length > 0 || _search.Length > 0 || _sort != "console")
-            Chip(bar, "", "Clear", () => { _platform = _genre = _search = ""; _sort = "console"; Rebuild(); });
+            Chip(bar, "\uE894", "Clear", () => { _platform = _genre = _search = ""; _sort = "console"; Rebuild(); });
 
         var installed = InstalledIds();
         _installedAtBuild = installed;
-        var games = Listed();
+        var all = Listed();
+        // Hide ended projects (archived, or no more updates coming): a switch here, as in RecompLauncher's Catalog.
+        int endedHidden = 0;
+        if (RecompPrefs.Current.HideEnded)
+        {
+            endedHidden = all.Count(g => g.Ended && !installed.Contains(g.Id));
+            all = all.Where(g => !g.Ended || installed.Contains(g.Id)).ToList();
+        }
+        var games = all;
         if (_platform.Length > 0) games = games.Where(g => g.Origin.Equals(_platform, StringComparison.OrdinalIgnoreCase)).ToList();
         if (_genre.Length > 0) games = games.Where(g => g.Genre == _genre).ToList();
+        // Search ranks what it finds (see RecompSearch): accents, punctuation, word order, short forms and small typos
+        // don't stop a match. A search that finds nothing on the chosen platform or genre looks through everything.
+        Dictionary<RecompGame, int>? scores = null;
+        string? searchNote = null;
         if (_search.Length > 0)
-            games = games.Where(g => $"{g.Name} {g.Game} {g.ConsoleName} {g.Developer} {g.AboutSeries} {g.AboutDeveloper} {g.GenreName} {string.Join(' ', g.Tags)}".Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+        {
+            var found = RecompSearch.Find(games, _search);
+            if (found.Count == 0 && (_platform.Length > 0 || _genre.Length > 0))
+            {
+                found = RecompSearch.Find(all, _search);
+                if (found.Count > 0) searchNote = $"Nothing for \"{_search}\" with the platform or genre chosen, so here's every match.";
+            }
+            scores = found.ToDictionary(x => x.Game, x => x.Score);
+            games = found.Select(x => x.Game).ToList();
+            // What it found that isn't shown: coming soon, or no Windows version.
+            var listed = all.ToHashSet();
+            var hidden = RecompSearch.Find(RecompZone.Games.Where(g => !listed.Contains(g)), _search).Take(6)
+                .Select(x => x.Game.Name + (x.Game.Soon ? " (coming soon)" : " (no Windows version)")).ToList();
+            if (hidden.Count > 0) searchNote = (searchNote == null ? "" : searchNote + "  ") + "Also in the list: " + string.Join(", ", hidden) + ".";
+        }
         bool filtered = _platform.Length > 0 || _genre.Length > 0 || _search.Length > 0;
-        if (filtered) Note($"{games.Count} {(games.Count == 1 ? "recomp" : "recomps")}.");
+        if (endedHidden > 0 && !filtered) Note($"{endedHidden} ended {(endedHidden == 1 ? "project is" : "projects are")} hidden.");
+        if (filtered) Note($"{games.Count} {(games.Count == 1 ? "recomp" : "recomps")}{(_search.Length > 0 && games.Count > 0 ? ", best matches first" : "")}." + (searchNote != null ? "  " + searchNote : ""));
 
         Button? first = null, target = null;
         var jobs = new List<(Panel Panel, List<RecompGame> Bundle)>();
@@ -498,7 +540,12 @@ public sealed class RecompZoneScreen : GridScreen
         var shown = games.Where(g => !installed.Contains(g.Id) || filtered || _sort != "console").ToList();
         if (!filtered && _sort == "console") Section("Installed", Bundle(games.Where(g => installed.Contains(g.Id))).OrderBy(BundleName, StringComparer.OrdinalIgnoreCase));
         var bundles = Bundle(shown);
-        switch (_sort)
+        if (scores != null && _sort == "console")
+        {
+            // A search shows the best matches first, in one list.
+            Section("Matches", bundles.OrderByDescending(b => b.Max(g => scores.GetValueOrDefault(g))).ThenByDescending(b => b.Max(g => g.Stars)));
+        }
+        else switch (_sort)
         {
             case "stars": Section("Most stars", bundles.OrderByDescending(b => b.Max(g => g.Stars)).ThenBy(BundleName, StringComparer.OrdinalIgnoreCase)); break;
             case "new": Section("Recently updated", bundles.OrderByDescending(b => b.Max(g => g.Released ?? DateTime.MinValue))); break;
@@ -536,11 +583,11 @@ public sealed class RecompZoneScreen : GridScreen
 
     private static readonly (string Id, string Name, string Glyph)[] Sections =
     {
-        ("home", "Home", ""),
-        ("catalog", "Catalog", ""),
-        ("soon", "Coming soon", ""),
-        ("library", "Library", ""),
-        ("downloads", "Downloads", ""),
+        ("home", "Home", "\uE80F"),
+        ("catalog", "Catalog", "\uE721"),
+        ("soon", "Coming soon", "\uE787"),
+        ("library", "Library", "\uE8F1"),
+        ("downloads", "Downloads", "\uE896"),
     };
 
     /// <summary>Recomp Zone's own music may play (its opening has finished, and it's still open).</summary>
@@ -750,7 +797,7 @@ public sealed class RecompZoneScreen : GridScreen
         return panel;
     }
 
-    private RecompGame? GameFor(string id) => RecompZone.Games.FirstOrDefault(g => g.Id == id);
+    private RecompGame? GameFor(string id) => RecompZone.Find(id);
 
     /// <summary>Installed recomps that are in the catalog, the most recently played first.</summary>
     private List<(RecompInstall Install, RecompGame Game)> InstalledGames() =>
@@ -789,6 +836,15 @@ public sealed class RecompZoneScreen : GridScreen
             .ThenByDescending(b => b.Max(g => g.Stars))
             .Take(6).ToList();
         if (_heroes.Count > 0) { Body.Children.Add(BuildHero()); ShowHero(0, animate: false); }
+
+        // Trending this week: recomplauncher.com's weekly chart, each recomp on its own, with its place and how it moved.
+        var listedIds = Listed().GroupBy(g => g.Id).ToDictionary(x => x.Key, x => x.First());
+        var trend = RecompTrending.Entries.Where(t => listedIds.ContainsKey(t.Id)).Take(20).ToList();
+        if (trend.Count > 0)
+        {
+            var shelf = Shelf("Trending this week");
+            foreach (var t in trend) Tile(shelf, new List<RecompGame> { listedIds[t.Id] }, installed, corner: RecompTrending.Label(t));
+        }
 
         var played = InstalledGames();
         if (played.Count > 0)
@@ -855,7 +911,7 @@ public sealed class RecompZoneScreen : GridScreen
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         var playRow = new StackPanel { Orientation = Orientation.Horizontal };
-        _heroPlayGlyph = Ui.Glyph("", 16);
+        _heroPlayGlyph = Ui.Glyph("\uE768", 16);
         _heroPlayGlyph.ClearValue(TextBlock.ForegroundProperty);
         _heroPlayGlyph.Margin = new Thickness(0, 1, 10, 0);
         playRow.Children.Add(_heroPlayGlyph);
@@ -864,12 +920,12 @@ public sealed class RecompZoneScreen : GridScreen
         var play = new Button { Style = Ui.StyleOf("AccentButton"), Content = playRow, Margin = new Thickness(-3, 0, 10, 0) };
         play.Click += (_, _) => HeroPlay();
         buttons.Children.Add(play);
-        var info = new Button { Style = Ui.StyleOf("PillButton"), Content = HeroLabel("", "Details"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        var info = new Button { Style = Ui.StyleOf("PillButton"), Content = HeroLabel("\uE946", "Details"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
         info.Click += (_, _) => { if (_heroes.Count > 0) _ = OpenBundleAsync(_heroes[_heroIndex], InstalledIds()); };
         buttons.Children.Add(info);
         if (_heroes.Count > 1)
         {
-            var next = new Button { Style = Ui.StyleOf("PillButton"), Content = HeroLabel("", "Next"), VerticalAlignment = VerticalAlignment.Center, ToolTip = "The next one" };
+            var next = new Button { Style = Ui.StyleOf("PillButton"), Content = HeroLabel("\uE76C", "Next"), VerticalAlignment = VerticalAlignment.Center, ToolTip = "The next one" };
             next.Click += (_, _) => ShowHero(_heroIndex + 1);
             buttons.Children.Add(next);
         }
@@ -911,13 +967,13 @@ public sealed class RecompZoneScreen : GridScreen
         _heroName.Text = BundleName(bundle);
         if (g.Logo.Length > 0) _ = LoadInto(_heroLogo, g.Logo, 480);
         string based = g.Game.Length > 0 && g.Game != g.Name ? "Based on " + g.Game : g.Name;
-        if (g.Developer.Length > 0) based += "   ·   Recomp by " + g.Developer;
+        if (g.Developer.Length > 0) based += "   ·   Recomp by " + g.Developer + (g.Verified ? " \u2713" : "");
         _heroBased!.Text = based;
         _heroBlurb!.Text = g.Blurb.Length > 0 ? g.Blurb : g.Summary;
         _heroBlurb.Visibility = _heroBlurb.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         bool has = bundle.Any(b => RecompZone.InstalledFor(b.Id) != null);
         _heroPlayText!.Text = has ? "Play" : "Get it";
-        _heroPlayGlyph!.Text = has ? "" : "";
+        _heroPlayGlyph!.Text = has ? "\uE768" : "\uE896";
         _heroDots!.Children.Clear();
         for (int i = 0; i < _heroes.Count; i++)
         {
@@ -948,12 +1004,12 @@ public sealed class RecompZoneScreen : GridScreen
     {
         _heroTimer.Stop();
         var soon = RecompZone.Games.Where(g => g.Soon).ToList();
-        Note("Recomps their developers are still working on. Each one's page has news on how it's coming along.");
+        Note("Recomps their developers are still working on. Open one and choose Notify me to hear when it comes out, even with Recomp Zone closed.");
         if (soon.Count == 0) { Note("Nothing announced right now."); FocusSection(focus); return; }
         var panel = TileWall(null);
         var installed = InstalledIds();
         foreach (var bundle in Bundle(soon).OrderByDescending(b => b.Max(g => g.Stars)).ThenBy(BundleName, StringComparer.OrdinalIgnoreCase))
-            Tile(panel, bundle, installed, corner: "Coming soon");
+            Tile(panel, bundle, installed, corner: bundle.Any(g => RecompPrefs.Current.Saved.Contains(g.Id)) ? "\u2713 Notifying" : "Coming soon");
         FocusSection(focus);
     }
 
@@ -967,7 +1023,7 @@ public sealed class RecompZoneScreen : GridScreen
             Note("Recomps you install show up here, ready to play.");
             var bar = new WrapPanel();
             Body.Children.Add(bar);
-            Chip(bar, "", "Browse the catalog", () => ShowSection("catalog", focusContent: true));
+            Chip(bar, "\uE721", "Browse the catalog", () => ShowSection("catalog", focusContent: true));
             FocusSection(focus);
             return;
         }
@@ -976,7 +1032,10 @@ public sealed class RecompZoneScreen : GridScreen
         var panel = TileWall(null);
         foreach (var (install, game) in games)
         {
-            string? corner = RecompDownloads.For(game.Id) != null ? "Downloading" : RecompDownloads.Updates.ContainsKey(game.Id) ? "Update" : null;
+            double played = RecompZone.PlaySeconds(game.Id, Host.Playtime);
+            string? corner = RecompDownloads.For(game.Id) != null ? "Downloading"
+                : RecompDownloads.Updates.ContainsKey(game.Id) && !RecompPrefs.Current.IsPaused(game.Id) ? "Update"
+                : played >= 60 ? PlaytimeStore.Format(played) : null;
             Tile(panel, new List<RecompGame> { game }, installed, corner: corner, hideInstalled: true);
         }
         FocusSection(focus);
@@ -1008,7 +1067,7 @@ public sealed class RecompZoneScreen : GridScreen
             track.SizeChanged += (_, _) => fill.Width = track.ActualWidth * d.Fraction;
             info.Children.Add(track);
             card.Children.Add(info);
-            var cancel = new Button { Style = Ui.StyleOf("PillButton"), Content = HeroLabel("", "Cancel"), VerticalAlignment = VerticalAlignment.Center, Tag = "dl:" + d.Game.Id };
+            var cancel = new Button { Style = Ui.StyleOf("PillButton"), Content = HeroLabel("\uE711", "Cancel"), VerticalAlignment = VerticalAlignment.Center, Tag = "dl:" + d.Game.Id };
             cancel.Click += (_, _) => d.Cancel.Cancel();
             Grid.SetColumn(cancel, 1);
             card.Children.Add(cancel);
@@ -1024,8 +1083,9 @@ public sealed class RecompZoneScreen : GridScreen
         string when = RecompDownloads.Checking ? "Checking GitHub…"
             : RecompDownloads.LastCheck == DateTime.MinValue ? "Check for updates"
             : "Check again (last checked " + RecompDownloads.LastCheck.ToString("t") + ")";
-        Chip(bar, "", when, () => { if (!RecompDownloads.Checking) _ = RecompDownloads.CheckAsync(force: true); });
-        var waiting = RecompDownloads.Updates.Where(u => RecompDownloads.For(u.Key) == null).ToList();
+        Chip(bar, "\uE72C", when, () => { if (!RecompDownloads.Checking) _ = RecompDownloads.CheckAsync(force: true); });
+        var prefs = RecompPrefs.Current;
+        var waiting = RecompDownloads.Updates.Where(u => RecompDownloads.For(u.Key) == null && !prefs.IsPaused(u.Key)).ToList();
         if (waiting.Count == 0)
             Note(RecompDownloads.LastCheck == DateTime.MinValue ? "SquareDeck checks the recomps you've installed for new versions on GitHub." : "Everything you've installed is up to date.");
         foreach (var (id, release) in waiting)
@@ -1033,14 +1093,89 @@ public sealed class RecompZoneScreen : GridScreen
             var game = GameFor(id);
             if (game == null) continue;
             var current = RecompZone.InstalledFor(id)?.Tag ?? "";
-            var row = Ui.Row(game.Name, (current.Length > 0 ? current + "  →  " : "") + release.Tag, "",
+            var row = Ui.Row(game.Name, (current.Length > 0 ? current + "  →  " : "") + release.Tag, "\uE896",
                 subtitle: (release.Size > 0 ? SystemStats.Bytes(release.Size) + "  ·  " : "") + "Unpacked over the old version; saves and settings stay");
             row.Tag = "up:" + id;
             row.Margin = new Thickness(0, 2, 10, 2);
             row.Click += (_, _) => RecompDownloads.Start(game, release, Host);
             Body.Children.Add(row);
         }
+        // Paused: they stay on their version (a game's page resumes them).
+        var paused = prefs.Paused.Select(id => (Id: id, Game: GameFor(id), Install: RecompZone.InstalledFor(id))).Where(x => x.Game != null && x.Install != null).ToList();
+        foreach (var (id, game, install) in paused)
+        {
+            string news = RecompDownloads.Updates.TryGetValue(id, out var newer) ? newer.Tag + " is out" : "";
+            var row = Ui.Row(game!.Name, "Paused on " + install!.Tag, "\uE769", subtitle: (news.Length > 0 ? news + ". " : "") + "Press to let it update again");
+            row.Tag = "pz:" + id;
+            row.Margin = new Thickness(0, 2, 10, 2);
+            row.Click += (_, _) => { RecompPrefs.Toggle(prefs.Paused, id, false); RecompDownloads.StartAutomatic(); RecompDownloads.NotifyChanged(); KeepFocus(Rebuild); };
+            Body.Children.Add(row);
+        }
+
+        Heading("Settings");
+        void Setting(string tag, string title, string value, string glyph, string subtitle, Action click)
+        {
+            var row = Ui.Row(title, value, glyph, subtitle: subtitle);
+            row.Tag = tag;
+            row.Margin = new Thickness(0, 2, 10, 2);
+            row.Click += (_, _) => click();
+            Body.Children.Add(row);
+        }
+        Setting("set:auto", "Update automatically", prefs.AutoUpdate ? "On" : "Off", "\uE895",
+            "New versions install by themselves when they're found, even with Recomp Zone closed. Leave a game out from its page; paused games and games you're playing wait",
+            () => { prefs.AutoUpdate = !prefs.AutoUpdate; prefs.Save(); if (prefs.AutoUpdate) { RecompDownloads.StartAutomatic(); _ = RecompDownloads.CheckAsync(); } KeepFocus(Rebuild); });
+        Setting("set:root", "Where new recomps go", prefs.InstallRoot.Length > 0 ? prefs.InstallRoot : "SquareDeck's folder", "\uE8DE",
+            "Installed recomps can move from their page (Move to another drive or folder)",
+            async () =>
+            {
+                var root = await ChooseRootAsync(Host, "Where should new recomps go?", 0);
+                if (root == null) return;
+                prefs.InstallRoot = string.Equals(root, RecompZone.GamesFolder, StringComparison.OrdinalIgnoreCase) ? "" : root;
+                prefs.Save();
+                KeepFocus(Rebuild);
+            });
+        Setting("set:ask", "Ask where each one goes", prefs.AskWhere ? "On" : "Off", "\uE9CE",
+            "Choose a drive or folder each time you install a recomp",
+            () => { prefs.AskWhere = !prefs.AskWhere; prefs.Save(); KeepFocus(Rebuild); });
         FocusSection(focus);
+    }
+
+    /// <summary>
+    /// Where a recomp goes: SquareDeck's own folder, a "Recomp Zone" folder on another drive (with its free space),
+    /// or a folder you choose. Null when cancelled.
+    /// </summary>
+    internal static async Task<string?> ChooseRootAsync(MainWindow host, string title, long size, string? except = null)
+    {
+        var places = new List<(string Root, string Label)>();
+        void Add(string root, string label)
+        {
+            if (except != null && string.Equals(Path.GetFullPath(root).TrimEnd('\\'), Path.GetFullPath(except).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+            if (places.Any(p => string.Equals(p.Root, root, StringComparison.OrdinalIgnoreCase))) return;
+            places.Add((root, label));
+        }
+        string Free(string root)
+        {
+            try { var d = new DriveInfo(Path.GetPathRoot(root)!); return d.IsReady ? SystemStats.Bytes(d.AvailableFreeSpace) + " free" : ""; }
+            catch (Exception) { return ""; }
+        }
+        Add(RecompZone.GamesFolder, "SquareDeck's folder  \u00B7  " + Free(RecompZone.GamesFolder));
+        if (RecompPrefs.Current.InstallRoot.Length > 0) Add(RecompPrefs.Current.InstallRoot, RecompPrefs.Current.InstallRoot + "  \u00B7  " + Free(RecompPrefs.Current.InstallRoot));
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (!drive.IsReady || drive.DriveType is not (DriveType.Fixed or DriveType.Removable)) continue;
+                if (string.Equals(drive.Name, Path.GetPathRoot(RecompZone.GamesFolder), StringComparison.OrdinalIgnoreCase)) continue;
+                string label = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "Drive" : drive.VolumeLabel;
+                Add(Path.Combine(drive.RootDirectory.FullName, "Recomp Zone"), $"{label} ({drive.Name.TrimEnd('\\')})  \u00B7  {SystemStats.Bytes(drive.AvailableFreeSpace)} free");
+            }
+            catch (Exception) { }
+        }
+        var options = places.Select(p => p.Label).Append("Choose a folder…").ToArray();
+        int pick = await host.AskAsync(title, size > 0 ? "It needs about " + SystemStats.Bytes(size) + "." : null, options);
+        if (pick < 0) return null;
+        if (pick < places.Count) return places[pick].Root;
+        return await host.PickFolderAsync("Choose where it goes");
     }
 
     // ---------------------------------------------------------------- one tile per game
@@ -1054,8 +1189,25 @@ public sealed class RecompZoneScreen : GridScreen
         var g = bundle[0]; // the most-starred
         var box = ImageBox(150, 225, out var image);
         var grid = (Grid)box.Child;
-        if (corner != null) grid.Children.Add(Badge(corner, HorizontalAlignment.Left, VerticalAlignment.Top, accent: true));
-        else if (!hideInstalled && bundle.Any(b => installed.Contains(b.Id))) grid.Children.Add(Badge("Installed", HorizontalAlignment.Left, VerticalAlignment.Top, accent: true));
+        // Console labels on covers: the console's strip across the top, like the band on a game box (the list's art).
+        double band = 0;
+        if (RecompPrefs.Current.CoverLabels && RecompZone.Labels.TryGetValue(g.Origin, out var band0))
+        {
+            band = 225 * band0.Height;
+            double top = Math.Max(0, 225 * band0.Offset);
+            var strip = new Image { Stretch = Stretch.Fill, Height = band, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, top, 0, 0), IsHitTestVisible = false };
+            _ = LoadInto(strip, band0.Src, 300);
+            if (band0.Push) image.Margin = new Thickness(0, top + band, 0, 0); // the cover starts under the band
+            grid.Children.Add(strip);
+            band += top;
+        }
+        Border? flag = corner != null ? Badge(corner, HorizontalAlignment.Left, VerticalAlignment.Top, accent: true)
+            : !hideInstalled && bundle.Any(b => installed.Contains(b.Id)) ? Badge("Installed", HorizontalAlignment.Left, VerticalAlignment.Top, accent: true) : null;
+        if (flag != null)
+        {
+            flag.Margin = new Thickness(8, 8 + band, 8, 8); // under the console's band
+            grid.Children.Add(flag);
+        }
         int stars = bundle.Max(b => b.Stars);
         if (stars > 0) grid.Children.Add(Badge("\u2605 " + Short(stars), HorizontalAlignment.Left, VerticalAlignment.Bottom, accent: false));
         if (bundle.Count > 1) grid.Children.Add(CountBadge(bundle.Count));
@@ -1095,6 +1247,7 @@ public sealed class RecompZoneScreen : GridScreen
             var g = list[i];
             var keys = new List<string>();
             if (Plain(g.Game).Length >= 3) keys.Add("game:" + g.Origin.ToLowerInvariant() + ":" + Plain(g.Game));
+            if (g.TitleId.Length > 0) keys.Add("title:" + g.TitleId.ToLowerInvariant()); // the list's own grouping
             string cover = g.Cover.Trim().ToLowerInvariant();
             if (cover.Length > 0 && coverUses[cover] <= 6) keys.Add("cover:" + g.Origin.ToLowerInvariant() + ":" + cover);
             foreach (var key in keys)
@@ -1128,16 +1281,19 @@ public sealed class RecompZoneScreen : GridScreen
     /// <summary>One recomp opens straight away; several ask which one first, with their stars, maker and whether it's installed.</summary>
     private async Task OpenBundleAsync(List<RecompGame> bundle, HashSet<string> installed)
     {
+        // The version the list recommends comes first, with why.
+        bundle = bundle.OrderByDescending(g => g.Recommended).ToList();
         var pick = bundle[0];
         if (bundle.Count > 1)
         {
             var options = bundle.Select(g =>
             {
                 var parts = new List<string> { g.Name };
+                if (g.Recommended) parts.Add("Recommended" + (g.RecommendedWhy.Length > 0 ? ": " + g.RecommendedWhy : ""));
                 if (g.Stars > 0) parts.Add("\u2605 " + Short(g.Stars));
                 if (g.Developer.Length > 0) parts.Add(g.Developer);
                 if (installed.Contains(g.Id)) parts.Add("Installed");
-                return (string.Join("  \u00B7  ", parts), installed.Contains(g.Id) ? "\uE73E" : "\uE896");
+                return (string.Join("  \u00B7  ", parts), installed.Contains(g.Id) ? "\uE73E" : g.Recommended ? "\uE735" : "\uE896");
             }).ToArray();
             string title = bundle[0].Game.Length > 0 ? bundle[0].Game : bundle[0].Name;
             int choice = await Host.AskWithIconsAsync(title, $"{bundle.Count} recomps of this game. Which one would you like?", options);
@@ -1299,26 +1455,53 @@ public sealed class RecompGameScreen : ListScreen
             track.Children.Add(_progressFill);
             box.Children.Add(track);
             Rows.Children.Add(box);
-            AddRow("Cancel", null, "", click: () => Download?.Cancel.Cancel(), subtitle: "It keeps going if you leave this page: Recomp Zone > Downloads shows it");
+            AddRow("Cancel", null, "\uE711", click: () => Download?.Cancel.Cancel(), subtitle: "It keeps going if you leave this page: Recomp Zone > Downloads shows it");
         }
         else if (install != null)
         {
-            AddRow("Play", install.Located ? "Your copy" : install.Tag, "", click: () => Play(install));
+            AddRow("Play", install.Located ? "Your copy" : install.Tag, "\uE768", click: () => Play(install));
+            var prefs = RecompPrefs.Current;
+            bool paused = prefs.IsPaused(_game.Id);
             if (install.Located)
                 AddNote("Found on your PC with Locate installed: SquareDeck plays it from where it is and leaves updating it to you.");
+            else if (paused)
+                AddRow("Updates paused", install.Tag, "\uE769", click: () => { RecompPrefs.Toggle(prefs.Paused, _game.Id, false); Rebuild(); },
+                    subtitle: (_release != null && _release.Tag != install.Tag ? _release.Tag + " is out. " : "") + "It stays on " + install.Tag + ". Press to let it update again");
             else if (_release != null && _release.Tag != install.Tag)
-                AddRow("Update to " + _release.Tag, Size(_release.Size), "", click: () => _ = InstallAsync(), subtitle: "Unpacked over this version; your saves and settings stay");
-            else if (_releaseChecked && _release != null) AddRow("Up to date", _release.Tag, "", click: null);
-            AddRow("Add to Home", null, "", click: () => _ = AddToHomeAsync(install), subtitle: "A tile for it on the home row, like your other games");
-            AddRow("Open its folder", null, "", click: () => Host.Push(new ExplorerScreen(install.Folder)));
-            AddRow("Uninstall", null, "", click: () => _ = UninstallAsync(install));
+                AddRow("Update to " + _release.Tag, Size(_release.Size), "\uE896", click: () => _ = InstallAsync(), subtitle: "Unpacked over this version; your saves and settings stay");
+            else if (_releaseChecked && _release != null) AddRow("Up to date", _release.Tag, "\uE73E", click: null);
+            if (!install.Located)
+            {
+                if (!paused)
+                    AddRow("Pause updates", null, "\uE769", click: () => { RecompPrefs.Toggle(prefs.Paused, _game.Id, true); RecompDownloads.NotifyChanged(); Rebuild(); },
+                        subtitle: "Keep it on " + install.Tag + "; its page still says when a new version is out");
+                if (prefs.AutoUpdate)
+                {
+                    bool auto = !prefs.NoAutoUpdate.Contains(_game.Id);
+                    AddRow("Automatic updates", auto ? "On" : "Off for this one", "\uE895",
+                        click: () => { RecompPrefs.Toggle(prefs.NoAutoUpdate, _game.Id, auto); Rebuild(); },
+                        subtitle: auto ? "New versions install by themselves. Press to leave this one out" : "Updates for this one wait for you. Press to include it again");
+                }
+                AddRow("Move to another drive or folder", install.Folder, "\uE8DE", click: () => _ = MoveAsync(install));
+            }
+            AddRow("Add to Home", null, "\uE710", click: () => _ = AddToHomeAsync(install), subtitle: "A tile for it on the home row, like your other games");
+            AddRow("Open its folder", null, "\uE838", click: () => Host.Push(new ExplorerScreen(install.Folder)));
+            AddRow("Uninstall", null, "\uE74D", click: () => _ = UninstallAsync(install));
         }
-        else if (_game.Soon) { AddNote("This recomp isn't out yet." + (_game.StatusNote.Length > 0 ? " " + _game.StatusNote : " Its page has news on how it's coming along.")); AddRow("Open its page", null, "\uE774", click: OpenPage); }
+        else if (_game.Soon)
+        {
+            AddNote("This recomp isn't out yet." + (_game.StatusNote.Length > 0 ? " " + _game.StatusNote : " Its page has news on how it's coming along."));
+            bool saved = RecompPrefs.Current.Saved.Contains(_game.Id);
+            AddRow(saved ? "You'll be notified" : "Notify me when it's out", saved ? "On" : null, saved ? "\uE7ED" : "\uEA8F",
+                click: () => { RecompPrefs.Toggle(RecompPrefs.Current.Saved, _game.Id, !saved); Rebuild(); },
+                subtitle: saved ? "A notification when it comes out, even with Recomp Zone closed. Press to stop" : "A notification when it comes out, even with Recomp Zone closed");
+            AddRow("Open its page", null, "\uE774", click: OpenPage);
+        }
         else if (!_game.ForWindows) AddNote("There's no Windows version of this recomp yet.");
-        else if (!_game.CanInstall) AddRow("Get it from its page", null, "", click: OpenPage, subtitle: "This one isn't on GitHub, so it's installed from its own page");
+        else if (!_game.CanInstall) AddRow("Get it from its page", null, "\uE774", click: OpenPage, subtitle: "This one isn't on GitHub, so it's installed from its own page");
         else if (!_releaseChecked) AddNote("Checking GitHub for the newest version…");
-        else if (_release == null) { AddNote(_releaseError ?? "There's no Windows download for it on GitHub right now."); AddRow("Open its page", null, "", click: OpenPage); }
-        else AddRow("Install", $"{_release.Tag}  ·  {Size(_release.Size)}", "", click: () => _ = InstallAsync(),
+        else if (_release == null) { AddNote(_releaseError ?? "There's no Windows download for it on GitHub right now."); AddRow("Open its page", null, "\uE774", click: OpenPage); }
+        else AddRow("Install", $"{_release.Tag}  ·  {Size(_release.Size)}", "\uE896", click: () => _ = InstallAsync(),
             subtitle: "Downloaded from the developer's GitHub release and checked against GitHub's checksum");
         // Already installed by hand (or with RecompLauncher): no need to download it again.
         if (Download == null && install == null && !_game.Soon)
@@ -1330,11 +1513,11 @@ public sealed class RecompGameScreen : ListScreen
         BuildDetails();
 
         AddHeader("More");
-        if (_game.Screenshots.Count > 0) AddRow("Screenshots", _game.Screenshots.Count.ToString(), "", click: () => Host.Push(new ViewerScreen(_game.Screenshots, 0)));
+        if (_game.Screenshots.Count > 0) AddRow("Screenshots", _game.Screenshots.Count.ToString(), "\uE722", click: () => Host.Push(new ViewerScreen(_game.Screenshots, 0)));
         if (_release != null && _release.Notes.Length > 0)
-            AddRow("What's new in " + _release.Tag, _release.Published > DateTime.MinValue ? _release.Published.ToString("MMM d, yyyy") : null, "",
+            AddRow("What's new in " + _release.Tag, _release.Published > DateTime.MinValue ? _release.Published.ToString("MMM d, yyyy") : null, "\uE8A5",
                 click: () => _ = Host.AskAsync(_release.Name, Clean(_release.Notes), "OK"));
-        AddRow("The developer's page", _game.Repo, "", click: OpenPage);
+        AddRow("The developer's page", _game.Repo, "\uE774", click: OpenPage);
         AddNote($"You need your own copy of {(_game.Game.Length > 0 ? _game.Game : "the original game")}. The recomp asks for it (or for files from it) the first time it starts, " +
                 "and its page says which version it needs. SquareDeck never downloads game files. Recomp Zone's list comes from recomplauncher.com.");
     }
@@ -1404,7 +1587,7 @@ public sealed class RecompGameScreen : ListScreen
             name.TextWrapping = TextWrapping.Wrap;
             titles.Children.Add(name);
         }
-        string sub = string.Join("   ·   ", new[] { _game.Game.Length > 0 && _game.Game != _game.Name ? _game.Game : "", _game.ConsoleName, _game.Developer.Length > 0 ? "Recomp by " + _game.Developer : "" }.Where(x => x.Length > 0));
+        string sub = string.Join("   ·   ", new[] { _game.Game.Length > 0 && _game.Game != _game.Name ? _game.Game : "", _game.ConsoleName, _game.Developer.Length > 0 ? "Recomp by " + _game.Developer + (_game.Verified ? " \u2713 verified" : "") : "" }.Where(x => x.Length > 0));
         var subLine = Ui.Text(sub, 16, "FgBrush");
         subLine.Foreground = new SolidColorBrush(Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF));
         subLine.TextWrapping = TextWrapping.Wrap;
@@ -1431,11 +1614,18 @@ public sealed class RecompGameScreen : ListScreen
             row.Children.Add(text);
             chips.Children.Add(Card(row, new Thickness(16, 10, 18, 10), new Thickness(0, 0, 10, 10)));
         }
-        if (_game.Stars > 0) Chip("", RecompZoneScreen.Short(_game.Stars), "stars on " + (_game.Host is { Length: > 0 } h ? char.ToUpper(h[0]) + h[1..] : "GitHub"));
-        if (_game.Downloads > 0) Chip("", RecompZoneScreen.Short(_game.Downloads), "downloads");
-        if (_game.Players > 0) Chip("", RecompZoneScreen.Short(_game.Players), "PCs played it, last 90 days");
-        if (_game.Releases > 0) Chip("", _game.Releases.ToString(), _game.Releases == 1 ? "release" : "releases");
-        if (_game.Released is DateTime upd) Chip("", Ago(upd), "last update");
+        if (_game.Stars > 0) Chip("\uE734", RecompZoneScreen.Short(_game.Stars), "stars on " + (_game.Host is { Length: > 0 } h ? char.ToUpper(h[0]) + h[1..] : "GitHub"));
+        if (_game.Downloads > 0) Chip("\uE896", RecompZoneScreen.Short(_game.Downloads), "downloads");
+        if (_game.Players > 0) Chip("\uE7F4", RecompZoneScreen.Short(_game.Players), "PCs played it, last 90 days");
+        if (_game.Releases > 0) Chip("\uE8EC", _game.Releases.ToString(), _game.Releases == 1 ? "release" : "releases");
+        if (_game.Released is DateTime upd) Chip("\uE787", Ago(upd), "last update");
+        // Play time: this recomp's, and the game's across all its recomps (when you've played more than one).
+        double mine = RecompZone.PlaySeconds(_game.Id, Host.Playtime);
+        if (mine >= 60) Chip("\uE916", PlaytimeStore.Format(mine), "played");
+        var siblings = RecompZone.SiblingsOf(_game);
+        double all = siblings.Sum(g => RecompZone.PlaySeconds(g.Id, Host.Playtime));
+        int playedVersions = siblings.Count(g => RecompZone.PlaySeconds(g.Id, Host.Playtime) >= 60);
+        if (playedVersions > 1 && all > mine) Chip("\uE916", PlaytimeStore.Format(all), $"across {playedVersions} recomps of this game");
         if (chips.Children.Count > 0) Rows.Children.Add(chips);
 
         // Badges: how far along it is, and whether it plays well on handhelds.
@@ -1443,6 +1633,8 @@ public sealed class RecompGameScreen : ListScreen
         if (_game.HandheldOk) badges.Children.Add(Pill("Great on handhelds" + (_game.HandheldDevices.Count > 0 ? ": " + string.Join(", ", _game.HandheldDevices.Take(4)) : ""), "CircleBrush"));
         string status = _game.Status switch { "complete" => "Finished by its developer", "paused" => "On hold", "ended" or "abandoned" => "No longer updated", _ => "" };
         if (status.Length > 0) badges.Children.Add(Pill(status));
+        if (_game.Verified) badges.Children.Add(Pill("\u2713 Verified developer"));
+        if (_game.PackGames.Count > 1) badges.Children.Add(Pill($"{_game.PackGames.Count} games in one"));
         if (_game.GenreName.Length > 0) badges.Children.Add(Pill(_game.GenreName));
         foreach (var tag in _game.Tags.Take(8)) badges.Children.Add(Pill(tag));
         if (badges.Children.Count > 0) Rows.Children.Add(badges);
@@ -1488,7 +1680,7 @@ public sealed class RecompGameScreen : ListScreen
         });
         Facts("The original game", new[]
         {
-            ("Game", _game.Game.Length > 0 ? _game.Game : _game.Name), ("Console", _game.ConsoleName), ("Released", _game.AboutReleased),
+            ("Game", _game.PackGames.Count > 1 ? string.Join(", ", _game.PackGames) : _game.Game.Length > 0 ? _game.Game : _game.Name), ("Console", _game.ConsoleName), ("Released", _game.AboutReleased),
             ("Developer", _game.AboutDeveloper), ("Publisher", _game.AboutPublisher), ("Series", _game.AboutSeries),
             ("Genres", string.Join(", ", _game.AboutGenres)), ("Modes", _game.AboutModes), ("Rating", _game.AboutRating)
         });
@@ -1545,13 +1737,41 @@ public sealed class RecompGameScreen : ListScreen
         catch (Exception ex) { _ = Host.AskAsync("Couldn't start it", ex.Message, "OK"); }
     }
 
-    private Task InstallAsync()
+    private async Task InstallAsync()
     {
-        if (_release == null || Download != null) return Task.CompletedTask;
+        if (_release == null || Download != null) return;
+        string? root = null;
+        // A new install goes where you choose, when Recomp Zone > Downloads is set to ask. An update stays where it is.
+        if (RecompZone.InstalledFor(_game.Id) == null && RecompPrefs.Current.AskWhere)
+        {
+            root = await RecompZoneScreen.ChooseRootAsync(Host, "Where should " + _game.Name + " go?", _release.Size);
+            if (root == null) return;
+        }
         _progressText.Text = "Starting the download…";
         _progressFill.Width = 0;
-        RecompDownloads.Start(_game, _release, Host);
-        return Task.CompletedTask;
+        RecompDownloads.Start(_game, _release, Host, root);
+    }
+
+    private async Task MoveAsync(RecompInstall install)
+    {
+        long size = 0;
+        try { size = await Task.Run(() => new DirectoryInfo(install.Folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length)); } catch (Exception) { }
+        var root = await RecompZoneScreen.ChooseRootAsync(Host, "Move " + _game.Name + " to…", size, except: Path.GetDirectoryName(install.Folder));
+        if (root == null) return;
+        try
+        {
+            RecompInstall moved = install;
+            await Host.RunBusyAsync("Moving " + _game.Name + "…", async () => moved = await RecompZone.MoveAsync(install, root));
+            // A tile on Home follows it.
+            if (Host.Library.CustomGames.FirstOrDefault(c => c.Id == "recomp-" + install.Id) is { } tile)
+            {
+                tile.Path = moved.Program;
+                Host.Library.Save();
+            }
+            Host.ShowToast("Recomp Zone", _game.Name + " moved", moved.Folder, "", "info");
+        }
+        catch (Exception ex) { await Host.AskAsync("Couldn't move it", ex.Message, "OK"); }
+        Rebuild();
     }
 
     private async Task AddToHomeAsync(RecompInstall install)

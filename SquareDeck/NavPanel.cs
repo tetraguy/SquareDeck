@@ -5,8 +5,8 @@ namespace SquareDeck;
 
 /// <summary>
 /// The home screen's round buttons (9.0.30). A StackPanel as before, so everything that lines them up in a row or a
-/// column works as it always has; Experimental > UI layout can also set them out as a grid (Diagonal Split) or along
-/// a curve (Arc Dock). Hidden buttons take no place in either.
+/// column works as it always has; Experimental > UI layout can also set them out as a grid or along
+/// a curve (no layout uses it now). Hidden buttons take no place in either.
 /// </summary>
 public sealed class NavPanel : StackPanel
 {
@@ -46,7 +46,6 @@ public sealed class NavPanel : StackPanel
     /// <summary>Where the button at <paramref name="index"/> (among the visible ones) sits in grid mode.</summary>
     public (int Row, int Column) Cell(int index) => (index / _columns, index % _columns);
 
-    public int RowCount => (Shown().Count + _columns - 1) / _columns;
 
     protected override Size MeasureOverride(Size constraint)
     {

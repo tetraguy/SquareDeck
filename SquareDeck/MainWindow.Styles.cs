@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using SquareDeck.Services;
 
 namespace SquareDeck;
@@ -157,6 +158,18 @@ public partial class MainWindow
         {
             rows[1] -= TitleRow - rows[2];
             rows[2] = TitleRow;
+        }
+        // 9.1.1: bigger game art (Settings > Game art size) gets a taller row in Classic: the free space at the bottom
+        // first, then a little from the top bar. The buttons keep their place, so it grows as far as there's room.
+        if (!UiLayouts.Active && UiStyles.ArtScale > 1.001 && s.Layout is not ("hero" or "sidebar"))
+        {
+            double want = rows[1] * (UiStyles.ArtScale - 1);
+            double fixedRows = rows.Where((_, i) => i != 5).Sum() + (_tallLayout ? 24 + (s.Id == "switch" ? 22 : 0) : 0);
+            double spare = Math.Max(0, RootGrid.Height - fixedRows - 4);
+            double fromSpare = Math.Min(want, spare);
+            double fromTop = Math.Clamp(Math.Min(want - fromSpare, rows[0] - 100), 0, want);
+            rows[1] += fromSpare + fromTop;
+            rows[0] -= fromTop;
         }
         for (int i = 0; i < 7 && i < RootGrid.RowDefinitions.Count; i++)
         {
@@ -409,6 +422,7 @@ public partial class MainWindow
         if (StylePanel.Visibility != Visibility.Visible) return;
         var game = GameList.SelectedItem as Game;
         StyleTitle.Text = game?.Name ?? "";
+        FitTitleToRoom(); // Cinema: a long name shrinks to fit beside the buttons
         _ = ShowStyleLogoAsync(game);
         StyleInfo.Text = InfoText.Text;
         PlayPill.Visibility = UiStyles.Current.PlayPill && game != null && !game.IsActionTile ? Visibility.Visible : Visibility.Collapsed;
@@ -447,15 +461,14 @@ public partial class MainWindow
         _logoKey = null;
         UpdateStyleTitle();
         _ = UpdateTileLogoAsync();
-        if (UiLayouts.Active && UiBoard) RenderBoard();
     }
 
     /// <summary>The logo over the highlighted tile in place of its name (only the highlighted tile shows its name).</summary>
     private async Task UpdateTileLogoAsync()
     {
-        if (!Settings.GameLogos || GameList.SelectedItem is not Game item || !item.Actual.IsGame) return;
+        if (!UiLayouts.LogosOn(Settings) || GameList.SelectedItem is not Game item || !item.Actual.IsGame) return;
         var logo = await LogoAsync(item.Actual);
-        if (Settings.GameLogos && ReferenceEquals(GameList.SelectedItem, item)) item.TitleLogo = logo;
+        if (UiLayouts.LogosOn(Settings) && ReferenceEquals(GameList.SelectedItem, item)) item.TitleLogo = logo;
     }
     private string? _logoKey;
 
@@ -499,7 +512,7 @@ public partial class MainWindow
     private async Task ShowStyleLogoAsync(Game? game)
     {
         var actual = game?.Actual;
-        if (!(UiStyles.Current.TitleLogo || Settings.GameLogos || (UiLayouts.Active && UiId == "ps")) || actual == null || !actual.IsGame) // Console Home and Settings > Themes: the logo
+        if (!(UiStyles.Current.TitleLogo || UiLayouts.LogosOn(Settings)) || actual == null || !actual.IsGame) // Console Home and Settings > Themes: the logo
         {
             _logoKey = null;
             StyleLogo.Visibility = Visibility.Collapsed;
@@ -518,11 +531,73 @@ public partial class MainWindow
             if (_logoKey != key) return; // the highlight moved on meanwhile
         }
 
+        logo = TrimmedLogo(key, logo);
         StyleLogo.Source = logo;
+        SizeLogo(logo);
         StyleLogo.Visibility = logo != null ? Visibility.Visible : Visibility.Collapsed;
         StyleTitle.Visibility = logo != null ? Visibility.Collapsed : Visibility.Visible;
         if (logo != null && !Theme.ReduceMotion)
             StyleLogo.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(350)));
+    }
+
+    private readonly Dictionary<string, ImageSource?> _trimmedLogos = new();
+
+    /// <summary>
+    /// 9.2.6: the logo with its empty (see-through) border cut away, so every logo is sized by what's actually drawn.
+    /// Some logo files carry a wide clear margin, which made them look much smaller than others.
+    /// </summary>
+    private ImageSource? TrimmedLogo(string key, ImageSource? logo)
+    {
+        if (logo is not BitmapSource bmp) return logo;
+        if (_trimmedLogos.TryGetValue(key, out var done) && done != null) return done;
+        ImageSource result = logo;
+        try
+        {
+            var src = bmp.Format == PixelFormats.Bgra32 || bmp.Format == PixelFormats.Pbgra32 ? bmp : new FormatConvertedBitmap(bmp, PixelFormats.Bgra32, null, 0);
+            int w = src.PixelWidth, h = src.PixelHeight, stride = w * 4;
+            var px = new byte[stride * h];
+            src.CopyPixels(px, stride, 0);
+            int left = w, right = -1, top = h, bottom = -1;
+            for (int y = 0; y < h; y++)
+            {
+                int row = y * stride;
+                for (int x = 0; x < w; x++)
+                    if (px[row + x * 4 + 3] > 24)
+                    {
+                        if (x < left) left = x;
+                        if (x > right) right = x;
+                        if (y < top) top = y;
+                        if (y > bottom) bottom = y;
+                    }
+            }
+            if (right >= left && bottom >= top && (left > 2 || top > 2 || right < w - 3 || bottom < h - 3))
+            {
+                var crop = new CroppedBitmap(bmp, new Int32Rect(left, top, right - left + 1, bottom - top + 1));
+                crop.Freeze();
+                result = crop;
+            }
+        }
+        catch (Exception) { result = logo; }
+        _trimmedLogos[key] = result;
+        return result;
+    }
+
+    /// <summary>
+    /// 9.2.6: every game's logo takes up about the same room on Home. A wide, flat logo and a tall, stacked one used to
+    /// fill the box their own way (one by its width, the other by its height), so some looked twice the size of others.
+    /// Now each gets the same area, shaped to its own proportions, inside the layout's largest width and height.
+    /// </summary>
+    private void SizeLogo(ImageSource? logo)
+    {
+        if (logo == null || logo.Width <= 0 || logo.Height <= 0) { StyleLogo.ClearValue(WidthProperty); StyleLogo.ClearValue(HeightProperty); return; }
+        double maxW = double.IsInfinity(StyleLogo.MaxWidth) ? 560 : StyleLogo.MaxWidth;
+        double maxH = double.IsInfinity(StyleLogo.MaxHeight) ? 150 : StyleLogo.MaxHeight;
+        double aspect = logo.Width / logo.Height;
+        double area = maxH * maxH * 2.4 * 0.78; // a logo about 2.4 times as wide as tall fills most of the height
+        double h = Math.Sqrt(area / aspect), w = h * aspect;
+        double fit = Math.Min(1, Math.Min(maxW / w, maxH / h));
+        StyleLogo.Width = Math.Round(w * fit);
+        StyleLogo.Height = Math.Round(h * fit);
     }
 
     /// <param name="keepMusic">Leaves the menu music as it is.</param>
@@ -530,6 +605,8 @@ public partial class MainWindow
     public void UseStyle(UiStyle style, bool keepMusic = false, bool preview = false)
     {
         var s = Settings;
+        // Only with the Classic layout (the style schedule, the gallery and everything else included): see UiLayouts.StylesLocked.
+        if (UiLayouts.StylesLocked && !string.Equals(style.Id, s.UiStyle, StringComparison.OrdinalIgnoreCase)) return;
         var leaving = UiStyles.Find(s.UiStyle);
         s.UiStyle = style.Id;
         Labs.StyleChanged(style.Id); // cover and tile effects kept to some styles (8.5.81)
@@ -539,6 +616,8 @@ public partial class MainWindow
         if (style.Id == "switch" && leaving.Id != "switch") s.HeroBackgrounds = false;
         else if (leaving.Id == "switch" && style.Id != "switch") s.HeroBackgrounds = true; // the other styles start out with it
         s.DarkTheme = Theme.ShouldBeDark(s); // each style other than Switch has its own light or dark
+        // 9.2.6: a style with a live wallpaper starts it with Light blur (it can be changed on the Moving background page).
+        if (style.Moving.Length > 0) s.DynamicBlur = StyleBlur;
         // A style of your own always brings everything you chose for it.
         var mine = s.CustomStyles.FirstOrDefault(c => c.Id == style.Id);
         if (mine != null) MyStyles.ApplyExtras(s, mine);
@@ -576,8 +655,15 @@ public partial class MainWindow
         else if (style.Wallpaper.Length > 0) s.Wallpaper = style.Wallpaper; // a style built around its own picture
         // A preview lets you hear the style's own music either way (the gallery puts yours back unless you take it with the style).
         if (preview && !keepMusic && !(s.StyleMatching || mine != null)) s.MenuMusic = style.Music;
+        // 9.1.21: a style with its own live wallpaper always brings it (style matching or not), and the game artwork
+        // behind Home goes off so the wallpaper is what you see.
+        if (style.Moving.Length > 0)
+        {
+            if (s.DynamicBackground != style.Moving) UseDynamicBackground(style.Moving);
+            s.HeroBackgrounds = false;
+        }
         // Styles built around the game's artwork show it, unless a moving background has taken its place.
-        if (style.WantsHero && s.DynamicBackground.Length == 0) s.HeroBackgrounds = true;
+        else if (style.WantsHero && s.DynamicBackground.Length == 0) s.HeroBackgrounds = true;
         s.Save();
         ApplyLook();
         // Animations, button pictures and music the style may have changed take effect now, not at the next start.

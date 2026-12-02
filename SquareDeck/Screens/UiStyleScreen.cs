@@ -84,7 +84,7 @@ public sealed class UiStyleScreen : GridScreen
             name.Children.Add(Ui.Text(st.Name, 18, "FgBrush", bold: true));
             if (st.Id == current)
             {
-                var check = Ui.Text("", 16, "AccentBrush");
+                var check = Ui.Text("\uE73E", 16, "AccentBrush");
                 check.FontFamily = Ui.IconFont;
                 check.Margin = new Thickness(10, 3, 0, 0);
                 name.Children.Add(check);
@@ -103,6 +103,7 @@ public sealed class UiStyleScreen : GridScreen
 
     private void Use(UiStyle style)
     {
+        if (UiLayouts.StylesLocked) { _ = Host.AskAsync("UI styles need the Classic layout", UiLayouts.StylesLockedNote, "OK"); return; }
         Host.UseStyle(style);
         Build();
         // Say so: the home screen behind this page has already changed.

@@ -65,6 +65,7 @@ public partial class MainWindow
             // Covers on every tile: Home, the library and games not installed.
             foreach (var g in _view.Concat(AllGames).Concat(NotInstalledGames).Distinct()) g.Park();
             _logoCache.Clear();
+            _trimmedLogos.Clear();
             _logoKey = null;
             LibraryScreen.ForgetArt();
             FriendsScreen.ForgetPictures();
@@ -164,7 +165,8 @@ public partial class MainWindow
     {
         if (CustomCoverPath(game) is not string path) return;
         if (SteamGridDbClient.IsIconFile(path)) { await ShowIconFileAsync(game, path); return; }
-        var image = await Task.Run(() => ImageLoader.FromFile(path, 640));
+        int size = HomeCoverDecode;
+        var image = await Task.Run(() => ImageLoader.FromFile(path, size));
         if (image != null && game.Cover == null) game.Cover = image;
     }
 

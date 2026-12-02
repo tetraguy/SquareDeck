@@ -80,6 +80,13 @@ public sealed class Switch2LibraryScreen : Screen
     private string? _lastGame;
     private Button? _pendingNav;
 
+    // 9.1.9: the sections blade folds away (LB, or the button at its top), and the grids fit more games to a row.
+    private bool _folded = Labs.Get("newlibrary.folded", "0") == "1";
+    private Grid _left = null!;
+    private Rectangle _divider = null!;
+    private readonly Border _unfold = new() { Width = 48, Visibility = Visibility.Collapsed };
+    private FrameworkElement _foldButton = null!;
+
     public Switch2LibraryScreen()
     {
         _navScroll = new ScrollViewer
@@ -109,27 +116,41 @@ public sealed class Switch2LibraryScreen : Screen
 
         // Left: the sections over the storage gauge. Right: the games. A thin line between, as on the Switch 2.
         var left = new Grid { Width = 272 };
+        _left = left;
+        left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         left.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        // Fold the sections away: a small button at the top of the blade.
+        _foldButton = FoldButton("\uE76B", "Hide the sections (LB)", () => SetFolded(true, focusNav: false));
+        _foldButton.HorizontalAlignment = HorizontalAlignment.Right;
+        _foldButton.Margin = new Thickness(0, 0, 10, 0);
+        left.Children.Add(_foldButton);
+        Grid.SetRow(_navScroll, 1);
         left.Children.Add(_navScroll);
-        Grid.SetRow(_storage, 1);
+        Grid.SetRow(_storage, 2);
         left.Children.Add(_storage);
+        // Folded: a slim strip with the button that brings them back.
+        _unfold.Child = UnfoldTab(() => SetFolded(false, focusNav: true));
 
         var divider = new Rectangle { Width = 1, Margin = new Thickness(8, 18, 18, 18) };
         divider.SetResourceReference(Shape.FillProperty, "S2Line");
+        _divider = divider;
 
         var body = new Grid { Margin = new Thickness(0, 4, 0, 0) };
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        body.Children.Add(left);
+        var leftHolder = new Grid();
+        leftHolder.Children.Add(left);
+        leftHolder.Children.Add(_unfold);
+        body.Children.Add(leftHolder);
         Grid.SetColumn(divider, 1);
         body.Children.Add(divider);
         Grid.SetColumn(_rowScroll, 2);
         body.Children.Add(_rowScroll);
 
         SetPage("Library", body,
-            "{Select}  Play      {Details}  Details      {Options}  Options      LT / RT  Section      View  Show as      {Back}  Back", wide: true);
+            "{Select}  Play      {Details}  Details      {Options}  Options      LT / RT  Section      {LB}  Sections      View  Show as      {Back}  Back", wide: true);
         UseSwitch2Chrome("Library", "\uE8F1");
         // A light tick on the controller as the highlight moves, as in Settings (if vibration is on there).
         AddHandler(UIElement.GotKeyboardFocusEvent, new System.Windows.Input.KeyboardFocusChangedEventHandler((_, e) =>
@@ -143,6 +164,7 @@ public sealed class Switch2LibraryScreen : Screen
 
     public override void OnShown()
     {
+        ApplyFold();
         _sort = Sorts.Any(s => s.Id == Labs.Get("newlibrary.sort", "recent")) ? Labs.Get("newlibrary.sort", "recent") : "recent";
         _view = Views.Any(v => v.Id == Labs.Get("newlibrary.view", "rows")) ? Labs.Get("newlibrary.view", "rows") : "rows";
         Host.LibraryChanged += OnLibraryChanged;
@@ -526,7 +548,7 @@ public sealed class Switch2LibraryScreen : Screen
     private Button GameTile(Game g)
     {
         string kind = _view switch { "tall" => "tall", "wide" => "wide", _ => "square" };
-        double cell = CellWidth(_view == "spotlight" ? 6 : 5);
+        double cell = CellWidth(_view == "spotlight" ? (_folded ? 8 : 6) : (_folded ? 7 : 5));
         (double w, double h) = kind switch { "tall" => (cell, Math.Round(cell * 1.5)), "wide" => (WideWidth(), WideWidth() * 215 / 460), _ => (cell, cell) };
         var box = GridScreen.ImageBox(w, h, out var picture);
         if (kind == "square" && g.UsesIcon && !g.IconFills) { picture.Stretch = Stretch.Uniform; picture.Margin = new Thickness(w * 0.18); if (g.TileBackground != null) box.Background = g.TileBackground; }
@@ -576,7 +598,7 @@ public sealed class Switch2LibraryScreen : Screen
     }
 
     /// <summary>
-    /// Square icons and tall covers fit five to a row (six in Spotlight): the picture width is the row shared out, less
+    /// Square icons and tall covers fit five to a row, seven with the sections folded (six and eight in Spotlight): the picture width is the row shared out, less
     /// each tile's padding (16) and gap (8), kept between a size that stays readable and one that isn't oversized.
     /// </summary>
     private double CellWidth(int across)
@@ -589,7 +611,7 @@ public sealed class Switch2LibraryScreen : Screen
     private double WideWidth()
     {
         double room = _rowScroll.ActualWidth > 300 ? _rowScroll.ActualWidth - 40 : 820;
-        int across = room >= 1150 ? 3 : 2;
+        int across = (room >= 1150 ? 3 : 2) + (_folded ? 1 : 0);
         return Math.Floor(room / across - 22);
     }
 
@@ -725,6 +747,77 @@ public sealed class Switch2LibraryScreen : Screen
     private IEnumerable<Button> RowButtons => _rows.Children.OfType<FrameworkElement>()
         .SelectMany(e => e is Panel p and not Grid ? p.Children.OfType<Button>() : e is Button b ? new[] { b } : Enumerable.Empty<Button>());
 
+    /// <summary>A small round button for folding the sections away or bringing them back (mouse and touch).</summary>
+    private static FrameworkElement FoldButton(string glyph, string tip, Action click)
+    {
+        var icon = Ui.Glyph(glyph, 16, "AccentBrush");
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        return Clickable(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), Child = icon, ToolTip = tip }, click);
+    }
+
+    /// <summary>
+    /// With the sections folded: a round button at the top of the strip, the same as the one that folds them but
+    /// pointing the other way, so it's plain they're still there. A click, a tap or LB brings them back.
+    /// </summary>
+    private static FrameworkElement UnfoldTab(Action click)
+    {
+        var icon = Ui.Glyph("\uE76C", 16, "AccentBrush");
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        var box = new Border
+        {
+            Width = 40, Height = 40, CornerRadius = new CornerRadius(20), Child = icon, ToolTip = "Show the sections (LB)",
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top
+        };
+        return Clickable(box, click);
+    }
+
+    /// <summary>A border that lights up under the pointer and does <paramref name="click"/> when clicked or tapped.</summary>
+    private static FrameworkElement Clickable(Border box, Action click)
+    {
+        box.SetResourceReference(Border.BackgroundProperty, "CircleBrush");
+        box.Cursor = System.Windows.Input.Cursors.Hand;
+        box.Opacity = 0.85;
+        box.MouseEnter += (_, _) => box.Opacity = 1;
+        box.MouseLeave += (_, _) => { if (!box.IsKeyboardFocused) box.Opacity = 0.85; };
+        // The controller reaches it too (9.1.12): it takes the highlight, a ring in the highlight color, and A presses it.
+        box.Focusable = true;
+        box.FocusVisualStyle = null;
+        box.DataContext = click;
+        box.BorderThickness = new Thickness(2.5);
+        box.BorderBrush = Brushes.Transparent;
+        box.GotKeyboardFocus += (_, _) => { box.SetResourceReference(Border.BorderBrushProperty, "AccentBrush"); box.Opacity = 1; };
+        box.LostKeyboardFocus += (_, _) => { box.BorderBrush = Brushes.Transparent; box.Opacity = 0.85; };
+        box.MouseLeftButtonUp += (_, e) => { e.Handled = true; click(); };
+        box.TouchUp += (_, e) => { e.Handled = true; click(); };
+        return box;
+    }
+
+    /// <summary>Folds the sections away (more games to a row) or brings them back, and remembers it.</summary>
+    private void SetFolded(bool folded, bool focusNav)
+    {
+        if (_folded == folded) { if (!folded && focusNav) SelectedNav?.Focus(); return; }
+        _folded = folded;
+        Labs.Put("newlibrary.folded", folded ? "1" : "0");
+        UiSound.Page();
+        bool inRows = _rows.IsKeyboardFocusWithin;
+        ApplyFold();
+        // The grids lay out again for the new width: more covers to a row when folded.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            ShowSection(_section, focusRows: folded || (inRows && !focusNav));
+            if (!folded && focusNav) FocusLater(SelectedNav);
+        }));
+    }
+
+    private void ApplyFold()
+    {
+        _left.Visibility = _folded ? Visibility.Collapsed : Visibility.Visible;
+        _unfold.Visibility = _folded ? Visibility.Visible : Visibility.Collapsed;
+        _divider.Margin = _folded ? new Thickness(4, 18, 18, 18) : new Thickness(8, 18, 18, 18);
+    }
+
     private Button? SelectedNav => NavButtons.FirstOrDefault(b => Equals(b.Tag, "selected")) ?? NavButtons.FirstOrDefault();
 
     private void FocusRows()
@@ -809,6 +902,34 @@ public sealed class Switch2LibraryScreen : Screen
         bool inRows = focused != null && _rows.IsAncestorOf(focused);
         bool inNav = focused != null && _nav.Children.Contains(focused);
 
+        // The round fold / unfold buttons, when the controller has them.
+        if (System.Windows.Input.Keyboard.FocusedElement is Border { DataContext: Action press } round)
+        {
+            bool unfold = _unfold.IsAncestorOf(round);
+            switch (action)
+            {
+                case NavAction.Accept:
+                    UiSound.Select();
+                    press();
+                    return true;
+                case NavAction.Down when !unfold: // the fold button: down to the sections
+                    NavButtons.FirstOrDefault()?.Focus();
+                    return true;
+                case NavAction.Right:
+                    FocusRows();
+                    return true;
+                case NavAction.Back:
+                    if (unfold) { press(); return true; }
+                    return false;
+                case NavAction.LB:
+                    SetFolded(!_folded, focusNav: unfold);
+                    return true;
+                case NavAction.Up or NavAction.Down or NavAction.Left:
+                    return true;
+            }
+            return false;
+        }
+
         switch (action)
         {
             case NavAction.Right when inNav:
@@ -817,13 +938,22 @@ public sealed class Switch2LibraryScreen : Screen
                 else FocusRows();
                 return true;
             case NavAction.Back when inRows:
-                SelectedNav?.Focus();
+                if (_folded) SetFolded(false, focusNav: true);
+                else SelectedNav?.Focus();
+                return true;
+            case NavAction.LB:
+                // Fold the sections away, or bring them back.
+                SetFolded(!_folded, focusNav: !_folded ? false : inNav || !inRows);
                 return true;
             case NavAction.Up or NavAction.Down or NavAction.Left or NavAction.Right when inRows:
             {
                 var next = Next(focused!, action);
                 if (next != null) Go(next);
-                else if (action == NavAction.Left) SelectedNav?.Focus(); // past the left edge: back to the sections
+                else if (action == NavAction.Left)
+                {
+                    if (_folded) _unfold.Child?.Focus(); // past the left edge with them folded: the button that brings them back
+                    else SelectedNav?.Focus(); // past the left edge: back to the sections
+                }
                 return true; // at the other edges, nothing happens
             }
             case NavAction.Up or NavAction.Down when inNav:
@@ -831,6 +961,7 @@ public sealed class Switch2LibraryScreen : Screen
                 var column = NavButtons.ToList();
                 int at = column.IndexOf(focused!) + (action == NavAction.Down ? 1 : -1);
                 if (at >= 0 && at < column.Count) { column[at].Focus(); column[at].BringIntoView(); }
+                else if (at < 0) { _foldButton.Focus(); _navScroll.ScrollToTop(); } // above the first section: the fold button
                 return true;
             }
             case NavAction.Left when inNav:

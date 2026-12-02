@@ -53,7 +53,7 @@ public sealed class UiLayoutScreen : ListScreen
             {
                 if (l.Id == UiLayouts.Current) return;
                 UiSound.Select();
-                UiLayouts.Choose(l.Id);
+                UiLayouts.Choose(l.Id, Host.Settings);
                 Host.ApplyLook();
                 // Settings and other pages are laid out when they open: this page is rebuilt now, the rest follow when opened.
                 Rebuild();
@@ -64,6 +64,7 @@ public sealed class UiLayoutScreen : ListScreen
         }
         Rows.Children.Add(wrap);
 
+        if (UiLayouts.StylesLocked) AddNote("With this layout, SquareDeck keeps the Switch style: UI styles can be changed with the Classic layout only, so a style can't break the layout's look.");
         AddHeader("Options");
         AddRow("Game library and Settings follow the layout", UiLayouts.PagesFollow ? "On" : "Off", "\uE8A9", click: () =>
         {
@@ -90,12 +91,10 @@ public sealed class UiLayoutScreen : ListScreen
     internal static UIElement Preview(string id)
     {
         var c = new Canvas { Width = W, Height = H, ClipToBounds = true };
-        bool light = id == "light";
-        if (light) c.Background = new SolidColorBrush(Color.FromRgb(0xEE, 0xF0, 0xF4));
-        Brush ink = light ? new SolidColorBrush(Color.FromRgb(0x1B, 0x1E, 0x24)) : Res("FgBrush");
-        Brush panel = light ? Brushes.White : Res("CircleBrush");
+        Brush ink = Res("FgBrush");
+        Brush panel = Res("CircleBrush");
         Brush accent = Res("AccentBrush");
-        Brush faint = light ? new SolidColorBrush(Color.FromRgb(0xC9, 0xCE, 0xD8)) : Res("SubtleBrush");
+        Brush faint = Res("SubtleBrush");
 
         void Box(double x, double y, double w, double h, Brush fill, double r = 3, Brush? stroke = null, double opacity = 1)
         {
@@ -108,12 +107,6 @@ public sealed class UiLayoutScreen : ListScreen
             var e = new Ellipse { Width = d, Height = d, Fill = fill };
             if (stroke != null) { e.Stroke = stroke; e.StrokeThickness = 1.5; }
             Canvas.SetLeft(e, x - d / 2); Canvas.SetTop(e, y - d / 2); c.Children.Add(e);
-        }
-        void Poly(Brush fill, double opacity, params double[] xy)
-        {
-            var p = new Polygon { Fill = fill, Opacity = opacity };
-            for (int i = 0; i + 1 < xy.Length; i += 2) p.Points.Add(new Point(xy[i], xy[i + 1]));
-            c.Children.Add(p);
         }
         void Art(double x, double y, double w, double h, double r = 3, bool ring = false) =>
             Box(x, y, w, h, Gradient(), r, ring ? accent : null);
@@ -136,81 +129,6 @@ public sealed class UiLayoutScreen : ListScreen
 
         switch (id)
         {
-            case "rail":
-                Box(0, 0, 22, H - 18, panel, 0, null, 0.9);
-                Dot(11, 10, 10, accent);
-                for (int i = 0; i < 7; i++) Dot(11, 28 + i * 12, 6, i == 0 ? accent : faint);
-                Box(W - 60, 7, 50, 5, faint, 2, null, 0.8);
-                Box(34, 18, 60, 7, accent, 2);
-                Art(34, 32, 30, 30); Art(68, 32, 52, 30, 3, true); Art(124, 32, 30, 30); Art(158, 32, 30, 30); Art(192, 32, 30, 30);
-                Box(34, 72, 70, 5, ink, 2, null, 0.8); Box(34, 81, 50, 4, faint, 2);
-                break;
-            case "hero":
-                Status();
-                Box(16, 20, 40, 3, accent, 1); Box(16, 26, 92, 11, ink, 3); Box(16, 42, 64, 3, faint, 1);
-                Art(16, 54, 32, 32, 3, true); Art(52, 58, 26, 26); Art(82, 58, 26, 26); Art(112, 58, 26, 26);
-                Box(58, 95, 120, 14, panel, 7);
-                Buttons(66, 102, 9, 8, 4.6);
-                break;
-            case "bento":
-                Dot(12, 10, 10, accent);
-                Box(22, 6, 22, 8, accent, 4); for (int i = 0; i < 7; i++) Dot(52 + i * 9, 10, 5, faint);
-                Box(W - 60, 7, 50, 5, faint, 2, null, 0.8);
-                Art(10, 22, 100, 88, 5, true); Box(16, 92, 44, 6, Brushes.White, 2, null, 0.9);
-                Art(116, 22, 52, 42, 4); Art(172, 22, 54, 42, 4); Art(116, 68, 52, 42, 4); Box(172, 68, 54, 42, panel, 4);
-                break;
-            case "coverflow":
-                Status();
-                Poly(Gradient(), 0.55, 18, 28, 44, 32, 44, 62, 18, 66);
-                Poly(Gradient(), 0.8, 50, 24, 80, 28, 80, 66, 50, 70);
-                Poly(Gradient(), 0.8, 156, 28, 186, 24, 186, 70, 156, 66);
-                Poly(Gradient(), 0.55, 192, 32, 218, 28, 218, 66, 192, 62);
-                Art(88, 18, 60, 58, 3, true);
-                Box(84, 82, 68, 6, accent, 2); Box(94, 91, 48, 3, faint, 1);
-                Buttons(66, 103, 9, 8, 4.6);
-                break;
-            case "list":
-                Dot(12, 10, 10, accent);
-                Box(22, 6, 22, 8, accent, 4); for (int i = 0; i < 7; i++) Dot(52 + i * 9, 10, 5, faint);
-                Box(W - 60, 7, 50, 5, faint, 2, null, 0.8);
-                for (int i = 0; i < 4; i++)
-                {
-                    double y = 24 + i * 22;
-                    Box(8, y, 82, 18, i == 0 ? panel : Brushes.Transparent, 4, i == 0 ? accent : null);
-                    Art(11, y + 2, 14, 14, 2);
-                    Box(30, y + 5, 40, 4, ink, 2, null, 0.85); Box(30, y + 11, 28, 3, faint, 1);
-                }
-                Art(98, 22, 128, 88, 6);
-                Box(106, 92, 60, 7, Brushes.White, 2, null, 0.9);
-                break;
-            case "diagonal":
-                Art(0, 0, W, H - 18, 0);
-                Poly(Res("BgBrush"), 0.96, 0, 0, 104, 0, 76, H - 18, 0, H - 18);
-                Dot(12, 10, 10, accent);
-                Box(W - 66, 5, 58, 9, panel, 4, null, 0.85);
-                Box(12, 26, 36, 3, accent, 1); Box(12, 32, 66, 10, accent, 3); Box(12, 47, 54, 3, faint, 1);
-                for (int i = 0; i < 10; i++) Box(12 + (i % 5) * 13, 58 + (i / 5) * 13, 10, 10, panel, 3, i == 0 ? accent : null);
-                Art(128, 78, 24, 24, 3, true); Art(156, 82, 20, 20); Art(180, 82, 20, 20); Art(204, 82, 20, 20);
-                break;
-            case "arc":
-                Status();
-                Box(88, 12, 60, 7, accent, 2);
-                Art(36, 30, 38, 38); Art(82, 26, 72, 46, 3, true); Art(162, 30, 38, 38);
-                for (int i = 0; i < 10; i++)
-                {
-                    double t = i / 9.0 * 2 - 1;
-                    Dot(30 + i * 19.5, 92 + 16 * t * t, 9, panel, i == 0 ? accent : null);
-                }
-                break;
-            case "light":
-                Dot(12, 10, 10, accent);
-                Box(W - 60, 7, 50, 5, faint, 2, null, 0.8);
-                Art(10, 20, 140, 66, 7, true);
-                Box(18, 70, 50, 6, Brushes.White, 2, null, 0.9);
-                Art(156, 20, 70, 32, 6); Art(156, 56, 33, 30, 6); Art(193, 56, 33, 30, 6);
-                Box(10, 92, 22, 9, ink, 5);
-                for (int i = 0; i < 8; i++) Box(36 + i * 13, 92, 10, 9, Brushes.White, 5, faint);
-                break;
             case "cinema":
                 Art(0, 0, W, H, 0);
                 Box(0, 0, W * 0.62, H, Res("BgBrush"), 0, null, 0.55);
@@ -220,95 +138,6 @@ public sealed class UiLayoutScreen : ListScreen
                 Box(14, 46, 40, 3, accent, 1); Box(14, 52, 104, 14, Brushes.White, 3, null, 0.95); Box(14, 70, 70, 3, faint, 1);
                 Buttons(132, 82, 8, 7, 4);
                 Art(14, 92, 20, 20, 3, true); for (int i = 1; i < 8; i++) Art(14 + i * 24, 94, 18, 18);
-                break;
-            case "stack":
-                Status();
-                for (int k = 3; k >= 1; k--)
-                {
-                    var card = new Rectangle { Width = 58 - k * 4, Height = 58 - k * 4, RadiusX = 4, RadiusY = 4, Fill = Gradient(), Opacity = 1 - k * 0.2,
-                                               RenderTransformOrigin = new Point(0.5, 1), RenderTransform = new RotateTransform(k * 6) };
-                    Canvas.SetLeft(card, 34 + k * 12); Canvas.SetTop(card, 24 + k * 2); c.Children.Add(card);
-                }
-                Art(30, 22, 60, 60, 4, true);
-                Box(128, 32, 40, 3, accent, 1); Box(128, 38, 84, 11, ink, 3); Box(128, 54, 66, 3, faint, 1); Box(128, 61, 30, 3, faint, 1, null, 0.6);
-                Buttons(66, 100, 9, 8, 4.6);
-                break;
-            case "ps":
-                Art(0, 0, W, H, 0);
-                Box(0, 0, W * 0.6, H, Res("BgBrush"), 0, null, 0.55);
-                Dot(12, 10, 10, accent);
-                Box(24, 6, 24, 7, Brushes.White, 3, null, 0.9); Box(52, 7, 18, 5, faint, 2); Box(74, 7, 18, 5, faint, 2);
-                Box(W - 60, 7, 50, 5, faint, 2, null, 0.8);
-                Art(14, 22, 20, 20, 3, true); for (int i = 1; i < 8; i++) Art(16 + i * 21, 24, 16, 16);
-                Box(14, 54, 70, 16, Brushes.White, 3, null, 0.9);
-                Box(14, 74, 60, 3, faint, 1);
-                Box(14, 84, 36, 11, Brushes.White, 5); Dot(58, 89.5, 11, panel); Dot(72, 89.5, 11, panel);
-                break;
-            case "xbox":
-                Art(0, 0, W, 76, 0);
-                Box(0, 40, W, 40, Res("BgBrush"), 0, null, 0.55);
-                Status();
-                Box(14, 22, 52, 6, ink, 2, null, 0.9);
-                Art(14, 34, 52, 30, 3, true); for (int i = 0; i < 6; i++) Art(70 + i * 26, 37, 23, 27);
-                for (int i = 0; i < 12; i++) Box(14 + (i % 6) * 35, 74 + (i / 6) * 13, 32, 10, panel, 2, i == 0 ? accent : null);
-                break;
-            case "bigpicture":
-                Box(0, 0, W, 18, panel, 0, null, 0.7);
-                Status();
-                Box(14, 22, 44, 3, faint, 1);
-                Art(14, 28, 34, 48, 3, true); for (int i = 1; i < 6; i++) Art(16 + i * 38, 30, 32, 44);
-                Box(14, 82, 70, 7, ink, 2, null, 0.9); Box(14, 92, 50, 3, faint, 1);
-                var play = new Rectangle { Width = 34, Height = 10, RadiusX = 5, RadiusY = 5, Fill = new SolidColorBrush(Color.FromRgb(0x60, 0xB0, 0x26)) };
-                Canvas.SetLeft(play, 14); Canvas.SetTop(play, 98); c.Children.Add(play);
-                Box(0, 40, 6, 30, panel, 3);
-                break;
-            case "topshelf":
-                Art(0, 0, W, 70, 0);
-                Box(0, 44, W, 30, Res("BgBrush"), 0, null, 0.5);
-                Dot(12, 10, 10, accent);
-                Box(84, 6, 22, 8, Brushes.White, 4, null, 0.9); for (int i = 0; i < 5; i++) Dot(116 + i * 9, 10, 5, faint);
-                Box(W - 46, 7, 36, 5, faint, 2, null, 0.8);
-                Box(14, 46, 80, 10, Brushes.White, 3, null, 0.95); Box(14, 60, 56, 3, faint, 1);
-                Art(14, 76, 30, 30, 8, true); for (int i = 1; i < 7; i++) Art(16 + i * 33, 78, 27, 27, 7);
-                break;
-            case "living":
-                Art(80, 0, W - 80, 64, 0);
-                Box(80, 0, 80, 64, Res("BgBrush"), 0, null, 0.6);
-                Box(0, 0, 22, H - 18, panel, 0, null, 0.9);
-                Dot(11, 10, 10, accent);
-                for (int i = 0; i < 7; i++) Dot(11, 28 + i * 12, 6, i == 0 ? accent : faint);
-                Box(32, 18, 70, 9, ink, 3, null, 0.9); Box(32, 31, 50, 3, faint, 1);
-                Box(32, 44, 34, 3, ink, 1, null, 0.8);
-                Art(32, 50, 24, 24, 3, true); for (int i = 1; i < 7; i++) Art(32 + i * 28, 50, 24, 24);
-                Box(32, 80, 26, 3, faint, 1);
-                for (int i = 0; i < 9; i++) Box(32 + i * 20, 86, 16, 12, panel, 2, null, 0.6);
-                break;
-            case "orbit":
-                Status();
-                var ring = new Ellipse { Width = 196, Height = 56, Stroke = accent, StrokeThickness = 1, Opacity = 0.4 };
-                Canvas.SetLeft(ring, 20); Canvas.SetTop(ring, 22); c.Children.Add(ring);
-                foreach (var (x, y, s, o) in new[] { (36.0, 26.0, 18.0, 0.35), (186, 26, 18, 0.35), (58, 40, 26, 0.6), (154, 40, 26, 0.6) })
-                    Box(x, y, s, s, Gradient(), 3, null, o);
-                Art(90, 34, 54, 54, 4, true);
-                Box(84, 92, 68, 6, accent, 2);
-                Buttons(66, 106, 9, 7, 5);
-                break;
-            case "spatial":
-                c.Background = new LinearGradientBrush(Color.FromRgb(0x2A, 0x34, 0x50), Color.FromRgb(0x50, 0x34, 0x58), 30);
-                Status();
-                Box(26, 18, 184, 76, Brushes.White, 12, Brushes.White, 0.16);
-                for (int r = 0; r < 2; r++) for (int i = 0; i < 4; i++) Art(34 + i * 22, 30 + r * 24, 19, 19, 5, r == 0 && i == 0);
-                Box(130, 40, 66, 8, Brushes.White, 3, null, 0.9); Box(130, 54, 48, 3, Brushes.White, 1, null, 0.5);
-                Box(70, 100, 96, 12, Brushes.White, 6, Brushes.White, 0.2);
-                for (int i = 0; i < 8; i++) Dot(78 + i * 11.4, 106, 7, Brushes.White);
-                break;
-            case "wall":
-                Status();
-                Box(14, 20, 60, 6, ink, 2, null, 0.85); Box(80, 22, 50, 3, faint, 1);
-                for (int r = 0; r < 3; r++)
-                    for (int i = 0; i < 9; i++)
-                        Art(14 + i * 23.4, 32 + r * 20, 19, 17, 2, r == 0 && i == 0);
-                Buttons(66, 103, 9, 8, 4.6);
                 break;
             default: // classic
                 Status();

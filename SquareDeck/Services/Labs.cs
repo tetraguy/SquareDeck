@@ -50,7 +50,7 @@ public static partial class Labs
         new("recomp", "Recomp Zone", "Native PC versions of console games, rebuilt from their code: browse, install, update and play them (from the recomplauncher.com list), on the Stores page", "\uE7FC", Stores),
         new("freegames", "Free games tracker", "Epic, Prime Gaming and Steam giveaways in one place, on the Stores page", "\uE719", Stores),
         new("leaderboard", "Friends leaderboard", "Hours played recently by you and your Steam friends, and the games you share", "\uE716", Stores),
-        new("uilayout", "UI layout", "Arrange the whole app another way: eighteen layouts (Side Rail, Hero Spotlight, Bento Grid, Coverflow, Library List, Diagonal Split, Arc Dock, Minimal Light, Cinema, Card Stack, Game Wall, Console Home, Dashboard, Big Screen, Top Shelf, Living Room, Orbit and Spatial) besides Classic. Home, the Game library, Settings, Stores, Multimedia, Captures and the other pages all follow", "\uE8A1", Looks),
+        new("uilayout", "UI layout", "Arrange the whole app another way: Cinema besides Classic. Home, the Game library, Settings, Stores, Multimedia, Captures and the other pages all follow", "\uE8A1", Looks),
         new("settingsview", "Settings view style", "Choose from five layouts for the Settings page: single column, wide, side drawer, two panes or tiles", "\uE8A9", Looks),
         new("styleschedule", "Style schedule", "A different style for mornings and nights or weekends, or a random Advanced style each day", "\uE823", Looks),
         new("wallpaperengine", "Wallpaper Engine import", "Use a Wallpaper Engine video wallpaper you own as the moving background", "\uE91B", Looks),
@@ -409,7 +409,7 @@ public static partial class Labs
 
     private static HttpClient CreateHttp()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+        var http = Net.Client(TimeSpan.FromSeconds(25));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/" + Updater.Current);
         return http;
     }

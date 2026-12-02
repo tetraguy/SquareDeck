@@ -145,6 +145,7 @@ public static class Handheld
                 "ROG Xbox Ally" => "RC73YA",
                 "ROG Ally X" => "RC72LA",
                 "ROG Ally" => "RC71L",
+                "MSI Claw A8" => "MS-1T8K", // 9.1.16
                 _ => null
             };
             if (board == null) return null;

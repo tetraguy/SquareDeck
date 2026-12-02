@@ -69,7 +69,7 @@ public static partial class Labs
     {
         try
         {
-            var json = await Http.GetStringAsync("https://www.gamerpower.com/api/filter?platform=epic-games-store.steam.prime-gaming.gog.ubisoft.origin.battlenet.itchio.drm-free&type=game.loot", ct);
+            var json = await WebCache.TextAsync(Http, "giveaways", "https://www.gamerpower.com/api/filter?platform=epic-games-store.steam.prime-gaming.gog.ubisoft.origin.battlenet.itchio.drm-free&type=game.loot", TimeSpan.FromHours(1), ct);
             using var doc = JsonDocument.Parse(json);
             var list = new List<Offer>();
             if (doc.RootElement.ValueKind != JsonValueKind.Array) return list;
@@ -101,7 +101,7 @@ public static partial class Labs
     {
         try
         {
-            var json = await Http.GetStringAsync("https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US", ct);
+            var json = await WebCache.TextAsync(Http, "epicfree", "https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US", TimeSpan.FromHours(1), ct);
             using var doc = JsonDocument.Parse(json);
             var list = new List<Offer>();
             if (!doc.RootElement.TryGetProperty("data", out var data) || !data.TryGetProperty("Catalog", out var cat) ||
@@ -221,7 +221,7 @@ public static partial class Labs
         if (_dealStores != null) return _dealStores;
         try
         {
-            var json = await Http.GetStringAsync("https://www.cheapshark.com/api/1.0/stores", ct);
+            var json = await WebCache.TextAsync(Http, "dealstores", "https://www.cheapshark.com/api/1.0/stores", TimeSpan.FromDays(7), ct);
             using var doc = JsonDocument.Parse(json);
             var list = new List<DealStore>();
             foreach (var s in doc.RootElement.EnumerateArray())
@@ -244,7 +244,7 @@ public static partial class Labs
     {
         try
         {
-            var json = await Http.GetStringAsync("https://www.cheapshark.com/api/1.0/deals?onSale=1&pageSize=60&" + query, ct);
+            var json = await WebCache.TextAsync(Http, "deals", "https://www.cheapshark.com/api/1.0/deals?onSale=1&pageSize=60&" + query, TimeSpan.FromMinutes(30), ct);
             using var doc = JsonDocument.Parse(json);
             var list = new List<Deal>();
             if (doc.RootElement.ValueKind != JsonValueKind.Array) return list;

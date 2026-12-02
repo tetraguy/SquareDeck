@@ -12,7 +12,7 @@ public static class ImageLoader
 
     private static HttpClient CreateClient()
     {
-        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        var c = Net.Client(TimeSpan.FromSeconds(30));
         c.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/1.1");
         return c;
     }
@@ -241,12 +241,79 @@ public static class ImageLoader
     {
         try
         {
-            var data = await Http.GetByteArrayAsync(url, ct).ConfigureAwait(false);
-            return FromBytes(data, decodeWidth);
+            var data = await BytesAsync(url).WaitAsync(ct).ConfigureAwait(false);
+            return data == null ? null : FromBytes(data, decodeWidth);
         }
         catch (Exception)
         {
             return null;
         }
+    }
+
+    // ---- 9.2.7: pictures from the web are kept on disk for a week, so pages (a game's screenshots, achievement icons,
+    // news pictures) show them straight away the next time. Trimmed with the rest of the downloaded art.
+
+    public static string WebDir => Path.Combine(Settings.DataDir, "webimg");
+    private static readonly TimeSpan WebKeep = TimeSpan.FromDays(7);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<byte[]?>>> Downloads = new();
+
+    private static string? WebFile(string url)
+    {
+        if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return null;
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(url)));
+        return Path.Combine(WebDir, hash + ".img");
+    }
+
+    /// <summary>Downloads a picture into the kept pictures (if it isn't there already), for a page about to open.</summary>
+    public static async Task WarmAsync(string url)
+    {
+        try
+        {
+            var file = WebFile(url);
+            if (file != null && File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < WebKeep) return;
+            await BytesAsync(url).ConfigureAwait(false);
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>A picture's bytes: the kept copy when it's recent, otherwise downloaded (once, however many ask) and kept.</summary>
+    private static Task<byte[]?> BytesAsync(string url)
+    {
+        var file = WebFile(url);
+        if (file != null)
+        {
+            try
+            {
+                if (File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < WebKeep)
+                    return Task.FromResult<byte[]?>(File.ReadAllBytes(file));
+            }
+            catch (Exception) { }
+        }
+        return Downloads.GetOrAdd(url, k => new Lazy<Task<byte[]?>>(() => Task.Run(async () =>
+        {
+            try
+            {
+                var data = await Http.GetByteArrayAsync(url).ConfigureAwait(false);
+                if (file != null && data.Length > 0)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(WebDir);
+                        var temp = file + ".tmp";
+                        await File.WriteAllBytesAsync(temp, data).ConfigureAwait(false);
+                        File.Move(temp, file, overwrite: true);
+                    }
+                    catch (Exception) { }
+                }
+                return data;
+            }
+            catch (Exception)
+            {
+                // Offline: an older copy is better than nothing.
+                try { return file != null && File.Exists(file) ? File.ReadAllBytes(file) : null; }
+                catch (Exception) { return null; }
+            }
+            finally { Downloads.TryRemove(url, out _); }
+        }))).Value;
     }
 }

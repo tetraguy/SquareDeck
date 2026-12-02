@@ -77,7 +77,7 @@ public sealed class GameOptionsScreen : Screen
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             PanningMode = PanningMode.VerticalOnly, Focusable = false, Content = _rows
         };
-        var panes = Switch2Pages.Shell(_nav, _rowsScroll, navWidth: 330);
+        var panes = Switch2Pages.Shell(_nav, _rowsScroll, navWidth: 330, drawer: false, keepNav: true);
         panes.Margin = new Thickness(26, 10, 26, 0);
 
         // ---- the bottom: a thin line, then B Back and A OK on the right

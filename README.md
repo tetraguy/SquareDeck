@@ -29,7 +29,7 @@ your hardware and your entertainment together. It aims to be:
 
 - **Effortless.** Every page, setting and pop-up works with a controller first, and with touch, keyboard and mouse as well.
 - **Complete.** No more reaching for the desktop: game settings, power, lights, files, apps, music, video and Wi-Fi are all inside.
-- **Personal.** Nearly two hundred hand-crafted styles, a style builder, a companion of your own and a look that changes with your mood or the time of day.
+- **Personal.** Twenty-nine hand-crafted styles, a style builder, a companion of your own and a look that changes with your mood or the time of day.
 - **Respectful.** Light on memory and battery, out of the way while you play, honest about what it changes, and free of ads and accounts.
 
 SquareDeck is built for and tuned to the **ASUS ROG Ally family**: ROG Ally, ROG Ally X, ROG Xbox Ally, ROG Xbox
@@ -42,7 +42,7 @@ Ally X and Xbox Ally X20.
 | | |
 |---|---|
 | 🎮 **Every store, one library** | Steam, Epic, GOG, Xbox / Game Pass, Battle.net, Ubisoft Connect, the EA app, emulated classics, PC recompilations, cloud games and your own programs, side by side. |
-| ✨ **A style for every mood** | Mythical, Legendary and Unlockable styles, each with its own artwork, type, sounds, music and light effects. Try them live on your home screen with the **style gallery**. |
+| ✨ **A style for every mood** | Mythical and Legendary styles, each with its own artwork, type, sounds, music and light effects. Try them live on your home screen with the **style gallery**. |
 | ⚡ **Made for the Ally** | Power limits per game, fan curves, stick lights, button remapping, charge limits and a Game Bar widget, without needing Armoury Crate open. |
 | 🕹️ **Retro Lounge and Recomp Zone** | About 40 classic consoles with one-press emulator setup, and native PC recompilations of console games. |
 | 🎧 **Entertainment built in** | Spotify, your own music, Netflix, YouTube (DeckTube), Hulu and more, all full screen with the controller, plus SquareDeck's own equalizer. |
@@ -91,7 +91,7 @@ Ally X and Xbox Ally X20.
 - **Friends**: Steam friends, a friends leaderboard, game news, a free-games tracker, Discord and Twitch.
 - **A play-time dashboard**: weekly and 12-week charts, an activity heat map, most-played games, genres, habits and
   records, plus a game diary.
-- **Unlockables**: extra styles, highlight colors and companion outfits you earn by playing, from hours and
+- **Unlockables**: extra highlight colors and companion outfits you earn by playing, from hours and
   achievements to finished games, late nights and streaks.
 
 ### Retro Lounge
@@ -150,11 +150,10 @@ Ally X and Xbox Ally X20.
 
 - **The style gallery**: browse styles in a row over your real home screen. Press A to preview one live, with its
   wallpaper, sounds and music, press A again to keep it, or B to put yours back.
-- **Nearly two hundred styles**, each with its own colors, type, corners, buttons, wallpaper or moving background,
+- **Twenty-nine styles**, each with its own colors, type, corners, buttons, wallpaper or moving background,
   sounds, music and light effect:
   - **Mythical**: the richest styles, drawn from scratch with every panel, button, pop-up, switch, pointer and icon of their own
-  - **Legendary**: the Switch-inspired design in dozens of variations, and styles made from hand-picked UI kits
-  - **Unlockable**: styles you earn by playing
+  - **Legendary**: the Switch-inspired design in many variations, and styles made from hand-picked UI kits
   - **Yours**: styles you make
 - **The style builder**: choose the background, music, interface and navigation sounds, colors, font, button shape,
   shelf, effects (halftone, comic book, synthwave, Y2K, dreamcore and more), game art, animations, lights and the Windows

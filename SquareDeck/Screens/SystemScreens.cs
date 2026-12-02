@@ -23,7 +23,7 @@ public sealed class NewsReaderScreen : ListScreen
     protected override void Build()
     {
         AddNote((_post.Feed.Length > 0 ? _post.Feed + "  ·  " : "") + _post.Date.ToString("MMMM d, yyyy"));
-        AddRow("Open the original post (pictures and videos)", glyph: "", click: () => ProcessUtil.Open(_post.Url));
+        AddRow("Open the original post (pictures and videos)", glyph: "\uE8A7", click: () => ProcessUtil.Open(_post.Url));
 
         var body = _post.Body.Length > 0 ? _post.Body : _post.Snippet;
         foreach (var paragraph in body.Split('\n'))
@@ -81,21 +81,21 @@ public sealed class HomeAppScreen : ListScreen
                       : _package is { IsThisCopy: false } ? "Registered from another folder"
                       : HomeApp.CurrentHomeApp is { Length: > 0 } other ? (other.StartsWith("Microsoft.GamingApp") ? "Xbox app" : "Another app")
                       : "None";
-        AddRow("Home app now", status, "");
+        AddRow("Home app now", status, "\uE7FC");
 
         if (supported && files)
         {
-            AddRow("Use SquareDeck as the Xbox mode home app", on ? "On" : "Off", "", click: () => _ = SetAsync(!on),
+            AddRow("Use SquareDeck as the Xbox mode home app", on ? "On" : "Off", "\uE80F", click: () => _ = SetAsync(!on),
                 subtitle: devMode || on ? "Registers this copy of SquareDeck with Windows and picks it as the home app"
                                         : "Needs Developer Mode first (below)");
-            AddRow("Open Xbox mode when Windows starts", HomeApp.StartsAtSignIn ? "On" : "Off", "", click: () =>
+            AddRow("Open Xbox mode when Windows starts", HomeApp.StartsAtSignIn ? "On" : "Off", "\uE7E8", click: () =>
             {
                 HomeApp.StartsAtSignIn = !HomeApp.StartsAtSignIn;
                 Rebuild();
             }, subtitle: "Boots straight into SquareDeck");
-            AddRow("Developer Mode", devMode ? "On" : "Off", "", click: () => ProcessUtil.Open("ms-settings:developers"),
+            AddRow("Developer Mode", devMode ? "On" : "Off", "\uEC7A", click: () => ProcessUtil.Open("ms-settings:developers"),
                 subtitle: devMode ? "Needed while SquareDeck is being registered" : "Turn it on in Settings > System > For developers");
-            AddRow("Open Xbox mode settings in Windows", glyph: "", click: () => ProcessUtil.Open(HomeApp.WindowsSettingsPage),
+            AddRow("Open Xbox mode settings in Windows", glyph: "\uE713", click: () => ProcessUtil.Open(HomeApp.WindowsSettingsPage),
                 subtitle: "Settings > Gaming > Xbox mode: home app, startup and startup apps");
         }
 
@@ -112,7 +112,7 @@ public sealed class HomeAppScreen : ListScreen
         AddNote("This folder: " + HomeApp.Folder);
 
         AddHeader("Other ways");
-        AddRow("Use AnyFSE instead", AnyFse.IsInstalled() ? "Installed" : "Not installed", "", click: () => Host.Push(new AnyFseScreen()),
+        AddRow("Use AnyFSE instead", AnyFse.IsInstalled() ? "Installed" : "Not installed", "\uE8A7", click: () => Host.Push(new AnyFseScreen()),
             subtitle: "A separate tool that can start any launcher from Xbox mode");
     }
 
@@ -196,7 +196,7 @@ public sealed class AnyFseScreen : ListScreen
         AddNote("AnyFSE is a free tool that lets a launcher of your choice be the Home app of Windows' gaming " +
                 "full-screen experience (the console-style mode on handhelds such as the ROG Ally). With it, this " +
                 "launcher can be what the device opens to.");
-        AddRow("Status", installed ? "Installed" : "Not installed", "");
+        AddRow("Status", installed ? "Installed" : "Not installed", "\uE946");
         if (_busy != null) { AddNote(_busy); return; }
 
         if (installed)
@@ -215,14 +215,14 @@ public sealed class AnyFseScreen : ListScreen
                 Rebuild();
             });
             AddHeader("AnyFSE");
-            AddRow("Open AnyFSE", glyph: "", click: Open);
-            AddRow("Update AnyFSE to the latest version", glyph: "", click: Install);
+            AddRow("Open AnyFSE", glyph: "\uE8A7", click: Open);
+            AddRow("Update AnyFSE to the latest version", glyph: "\uE896", click: Install);
         }
         else
         {
-            AddRow("Download and install AnyFSE", glyph: "", click: Install);
+            AddRow("Download and install AnyFSE", glyph: "\uE896", click: Install);
         }
-        AddRow("Open the AnyFSE releases page", glyph: "", click: () => ProcessUtil.Open(AnyFse.ReleasesPage));
+        AddRow("Open the AnyFSE releases page", glyph: "\uE774", click: () => ProcessUtil.Open(AnyFse.ReleasesPage));
 
         AddHeader("How to set it up");
         AddNote("1.  Install AnyFSE with the button above. It downloads AnyFSE.Installer.exe from the project's GitHub " +
@@ -231,7 +231,7 @@ public sealed class AnyFseScreen : ListScreen
                 (Environment.ProcessPath ?? "SquareDeck.exe"));
         AddNote("3.  In Windows, go to Settings > Gaming > Full screen experience and set AnyFSE as the Home app. " +
                 "AnyFSE only works while it is selected there.");
-        AddRow("Open Windows Gaming settings", glyph: "", click: () => ProcessUtil.Open(HomeApp.WindowsSettingsPage));
+        AddRow("Open Windows Gaming settings", glyph: "\uE713", click: () => ProcessUtil.Open(HomeApp.WindowsSettingsPage));
 
         AddHeader("Before you install");
         AddNote("The full-screen experience must be available on your device: a supported handheld, or enabled with a " +
@@ -308,7 +308,7 @@ public sealed class AccessibilityScreen : ListScreen
         var s = Host.Settings;
 
         AddHeader("Seeing");
-        AddRow("Text and control size", s.TextScale + "%", "", click: () =>
+        AddRow("Text and control size", s.TextScale + "%", "\uE8E9", click: () =>
         {
             s.TextScale = Sizes[(Array.IndexOf(Sizes, s.TextScale) + 1) % Sizes.Length];
             Apply();
@@ -318,7 +318,7 @@ public sealed class AccessibilityScreen : ListScreen
         AddNote("Makes text and buttons larger on every page. The home screen keeps its layout; its tiles are already large.");
 
         string contrast = s.ThemeMode switch { "hc-dark" => "White on black", "hc-light" => "Black on white", _ => "Off" };
-        AddRow("High contrast", contrast, "", click: () =>
+        AddRow("High contrast", contrast, "\uE793", click: () =>
         {
             // Off -> white on black -> black on white -> off (back to following Windows)
             s.ThemeMode = s.ThemeMode switch { "hc-dark" => "hc-light", "hc-light" => "system", _ => "hc-dark" };
@@ -328,12 +328,12 @@ public sealed class AccessibilityScreen : ListScreen
         AddNote("Pure black and white with a bright highlight and no gray text. Wallpapers and hero backgrounds are " +
                 "best turned off with it (Settings).");
 
-        AddRow("Color filters (Windows)", glyph: "", click: () => ProcessUtil.Open("ms-settings:easeofaccess-colorfilter"));
+        AddRow("Color filters (Windows)", glyph: "\uE790", click: () => ProcessUtil.Open("ms-settings:easeofaccess-colorfilter"));
         AddNote("Grayscale, inverted and color-blindness filters are a Windows feature that applies to the whole screen, " +
                 "games included. This opens its page; the shortcut Win+Ctrl+C can then switch it on and off.");
 
         AddHeader("Motion");
-        AddRow("Reduce motion", s.ReduceMotion ? "On" : "Off", "", click: () =>
+        AddRow("Reduce motion", s.ReduceMotion ? "On" : "Off", "\uE916", click: () =>
         {
             s.ReduceMotion = !s.ReduceMotion;
             Apply();
@@ -341,7 +341,7 @@ public sealed class AccessibilityScreen : ListScreen
         AddNote("Stops the pulsing highlight, page slides, fades, animated covers and the startup animation.");
 
         AddHeader("Related");
-        AddRow("Vibration, sounds and the rest", glyph: "", click: () => Host.Pop(this));
+        AddRow("Vibration, sounds and the rest", glyph: "\uE713", click: () => Host.Pop(this));
     }
 
     private void Apply()
@@ -377,8 +377,7 @@ public sealed class SoundsScreen : ListScreen
         AddRow("Navigation sound", s.NavSoundSet.Length == 0 ? "Same as the sound set" : UiSound.SetName(s.NavSoundSet), "\uE7C9", click: () => _ = ChooseNavAsync());
         AddRow("Loudness", s.SoundVolume + "%", "\uE995", click: () =>
             Change(() => s.SoundVolume = Volumes[(Array.IndexOf(Volumes, s.SoundVolume) + 1) % Volumes.Length]));
-        if (s.SoundSet == "custom" || s.SoundSet.StartsWith("pack:"))
-            AddNote("Loudness applies to the built-in sets; sound packs and your own WAV files play as they were recorded.");
+        AddNote("Loudness applies to every interface sound: the built-in sets, sound packs, your own WAV files and the navigation sound.");
 
         AddHeader("Which sounds play");
         AddRow("Moving the highlight", OnOff(s.SoundMove), "\uE8AB", click: () => Change(() => s.SoundMove = !s.SoundMove));

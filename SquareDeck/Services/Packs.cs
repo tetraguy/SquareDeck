@@ -201,7 +201,7 @@ public static class Updater
     /// </summary>
     public static async Task<ReleaseInfo?> GetLatestAsync(CancellationToken ct)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        using var http = Net.Client(TimeSpan.FromSeconds(20));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/" + Current);
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         using var resp = await http.GetAsync("https://api.github.com/repos/" + Repo + "/releases/latest", ct).ConfigureAwait(false);
@@ -222,14 +222,12 @@ public static class Updater
         return release;
     }
 
-    /// <summary>The changelog people read (shown on the update page).</summary>
-    public const string ChangelogPage = "https://github.com/" + Repo + "/blob/master/CHANGELOG.md";
     /// <summary>The whole changelog as written (markdown), from GitHub. Null when it can't be loaded.</summary>
     public static async Task<string?> ChangelogAsync(CancellationToken ct)
     {
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            using var http = Net.Client(TimeSpan.FromSeconds(20));
             http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/" + Current);
             return await http.GetStringAsync(ChangelogRaw, ct).ConfigureAwait(false);
         }
@@ -327,7 +325,7 @@ public static class Updater
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, Path.GetFileName(release.AssetName));
 
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
+        using var http = Net.Client(TimeSpan.FromMinutes(15));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/" + Current);
         using var resp = await http.GetAsync(release.AssetUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();

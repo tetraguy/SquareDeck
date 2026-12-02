@@ -166,7 +166,7 @@ public static class Hints
         {
             return token switch
             {
-                "Select" => "Enter", "Back" => "Esc", "Details" => "X", "Options" => "Y",
+                "Select" => "Enter", "Back" => "Esc", "Details" => "X", "Options" => "Y", "View" => "Q",
                 "LB" => "PgUp", "RB" => "PgDn", "LT" => "[", "RT" => "]",
                 _ => token
             };
@@ -175,11 +175,12 @@ public static class Hints
         {
             "Select" => ButtonName(Select), "Back" => ButtonName(Back),
             "Details" => ButtonName(Details), "Options" => ButtonName(Options),
+            "View" => Style switch { "playstation" => "Create", "switch" => "\u2212", _ => "View" }, // 9.2.6
             _ => ShoulderName(token)
         };
     }
 
-    private static readonly Regex Token = new(@"\{(Select|Back|Details|Options)\}|\b(LB|RB|LT|RT)\b", RegexOptions.Compiled);
+    private static readonly Regex Token = new(@"\{(Select|Back|Details|Options|View)\}|\b(LB|RB|LT|RT)\b", RegexOptions.Compiled);
 
     /// <summary>A hint line as plain text, with the current button or key names filled in.</summary>
     public static string Format(string template) =>

@@ -399,6 +399,12 @@ public sealed class MyDeviceScreen : ListScreen
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // 9.2.0: what's inside (processor, graphics, memory, Windows, BIOS) has a row of its own under the picture, across the
+        // whole card. Beside the picture it had only the sliver left between it and the battery ring, and every chip (and
+        // the device's name) was cut off after a couple of letters.
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var photo = DevicePhoto();
         if (photo != null) grid.Children.Add(photo);
         // A soft circle of light behind the battery ring.
@@ -420,13 +426,16 @@ public sealed class MyDeviceScreen : ListScreen
             top.Children.Add(badge);
         }
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        names.Children.Add(Ui.Text(Handheld.DisplayName, 34, "FgBrush", bold: true));
+        var deviceName = Ui.Text(Handheld.DisplayName, 34, "FgBrush", bold: true);
+        deviceName.TextTrimming = TextTrimming.CharacterEllipsis;
+        names.Children.Add(deviceName);
         if (Handheld.Brand.Length > 0) names.Children.Add(Ui.Text(Handheld.Brand, 15, "SubtleBrush"));
-        top.Children.Add(names);
-        left.Children.Add(top);
+        // (Beside the badge when there's no picture; on its own otherwise, so the name has the column's width to wrap in.)
+        if (photo == null) { top.Children.Add(names); left.Children.Add(top); }
+        else left.Children.Add(names);
 
         // What's inside, as chips.
-        var chips = new WrapPanel { Margin = new Thickness(0, 18, 0, 0) };
+        var chips = new WrapPanel { Margin = new Thickness(0, 12, 0, -8) };
         var info = Hardware.Info;
         void Chip(string glyph, string text)
         {
@@ -446,8 +455,18 @@ public sealed class MyDeviceScreen : ListScreen
         Chip("\uE7F8", WindowsVersion());
         string bios = Bios("BIOSVersion");
         if (bios.Length > 0) Chip("\uE90F", "BIOS " + bios);
-        left.Children.Add(chips);
-        Grid.SetColumn(left, 1);
+        Grid.SetRow(chips, 2);
+        Grid.SetColumnSpan(chips, 3);
+        grid.Children.Add(chips);
+        // With a picture, the name has a line of its own under it, across the card (9.2.5: between the picture and the battery
+        // ring there was room for three letters a line). Without one it stays beside the badge.
+        if (photo != null)
+        {
+            left.Margin = new Thickness(0, 14, 0, 0);
+            Grid.SetRow(left, 1);
+            Grid.SetColumnSpan(left, 3);
+        }
+        else Grid.SetColumn(left, 1);
         grid.Children.Add(left);
 
         // The battery ring.

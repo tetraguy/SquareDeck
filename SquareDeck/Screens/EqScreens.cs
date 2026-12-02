@@ -51,6 +51,17 @@ public sealed class EqScreen : ListScreen
             return;
         }
 
+        // 9.2.0: on or off right here (the feature is always available, so once set up there was no way to switch it off).
+        AddRow("Equalizer", SquareEq.On ? "On" : "Off", "\uE7E8", click: () =>
+        {
+            SquareEq.Enabled = !SquareEq.Enabled;
+            if (SquareEq.On) SquareEq.Tick();
+            SquareEq.Apply(); // off: an empty file, so Equalizer APO plays the sound as it is
+            UiSound.Select();
+            Rebuild();
+        }, subtitle: SquareEq.On ? "SquareDeck EQ is shaping everything you hear. Turn it off to hear the sound as it is"
+                                 : "Off: the sound plays as it is. Your presets and settings are kept for when you turn it back on");
+
         SquareEq.Tick();
         var (preset, why) = SquareEq.Current;
         bool guard = SquareEq.Output.Kind == "speakers" && Labs.Get("eq.guard", "1") == "1";

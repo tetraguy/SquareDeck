@@ -151,7 +151,8 @@ public static class CacheControl
     private static IEnumerable<string> Folders => new[]
     {
         SteamGridDbClient.CoverDir, SteamGridDbClient.InfoDir, SteamGridDbClient.HeroDir, SteamGridDbClient.LogoDir,
-        SteamGridDbClient.AnimatedDir, SteamGridDbClient.IconDir, Path.Combine(Settings.DataDir, "store")
+        SteamGridDbClient.AnimatedDir, SteamGridDbClient.IconDir, Path.Combine(Settings.DataDir, "store"),
+        WebCache.Dir, ImageLoader.WebDir // 9.2.7: kept web answers and pictures (game pages open from these)
     };
 
     private static List<FileInfo> Files()
@@ -230,7 +231,7 @@ public static class SpeedTest
 
     private static HttpClient CreateClient()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        var http = Net.Client(TimeSpan.FromSeconds(30));
         // Some test servers turn away requests that don't look like they come from a browser.
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) SquareDeck/2 SpeedTest");
         http.DefaultRequestHeaders.Accept.ParseAdd("*/*");
@@ -365,7 +366,31 @@ public static class Hdr
     [DllImport("user32.dll")]
     private static extern int DisplayConfigSetDeviceInfo(ref SetColorState info);
 
-    private const uint ActivePaths = 2, GetAdvancedColor = 9, SetAdvancedColor = 10;
+    // 9.2.5: Windows 11 24H2 and later tell HDR apart from "advanced color" (which is also on for a wide-color SDR screen
+    // with automatic color management). There, the old question could answer "on" with HDR off, so a game profile's HDR
+    // was taken as already set and never switched; and the old switch isn't the one Windows' own "Use HDR" uses any more.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GetColorInfo2 { public DeviceHeader Header; public uint Value, Encoding, BitsPerChannel, ActiveColorMode; }
+
+    [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")]
+    private static extern int DisplayConfigGetDeviceInfo2(ref GetColorInfo2 info);
+
+    private const uint ActivePaths = 2, GetAdvancedColor = 9, SetAdvancedColor = 10, GetAdvancedColor2 = 15, SetHdrState = 16;
+
+    /// <summary>HDR as Windows 11 24H2 and later report it (supported, switched on), or null on older Windows.</summary>
+    private static (bool Supported, bool On)? GetNew(PathTarget target)
+    {
+        try
+        {
+            var info = new GetColorInfo2
+            {
+                Header = new DeviceHeader { Type = GetAdvancedColor2, Size = (uint)Marshal.SizeOf<GetColorInfo2>(), Adapter = target.Adapter, Id = target.Id }
+            };
+            if (DisplayConfigGetDeviceInfo2(ref info) != 0) return null;
+            return ((info.Value & 0x10) != 0, (info.Value & 0x20) != 0); // highDynamicRangeSupported, highDynamicRangeUserEnabled
+        }
+        catch (Exception) { return null; }
+    }
 
     private static PathTarget? FirstTarget()
     {
@@ -382,6 +407,7 @@ public static class Hdr
         try
         {
             if (FirstTarget() is not { } target) return null;
+            if (GetNew(target) is { } hdr) return hdr.Supported ? hdr.On : null;
             var info = new GetColorInfo
             {
                 Header = new DeviceHeader
@@ -404,6 +430,16 @@ public static class Hdr
         try
         {
             if (FirstTarget() is not { } target) return false;
+            // The newer switch first where Windows has it (24H2 and later), then the older one.
+            if (GetNew(target) != null)
+            {
+                var hdr = new SetColorState
+                {
+                    Header = new DeviceHeader { Type = SetHdrState, Size = (uint)Marshal.SizeOf<SetColorState>(), Adapter = target.Adapter, Id = target.Id },
+                    Enable = on ? 1u : 0u
+                };
+                if (DisplayConfigSetDeviceInfo(ref hdr) == 0) return true;
+            }
             var state = new SetColorState
             {
                 Header = new DeviceHeader
@@ -452,7 +488,12 @@ public static class GameProfiles
             }
         }
 
-        if (profile.Hdr is bool hdr && Hdr.Get() is bool now && now != hdr && Hdr.Set(hdr)) before.Hdr = now;
+        if (profile.Hdr is bool hdr && Hdr.Get() is bool now && now != hdr && Hdr.Set(hdr))
+        {
+            before.Hdr = now;
+            // The screen takes a moment to switch; a game started in the middle of it can miss that HDR is on (9.2.5).
+            await Task.Delay(1200);
+        }
 
         if (profile.PowerPlanId != null)
         {

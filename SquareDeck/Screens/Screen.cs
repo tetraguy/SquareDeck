@@ -375,12 +375,56 @@ public abstract class Screen : UserControl
 
     private Grid? _bodyHost;
     private Grid? _footer;
+    private FrameworkElement? _offlineNote;
+
+    /// <summary>
+    /// 9.2.7: pages that show things from the web (a game's page, Stores, deals, News, the wishlist) say so in the middle
+    /// of the footer while there's no internet: what's on them is what was saved, and it updates once it's back.
+    /// </summary>
+    /// <summary>Pages showing things from the web say true: they get the offline note (see <see cref="ShowOfflineNote"/>).</summary>
+    protected virtual bool UsesWeb => false;
+
+    internal void AttachOfflineNote() { if (UsesWeb) ShowOfflineNote(); }
+
+    protected void ShowOfflineNote()
+    {
+        if (_footer == null) return;
+        if (_offlineNote != null)
+        {
+            // The page was laid out again (a new footer): move the note over.
+            if (_offlineNote.Parent == _footer) return;
+            (_offlineNote.Parent as Panel)?.Children.Remove(_offlineNote);
+            _footer.Children.Add(_offlineNote);
+            return;
+        }
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        var glyph = Ui.Glyph("\uE7BA", 15, "SubtleBrush");
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        glyph.Margin = new Thickness(0, 0, 8, 0);
+        row.Children.Add(glyph);
+        var text = Ui.Text("Offline \u00B7 showing what was saved", 14, "SubtleBrush");
+        text.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(text);
+        var pill = new Border
+        {
+            Child = row, CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 5, 14, 5),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+        };
+        pill.SetResourceReference(Border.BackgroundProperty, "CircleBrush");
+        _offlineNote = pill;
+        _footer.Children.Add(pill);
+        void Update() => pill.Visibility = Net.Offline ? Visibility.Visible : Visibility.Collapsed;
+        void Changed() => Dispatcher.BeginInvoke(new Action(Update));
+        Update();
+        Loaded += (_, _) => { Net.OfflineChanged -= Changed; Net.OfflineChanged += Changed; Update(); };
+        Unloaded += (_, _) => Net.OfflineChanged -= Changed;
+        if (IsLoaded) Net.OfflineChanged += Changed;
+    }
 
     /// <summary>
     /// Experimental > UI layout (9.0.30): every page gets a touch of the home screen's layout behind its title, so the
-    /// whole app reads as one: Side Rail's slim rail, Hero Spotlight's glow, Bento Grid's card, Coverflow's floor,
-    /// Library List's tab bar, Diagonal Split's slanted band and Arc Dock's arc. Minimal Light's light colors come from
-    /// the theme. Returns how far the title and body move right (the rail).
+    /// whole app reads as one: Cinema's letterbox and Console Home's glow. Returns how far the
+    /// title and body move right (the rail).
     /// </summary>
     private double DressForUiLayout(Grid root)
     {
@@ -399,70 +443,6 @@ public abstract class Screen : UserControl
         }
         switch (UiLayouts.Current)
         {
-            case "topshelf":
-                Add(new Border { Height = 104, VerticalAlignment = VerticalAlignment.Top,
-                                 Background = new System.Windows.Media.LinearGradientBrush(A(0x38), A(0x00), 90) }, 0, 1);
-                return 0;
-            case "orbit":
-                Add(new System.Windows.Shapes.Ellipse { Width = 520, Height = 150, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                                                        Margin = new Thickness(0, -40, -120, 0), Stroke = new System.Windows.Media.SolidColorBrush(A(0x50)), StrokeThickness = 1.5 }, 0, 1);
-                return 0;
-            case "spatial":
-            {
-                var glass = new Border { CornerRadius = new CornerRadius(24), Margin = new Thickness(40, 18, 40, 4), BorderThickness = new Thickness(1),
-                                         Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF)),
-                                         BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)) };
-                Add(glass, 0, 1);
-                return 0;
-            }
-            case "living":
-            case "rail":
-            {
-                var rail = new Border { Width = 46, HorizontalAlignment = HorizontalAlignment.Left, Opacity = 0.85,
-                                        BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(0, 0, 1, 0) };
-                rail.SetResourceReference(Border.BackgroundProperty, "CircleBrush");
-                Add(rail, 0, 2);
-                var mark = new Border { Width = 4, Height = 34, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left,
-                                        VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 36, 0, 0), Background = new System.Windows.Media.SolidColorBrush(accent) };
-                Add(mark, 0, 1);
-                return 40;
-            }
-            case "hero":
-                Add(new System.Windows.Shapes.Ellipse { Width = 900, Height = 360, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                                                        Margin = new Thickness(-300, -200, 0, 0),
-                                                        Fill = new System.Windows.Media.RadialGradientBrush(A(0x50), A(0x00)) });
-                return 0;
-            case "bento":
-            {
-                var card = new Border { CornerRadius = new CornerRadius(22), Margin = new Thickness(40, 18, 40, 4), Opacity = 0.55 };
-                card.SetResourceReference(Border.BackgroundProperty, "CircleBrush");
-                Add(card, 0, 1);
-                return 0;
-            }
-            case "coverflow":
-            {
-                var floor = new Border { Height = 160, VerticalAlignment = VerticalAlignment.Bottom,
-                                         Background = new System.Windows.Media.LinearGradientBrush(A(0x00), A(0x26), 90) };
-                Add(floor, 1, 2);
-                return 0;
-            }
-            case "list":
-            {
-                var bar = new Border { Height = 4, Width = 72, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left,
-                                       VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(62, 0, 0, 10), Background = new System.Windows.Media.SolidColorBrush(accent) };
-                Add(bar, 0, 1);
-                var line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 40, 11), Opacity = 0.18 };
-                line.SetResourceReference(Border.BackgroundProperty, "FgBrush");
-                Add(line, 0, 1);
-                return 0;
-            }
-            case "diagonal":
-                Add(new System.Windows.Shapes.Polygon
-                {
-                    Points = { new Point(0, 0), new Point(560, 0), new Point(500, 104), new Point(0, 104) },
-                    Fill = new System.Windows.Media.LinearGradientBrush(A(0x48), A(0x08), 0)
-                }, 0, 1);
-                return 0;
             case "cinema":
             {
                 // A film's letterbox: dark bands fading in at the top and bottom.
@@ -472,51 +452,6 @@ public abstract class Screen : UserControl
                                  Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromArgb(0, 0, 0, 0), System.Windows.Media.Color.FromArgb(0x90, 0, 0, 0), 90) }, 1, 2);
                 return 0;
             }
-            case "ps":
-                // A soft glow from the top left and a fine line under the title.
-                Add(new System.Windows.Shapes.Ellipse { Width = 1000, Height = 420, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                                                        Margin = new Thickness(-360, -220, 0, 0), Fill = new System.Windows.Media.RadialGradientBrush(A(0x40), A(0x00)) });
-                Add(new Border { Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(62, 0, 62, 6), Opacity = 0.25,
-                                 Background = System.Windows.Media.Brushes.White }, 0, 1);
-                return 0;
-            case "xbox":
-                // A thin band of the highlight color along the very top.
-                Add(new Border { Height = 3, VerticalAlignment = VerticalAlignment.Top, Background = new System.Windows.Media.LinearGradientBrush(A(0xE0), A(0x10), 0) }, 0, 1);
-                return 0;
-            case "bigpicture":
-            {
-                // A darker title bar across the top.
-                var bar = new Border { Opacity = 0.8 };
-                bar.SetResourceReference(Border.BackgroundProperty, "CircleBrush");
-                Add(bar, 0, 1);
-                return 0;
-            }
-            case "stack":
-                // A small fanned deck in the top right corner.
-                for (int k = 2; k >= 0; k--)
-                {
-                    var card = new Border { Width = 70, Height = 70, CornerRadius = new CornerRadius(10), HorizontalAlignment = HorizontalAlignment.Right,
-                                            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 22 + k * 3, 70 - k * 16, 0), Opacity = 0.5 - k * 0.12,
-                                            Background = new System.Windows.Media.SolidColorBrush(A(0xA0)), RenderTransformOrigin = new Point(0.5, 1),
-                                            RenderTransform = new System.Windows.Media.RotateTransform(k * 9) };
-                    Add(card, 0, 1);
-                }
-                return 0;
-            case "wall":
-            {
-                // A row of small squares under the title, like the top of the wall of covers.
-                var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 62, 14) };
-                for (int i = 0; i < 9; i++)
-                    row.Children.Add(new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(3), Margin = new Thickness(3, 0, 3, 0),
-                                                  Background = new System.Windows.Media.SolidColorBrush(A((byte)(i == 0 ? 0xE0 : 0x40))) });
-                Add(row, 0, 1);
-                return 0;
-            }
-            case "arc":
-                Add(new System.Windows.Shapes.Ellipse { Width = 2400, Height = 2400, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-                                                        Margin = new Thickness(-1000, 520, -1000, 0), Stroke = new System.Windows.Media.SolidColorBrush(A(0x50)), StrokeThickness = 1.5,
-                                                        Fill = new System.Windows.Media.RadialGradientBrush(A(0x20), A(0x00)) }, 0, 3);
-                return 0;
         }
         return 0;
     }
@@ -548,6 +483,54 @@ public abstract class Screen : UserControl
         Resources["CircleBrush"] = card;
     }
 
+    /// <summary>
+    /// A line of text that scrolls when it's wider than its space: it waits, glides to its end, waits, and glides back,
+    /// over and over. When it fits it simply sits still. With Reduce motion it's cut short with "…" instead.
+    /// </summary>
+    internal static FrameworkElement Marquee(TextBlock text)
+    {
+        text.TextTrimming = TextTrimming.None;
+        text.TextWrapping = TextWrapping.NoWrap;
+        text.HorizontalAlignment = HorizontalAlignment.Left;
+        var slide = new System.Windows.Media.TranslateTransform();
+        text.RenderTransform = slide;
+        var canvas = new Canvas { ClipToBounds = true, VerticalAlignment = VerticalAlignment.Center };
+        canvas.Children.Add(text);
+        double running = -1;
+        void Fit()
+        {
+            text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            canvas.Height = text.DesiredSize.Height;
+            double over = Math.Ceiling(text.DesiredSize.Width - canvas.ActualWidth);
+            if (canvas.ActualWidth <= 0 || Math.Abs(over - running) < 1) return;
+            running = over;
+            slide.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null);
+            slide.X = 0;
+            if (over <= 0) return;
+            if (Theme.ReduceMotion)
+            {
+                // Still: cut short with "…" in the space there is.
+                text.Width = canvas.ActualWidth;
+                text.TextTrimming = TextTrimming.CharacterEllipsis;
+                return;
+            }
+            double glide = Math.Max(1.5, over / 45.0); // about 45 pixels a second
+            var move = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever };
+            var ease = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut };
+            System.Windows.Media.Animation.KeyTime At(double sec) => System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(sec));
+            move.KeyFrames.Add(new System.Windows.Media.Animation.DiscreteDoubleKeyFrame(0, At(0)));
+            move.KeyFrames.Add(new System.Windows.Media.Animation.DiscreteDoubleKeyFrame(0, At(2.2)));
+            move.KeyFrames.Add(new System.Windows.Media.Animation.EasingDoubleKeyFrame(-over, At(2.2 + glide)) { EasingFunction = ease });
+            move.KeyFrames.Add(new System.Windows.Media.Animation.DiscreteDoubleKeyFrame(-over, At(4.4 + glide)));
+            move.KeyFrames.Add(new System.Windows.Media.Animation.EasingDoubleKeyFrame(0, At(4.4 + glide * 2)) { EasingFunction = ease });
+            slide.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, move);
+        }
+        canvas.SizeChanged += (_, _) => Fit();
+        canvas.Loaded += (_, _) => Fit();
+        canvas.Unloaded += (_, _) => { slide.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null); running = -1; };
+        return canvas;
+    }
+
     protected void UseSwitch2Chrome(string title, string glyph = "\uE713")
     {
         if (_pageRoot == null) return;
@@ -560,21 +543,23 @@ public abstract class Screen : UserControl
         if (_header != null && _titleText != null)
         {
             _header.Children.Remove(_titleText);
-            var name = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var name = new DockPanel { VerticalAlignment = VerticalAlignment.Center, LastChildFill = true };
             var gear = Ui.Glyph(glyph, 34, "FgBrush");
             gear.VerticalAlignment = VerticalAlignment.Center;
             gear.Margin = new Thickness(0, 2, 16, 0);
+            DockPanel.SetDock(gear, Dock.Left);
             name.Children.Add(gear);
             var text = Ui.Text(title, 34, "FgBrush");
             text.VerticalAlignment = VerticalAlignment.Center;
-            name.Children.Add(text);
+            PageDesigns.StyleTitle(text, gear); // 9.1.2: the UI layout's titles
+            name.Children.Add(Marquee(text)); // 9.2.6: a title too long for the bar scrolls (a long game's name on its details page)
             _titleText = text;
             _header.Children.Add(name);
             _header.Margin = new Thickness(78, 26, 62, 0);
         }
         var under = new Rectangle { Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 40, 0) };
         under.SetResourceReference(Shape.FillProperty, "S2Line");
-        _pageRoot.Children.Add(under);
+        if (PageDesigns.IsClassic || PageDesigns.Current.TitleLine) _pageRoot.Children.Add(under);
 
         if (_footer != null)
         {
@@ -588,6 +573,7 @@ public abstract class Screen : UserControl
             pad.HorizontalAlignment = HorizontalAlignment.Left;
             pad.VerticalAlignment = VerticalAlignment.Center;
             pad.Margin = new Thickness(16, 2, 0, 0);
+            if (this is not PlaytimeScreen) Ui.PlaytimeShortcut(pad); // 9.2.6: tap or click it for your play time (hidden)
             _footer.Children.Add(pad);
         }
     }
@@ -1083,6 +1069,7 @@ public sealed class MenuScreen : Screen
     }
 
     private StackPanel? _choices;
+    private bool _s2Done;
     private TextBlock? _heading;
     private Border? _box;
     private Grid? _shade;
@@ -1095,7 +1082,8 @@ public sealed class MenuScreen : Screen
     /// (Open Terminal's Command Prompt / PowerShell), which are plain rows.</param>
     public void UseSwitch2Look(bool marks = true)
     {
-        if (_choices == null || _box == null) return;
+        if (_choices == null || _box == null || _s2Done) return;
+        _s2Done = true;
         Switch2Settings.ApplyColors(this);
         if (_shade != null) _shade.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x55, 0, 0, 0));
         _box.Background = new System.Windows.Media.SolidColorBrush(Switch2Settings.Card);
@@ -1103,6 +1091,7 @@ public sealed class MenuScreen : Screen
         _box.CornerRadius = new CornerRadius(16);
         _box.Padding = new Thickness(26, 24, 26, 20);
         if (_heading != null) { _heading.FontSize = 22; _heading.FontWeight = FontWeights.Normal; }
+        PageDesigns.PlaceDialog(_box, _shade); // 9.1.2: where and how the UI layout shows its pop-ups
         foreach (var row in _choices.Children.OfType<Button>())
         {
             row.Style = Switch2Settings.RowStyle;

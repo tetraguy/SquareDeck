@@ -1,0 +1,522 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using SquareDeck.Screens;
+using SquareDeck.Services;
+
+namespace SquareDeck;
+
+// MainWindow, continued: the rest: clock, look, connections and other small parts (split out of MainWindow.xaml.cs in 9.2.7; same class).
+public partial class MainWindow
+{
+    // ================================================================ misc
+
+    /// <summary>Battery of the connected controller ("Full", "Low", "Wired"…), or null if there is none.</summary>
+    public string? ControllerBattery => _gamepad.GetBattery();
+
+    /// <summary>Re-applies settings that change what the home screen shows.</summary>
+    public void ApplySettings()
+    {
+        Dispatcher.BeginInvoke(new Action(FitButtonRow), System.Windows.Threading.DispatcherPriority.Loaded); // buttons may have been shown or hidden
+        _clockTimer.Interval = TimeSpan.FromSeconds(Settings.ClockSeconds ? 1 : 5);
+        UpdateClock();
+        _gamepad.SummonCombo = Settings.SummonCombo;
+        try { Screens.PerfOverlay.Apply(Settings); } catch (Exception ex) { CrashLog.Write("Performance overlay", ex); }
+        Motion.ButtonAnimations = Settings.ButtonAnimations;
+        Motion.ButtonStyle = Settings.ButtonAnimationStyle;
+        Motion.PageStyle = Settings.PageTransition;
+        Motion.TileStyle = Settings.TileHighlight;
+        Motion.PunchIn = Settings.PunchIn;
+        TouchKeyboard.UseWindows = Settings.TouchKeyboard == "windows";
+        ApplySummonKey();
+        Hints.SetStyle(Settings.GlyphStyle);
+        Hints.SetLook(Settings.GlyphLook);
+        RefreshHomeButtons();
+        ApplyAspect();
+        UpdateMenuMusic();
+        if (Theme.ReduceMotion) Motion.StopPulse(RingOf(GameList.SelectedItem));
+        else Motion.StartPulse(RingOf(GameList.SelectedItem));
+        if (GameList.SelectedItem != null)
+            Motion.GrowTile(GameList.ItemContainerGenerator.ContainerFromItem(GameList.SelectedItem) as UIElement, true);
+        _ = ApplyGameAccentAsync((GameList.SelectedItem as Game)?.Actual);
+        if (!Settings.AnimatedCovers && _animatedGame != null)
+        {
+            _animatedGame.AnimatedCover = null;
+            _animatedGame = null;
+        }
+        if (Settings.HeroBackgrounds) _ = ShowHeroAsync((GameList.SelectedItem as Game)?.Actual);
+        else ClearHero();
+        ApplyView(); // the "Continue playing" tile may have been switched on or off
+    }
+
+    /// <summary>For pages that changed something about a game (rating, status, notes).</summary>
+    public void LibraryEdited() => NotifyLibraryChanged();
+
+    /// <summary>Re-applies everything on the Themes page: colors, tile corners, sounds and wallpaper.</summary>
+    public void ApplyLook()
+    {
+        Theme.Apply(Settings);
+        UiSound.Configure(Settings);
+        UpdateHomeRing(); // the ring brush follows the new highlight color
+        ApplyWallpaper();
+        ApplyUiStyle();
+        ApplyGameLogos(); // a UI layout may show logos by default (9.1.14)
+        UpdateMenuMusic();
+        // Open pages take on the new wallpaper or artwork straight away (their colors and font follow on their own).
+        foreach (var screen in _screens) screen.RefreshBackdrop();
+    }
+
+    private void ApplyWallpaper()
+    {
+        var brush = Theme.WallpaperBrush(Settings.Wallpaper) ?? UiStyles.Backdrop(UiStyles.Current);
+        Theme.CurrentWallpaper = brush; // pages show the same wallpaper behind them
+        WallpaperLayer.Fill = brush;
+        // Blur (Settings > wallpaper), with the edges pushed off screen so they don't go soft. None in Performance mode.
+        int blur = Perf.Active ? 0 : Math.Clamp(Settings.WallpaperBlur, 0, 100);
+        WallpaperLayer.Effect = blur > 0 ? new System.Windows.Media.Effects.BlurEffect { Radius = blur, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance } : null;
+        WallpaperLayer.Margin = new Thickness(-blur);
+        WallpaperLayer.Visibility = WallpaperScrim.Visibility = brush == null ? Visibility.Collapsed : Visibility.Visible;
+        if (_dynamicVideo != null) ApplyDynamicBackground(); // a moving background takes the wallpaper's place
+    }
+
+    public void SetButtonMap(string map)
+    {
+        if (!Hints.IsValidMap(map)) return;
+        Settings.ButtonMap = map;
+        Settings.Save();
+        Hints.Map = map;
+        ApplyHintLabels();
+    }
+
+    private void ApplyHintLabels()
+    {
+        Hints.NotifyChanged();
+        UpdateHomeHints();
+    }
+
+    // ---------------------------------------------------------------- animated covers
+
+    private async Task ShowAnimatedCoverAsync(Game? game)
+    {
+        if (!Settings.AnimatedCovers || Theme.ReduceMotion || Perf.Active || game == null || !game.IsGame || game.HasAnimatedCover) return;
+        try
+        {
+            var path = await Task.Run(async () =>
+            {
+                using var client = new SteamGridDbClient(Settings.SteamGridDbApiKey);
+                return await client.GetAnimatedCoverAsync(game, CancellationToken.None);
+            });
+            // Only if the highlight is still on this game.
+            if (path == null || !ReferenceEquals(GameList.SelectedItem, game) || !Settings.AnimatedCovers) return;
+            _animatedGame = game;
+            game.AnimatedCover = new Uri(path);
+        }
+        catch (Exception)
+        {
+            // None available or offline: the still cover stays.
+        }
+    }
+
+    private void Animated_SourceChanged(object? sender, System.Windows.Data.DataTransferEventArgs e)
+    {
+        if (sender is not MediaElement media) return;
+        try
+        {
+            if (media.Source != null) media.Play();
+            else media.Close();
+        }
+        catch (Exception) { }
+    }
+
+    private void Animated_Ended(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MediaElement media) return;
+        try
+        {
+            media.Position = TimeSpan.Zero; // loop
+            media.Play();
+        }
+        catch (Exception) { }
+    }
+
+    private void Animated_Failed(object? sender, ExceptionRoutedEventArgs e)
+    {
+        // This PC can't play the clip (missing video codec): quietly go back to the still cover.
+        if (sender is MediaElement { DataContext: Game game }) game.AnimatedCover = null;
+    }
+
+    // ---------------------------------------------------------------- startup intro
+
+    /// <summary>The logo: an outlined tile with a solid one tucked into its corner.</summary>
+    private static Border BuildLogoMark(double size)
+    {
+        double k = size / 120;
+        var mark = new Border
+        {
+            Width = size, Height = size, CornerRadius = new CornerRadius(16 * k), BorderThickness = new Thickness(9 * k),
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        mark.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+        var inner = new Border
+        {
+            Width = 46 * k, Height = 46 * k, CornerRadius = new CornerRadius(8 * k),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 12 * k, 12 * k)
+        };
+        inner.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+        mark.Child = inner;
+        return mark;
+    }
+
+    /// <summary>The built-in startup animations, by the name saved in settings.</summary>
+    public static readonly (string Id, string Name)[] BootAnimations =
+    {
+        ("logo", "Logo pop"), ("tiles", "Falling tiles"), ("sweep", "Color sweep"), ("rings", "Ripples"),
+        ("typed", "Typed name"), ("zoom", "Zoom through"),
+        ("glitch", "Glitch"), ("assemble", "Pixel assemble"), ("neon", "Neon sign"), ("liquid", "Liquid fill"), ("orbit", "Orbit"),
+        ("blinds", "Blinds"), ("burst", "Particle burst"), ("hologram", "Hologram scan"), ("flip", "Card flip"), ("aurora", "Aurora"),
+        ("random", "Surprise me")
+    };
+
+    /// <summary>Plays the chosen startup animation now, so it can be seen from Settings.</summary>
+    public void PreviewIntro()
+    {
+        if (IntroLayer.Children.Count == 0) PlayIntro();
+    }
+
+    /// <summary>A given startup animation, played now (the style builder), without changing the setting.</summary>
+    public void PreviewIntro(string style)
+    {
+        if (IntroLayer.Children.Count > 0) return;
+        string was = Settings.BootAnimation;
+        Settings.BootAnimation = style;
+        try { PlayIntro(); }
+        finally { Settings.BootAnimation = was; }
+    }
+
+    /// <summary>A short animation and chime over the home screen while it loads.</summary>
+    private void PlayIntro()
+    {
+        if (TryPlayBootVideo()) return; // the user's own video replaces the built-in animation
+        UiSound.Startup();
+        HoldMusicForStartup(); // the menu music starts once the startup sound has finished
+        if (Theme.ReduceMotion) return; // chime only
+
+        static System.Windows.Media.Animation.DoubleAnimation Anim(double from, double to, int ms, int delayMs = 0,
+            System.Windows.Media.Animation.IEasingFunction? ease = null) =>
+            new(from, to, TimeSpan.FromMilliseconds(ms)) { BeginTime = TimeSpan.FromMilliseconds(delayMs), EasingFunction = ease };
+        var easeOut = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+        var bounce = new System.Windows.Media.Animation.BackEase { Amplitude = 0.5, EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+
+        TextBlock Name(double size = 40)
+        {
+            var t = new TextBlock
+            {
+                Text = "SquareDeck", FontSize = size, FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 26, 0, 0), HorizontalAlignment = HorizontalAlignment.Center
+            };
+            t.SetResourceReference(TextBlock.ForegroundProperty, "FgBrush");
+            return t;
+        }
+
+        var cover = new Grid { ClipToBounds = true };
+        cover.SetResourceReference(Panel.BackgroundProperty, "BgBrush");
+        var center = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+
+        string style = Settings.BootAnimation;
+        if (style == "random")
+        {
+            var choices = BootAnimations.Where(b => b.Id != "random").ToArray();
+            style = choices[Random.Shared.Next(choices.Length)].Id;
+        }
+
+        int total = 1500; // when the cover starts to fade
+        if (style == "look") style = "logo"; // "From the look" (6.12 to 6.14): the looks it belonged to are gone
+        if (PlayMoreIntro(style, cover, center, ref total)) style = "";
+        switch (style)
+        {
+            case "":
+                break;
+            case "tiles":
+            {
+                // Five tiles drop into a row, one after another, like the home screen assembling itself.
+                var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                for (int i = 0; i < 5; i++)
+                {
+                    var drop = new TranslateTransform(0, -260);
+                    var tile = new Border
+                    {
+                        Width = 74, Height = 74, Margin = new Thickness(7), CornerRadius = new CornerRadius(8),
+                        RenderTransform = drop, Opacity = 0
+                    };
+                    tile.SetResourceReference(Border.BackgroundProperty, i == 2 ? "AccentBrush" : "TileBrush");
+                    row.Children.Add(tile);
+                    drop.BeginAnimation(TranslateTransform.YProperty, Anim(-260, 0, 480, i * 110, bounce));
+                    tile.BeginAnimation(OpacityProperty, Anim(0, 1, 200, i * 110));
+                }
+                var name = Name();
+                name.Opacity = 0;
+                name.BeginAnimation(OpacityProperty, Anim(0, 1, 380, 800));
+                center.Children.Add(row);
+                center.Children.Add(name);
+                total = 1900;
+                break;
+            }
+            case "sweep":
+            {
+                // A band of the highlight color wipes across the screen and leaves the name behind it.
+                var move = new TranslateTransform(-1500, 0);
+                var band = new Border { Width = 1500, HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = move };
+                band.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+                cover.Children.Add(band);
+                move.BeginAnimation(TranslateTransform.XProperty, Anim(-1500, 1400, 1000, 100,
+                    new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut }));
+                var mark = BuildLogoMark(120);
+                var name = Name();
+                mark.Opacity = name.Opacity = 0;
+                mark.BeginAnimation(OpacityProperty, Anim(0, 1, 300, 620));
+                name.BeginAnimation(OpacityProperty, Anim(0, 1, 300, 760));
+                center.Children.Add(mark);
+                center.Children.Add(name);
+                total = 1800;
+                break;
+            }
+            case "rings":
+            {
+                // Ripples spread out from the logo.
+                for (int i = 0; i < 3; i++)
+                {
+                    var grow = new ScaleTransform(0.2, 0.2);
+                    var ring = new System.Windows.Shapes.Ellipse
+                    {
+                        Width = 520, Height = 520, StrokeThickness = 5, Opacity = 0,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                        RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = grow
+                    };
+                    ring.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "AccentBrush");
+                    cover.Children.Add(ring);
+                    var spread = Anim(0.2, 1.7, 1200, i * 260, easeOut);
+                    grow.BeginAnimation(ScaleTransform.ScaleXProperty, spread);
+                    grow.BeginAnimation(ScaleTransform.ScaleYProperty, spread);
+                    ring.BeginAnimation(OpacityProperty, Anim(0.75, 0, 1200, i * 260));
+                }
+                var mark = BuildLogoMark(120);
+                var name = Name();
+                center.Opacity = 0;
+                center.BeginAnimation(OpacityProperty, Anim(0, 1, 420, 150));
+                center.Children.Add(mark);
+                center.Children.Add(name);
+                total = 1800;
+                break;
+            }
+            case "typed":
+            {
+                // The name is typed out one letter at a time, with a blinking cursor.
+                const string word = "SquareDeck";
+                var name = Name(54);
+                name.Margin = new Thickness(0);
+                name.Text = "";
+                name.FontFamily = new FontFamily("Consolas, Cascadia Mono, Courier New");
+                name.Width = 400; // fixed, so the text doesn't slide sideways as it grows
+                name.TextAlignment = TextAlignment.Left;
+                center.Children.Add(name);
+                int shown = 0;
+                var typing = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(95) };
+                typing.Tick += (_, _) =>
+                {
+                    shown++;
+                    bool done = shown >= word.Length;
+                    name.Text = word[..Math.Min(shown, word.Length)] + (done && shown % 6 >= 3 ? "" : "_");
+                    if (shown > word.Length + 8) typing.Stop();
+                };
+                typing.Start();
+                total = 1700;
+                break;
+            }
+            case "zoom":
+            {
+                // The logo rushes toward the viewer and the home screen appears through it.
+                var grow = new ScaleTransform(0.4, 0.4);
+                var mark = BuildLogoMark(120);
+                mark.RenderTransformOrigin = new Point(0.5, 0.5);
+                mark.RenderTransform = grow;
+                center.Children.Add(mark);
+                var settle = Anim(0.4, 1, 450, 0, bounce);
+                grow.BeginAnimation(ScaleTransform.ScaleXProperty, settle);
+                grow.BeginAnimation(ScaleTransform.ScaleYProperty, settle);
+                var rush = Anim(1, 16, 520, 950, new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseIn });
+                var later = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(950) };
+                later.Tick += (_, _) =>
+                {
+                    later.Stop();
+                    grow.BeginAnimation(ScaleTransform.ScaleXProperty, new System.Windows.Media.Animation.DoubleAnimation(1, 16, TimeSpan.FromMilliseconds(520)) { EasingFunction = rush.EasingFunction });
+                    grow.BeginAnimation(ScaleTransform.ScaleYProperty, new System.Windows.Media.Animation.DoubleAnimation(1, 16, TimeSpan.FromMilliseconds(520)) { EasingFunction = rush.EasingFunction });
+                };
+                later.Start();
+                total = 1100;
+                break;
+            }
+            default:
+            {
+                // The logo pops in with a small bounce.
+                var scale = new ScaleTransform(0.6, 0.6);
+                center.RenderTransformOrigin = new Point(0.5, 0.5);
+                center.RenderTransform = scale;
+                center.Opacity = 0;
+                center.Children.Add(BuildLogoMark(120));
+                center.Children.Add(Name());
+                var pop = Anim(0.6, 1, 520, 0, bounce);
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+                center.BeginAnimation(OpacityProperty, Anim(0, 1, 380));
+                break;
+            }
+        }
+
+        cover.Children.Add(center);
+        IntroLayer.Children.Add(cover);
+
+        var fade = Anim(1, 0, 450, total);
+        fade.Completed += (_, _) => IntroLayer.Children.Remove(cover);
+        cover.BeginAnimation(OpacityProperty, fade);
+    }
+
+    // ---------------------------------------------------------------- hero background
+
+    private void ClearHero()
+    {
+        _heroCts?.Cancel();
+        _heroKey = null;
+        Theme.CurrentHero = null;
+        Theme.CurrentHeroSoft = null;
+        HeroImage.BeginAnimation(OpacityProperty,
+            new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(250)));
+    }
+
+    /// <summary>Fades in blurred SteamGridDB artwork for the highlighted game.</summary>
+    private async Task ShowHeroAsync(Game? game)
+    {
+        if (!Settings.HeroBackgrounds || game == null || !game.IsGame)
+        {
+            ClearHero();
+            return;
+        }
+        if (game.Key == _heroKey) return;
+
+        _heroCts?.Cancel();
+        var cts = _heroCts = new CancellationTokenSource();
+        var ct = cts.Token;
+        _heroKey = game.Key;
+
+        ImageSource? image = null;
+        ImageSource? soft = null, pageSoft = null;
+        try
+        {
+            var style = UiStyles.Current;
+            (image, soft, pageSoft) = await Task.Run(async () =>
+            {
+                using var client = new SteamGridDbClient(Settings.SteamGridDbApiKey);
+                var path = await client.GetHeroAsync(game, ct);
+                // Blurred styles only need a small decode; styles that show it sharp need the full width.
+                // Performance mode loads blurred styles' artwork tiny instead of blurring it.
+                int width = style.HeroBlur < 10 ? 1600 : Perf.Active ? 64 : 480;
+                var picture = path == null ? null : ImageLoader.FromFile(path, width);
+                if (picture == null || Perf.Active) return (picture, (ImageSource?)null, (ImageSource?)null);
+                // Blurred here, once, rather than live by the graphics card on every frame (see ImageLoader.Blurred).
+                ImageSource? home = style.HeroBlur >= 10 ? ImageLoader.Blurred(picture, style.HeroBlur) : null;
+                ImageSource? page = style.PageHero ? ImageLoader.Blurred(picture, style.Glass ? 50 : 36) : null;
+                return (picture, home, page);
+            }, ct);
+        }
+        catch (Exception)
+        {
+            // No artwork, offline, or the highlight moved on.
+        }
+        if (ct.IsCancellationRequested) return;
+
+        if (image == null)
+        {
+            HeroImage.BeginAnimation(OpacityProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(250)));
+            return;
+        }
+        HeroImage.Source = soft ?? image;
+        _heroPreBlurred = soft != null;
+        // Already blurred: no live blur on top (styles with only a slight blur keep the live one).
+        HeroImage.Effect = soft != null ? null : UiStyles.Current.HeroBlur > 0 && !Perf.Active ? HeroBlur : null;
+        UpdateLayerCaches();
+        Theme.CurrentHero = image;
+        Theme.CurrentHeroSoft = pageSoft;
+        HeroImage.BeginAnimation(OpacityProperty,
+            new System.Windows.Media.Animation.DoubleAnimation(0, UiStyles.Current.HeroOpacity, TimeSpan.FromMilliseconds(450)));
+    }
+
+    public void ApplyAvatar() => AvatarButton.Content = Avatars.Build(Settings.Avatar, 58);
+
+    private void ToggleFullscreen()
+    {
+        if (WindowStyle == WindowStyle.None)
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            ResizeMode = ResizeMode.CanResize;
+            WindowState = WindowState.Normal;
+        }
+        else
+        {
+            WindowState = WindowState.Normal; // must leave Maximized before removing the border
+            WindowStyle = WindowStyle.None;
+            // No resize frame in full screen: with one, Windows keeps an invisible 8-pixel border inside the window,
+            // which pushed the edges of the interface off screen.
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+        }
+        UpdateWindowFrame();
+    }
+
+    private void UpdateClock()
+    {
+        string time = Settings.Clock24Hour
+            ? (Settings.ClockSeconds ? "H:mm:ss" : "H:mm")
+            : (Settings.ClockSeconds ? "h:mm:ss tt" : "h:mm tt");
+        ClockText.Text = DateTime.Now.ToString((Settings.ClockDate ? "ddd, MMM d    " : "") + time);
+        ClockText.Visibility = Settings.ShowClock ? Visibility.Visible : Visibility.Collapsed;
+
+        // "Follow system": pick up a Windows light/dark switch without a restart.
+        if (Settings.ThemeMode == "system" && Theme.SystemIsDark() != Theme.CurrentIsDark) Theme.Apply(Settings);
+
+        CheckPerformancePower(); // "on battery only" follows the cable
+        var battery = Battery.GetPercent();
+        BatteryButton.Visibility = battery == null ? Visibility.Collapsed : Visibility.Visible;
+        if (battery != null)
+        {
+            BatteryText.Text = battery + "%";
+            bool pluggedIn = Battery.IsPluggedIn();
+            BatteryIcon.Text = Battery.Glyph(battery.Value, pluggedIn); // shows the charging bolt
+            CheckBattery(battery.Value, pluggedIn);
+        }
+        BatteryText.Visibility = Settings.ShowBatteryPercent ? Visibility.Visible : Visibility.Collapsed;
+
+        // Only wireless controllers have a level worth showing.
+        var pad = ControllerBattery;
+        bool wireless = pad != null && pad != "Wired";
+        PadPanel.Visibility = wireless ? Visibility.Visible : Visibility.Collapsed;
+        if (wireless) PadText.Text = pad;
+    }
+
+    private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) return match;
+            if (FindChild<T>(child) is { } nested) return nested;
+        }
+        return null;
+    }
+}

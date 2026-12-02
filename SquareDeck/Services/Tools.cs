@@ -165,7 +165,7 @@ public static class AnyFse
     /// </summary>
     public static async Task<(string Path, string Version)> DownloadInstallerAsync(CancellationToken ct)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        using var http = Net.Client(TimeSpan.FromMinutes(5));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/2.1");
 
         var json = await http.GetStringAsync(LatestApi, ct).ConfigureAwait(false);

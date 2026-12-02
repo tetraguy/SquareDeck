@@ -93,6 +93,8 @@ public partial class MainWindow
     private void ApplyLayout(UiStyle s)
     {
         EnsureLayoutParts();
+        // 9.2.7: once laid out, the covers are read at the size they're drawn at.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(UpdateCoverDecode));
 
         // ---- Back to the classic arrangement first.
         Place(GameList, 1); Place(RowHeader, 1); Place(EmptyText, 1); Place(StylePanel, 2); Place(InfoText, 2);
@@ -120,7 +122,7 @@ public partial class MainWindow
         _rowSide = RowSideMargin;
 
         // Side Rail keeps round buttons; Dashboard's pins are the sidebar's labeled buttons, set out as a grid.
-        string kindStyle = TabsOnTop ? "tabs" : (SidebarNav && !UiRail) || UiId == "xbox" ? "side" : "round";
+        string kindStyle = TabsOnTop ? "tabs" : (SidebarNav && !UiRail) ? "side" : "round";
         foreach (var b in ButtonRow.Children.OfType<Button>())
         {
             bool primary = b == HomeBtn || b == FavBtn || b == AppsBtn;
@@ -145,8 +147,7 @@ public partial class MainWindow
         double inset = 2 * (s.TileGap + s.RingThickness + 4);
         double posterWidth = Math.Round((270 - inset) / 1.5 + inset);
         double wideWidth = Math.Round((270 - inset) * 460 / 215 + inset);
-        // 9.0.32: Big Screen (UI layout) shows tall posters whatever the style's tiles are.
-        bool posters = s.Portrait || UiId == "bigpicture", widen = s.Wide && UiId != "bigpicture";
+        bool posters = s.Portrait, widen = s.Wide;
         bool shapeChanged = Game.Portrait != posters || Game.Wide != widen || (posters && Math.Abs(Game.PortraitWidth - posterWidth) > 0.5)
                             || (widen && Math.Abs(Game.WideWidth - wideWidth) > 0.5);
         Game.Portrait = posters;
@@ -173,6 +174,7 @@ public partial class MainWindow
             ButtonRow.Margin = new Thickness(136, 12, 0, 0);
             ButtonDock.Visibility = Visibility.Collapsed;
             ButtonLabel.Visibility = Visibility.Collapsed;
+            AlignTabsSoon();
         }
 
         if (s.TopBarFill)
@@ -324,6 +326,34 @@ public partial class MainWindow
         Dispatcher.BeginInvoke(new Action(() => { _stylePanelQueued = false; FitStylePanel(); }), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
+    private bool _tabsAlignHooked;
+
+    /// <summary>
+    /// 9.1.24: the tabs in the top bar (Console Home, and styles with tabs) sit on the same line as the clock and the
+    /// status icons: their middle at the top bar's middle, worked out from both once they're laid out (and again when
+    /// either changes size), instead of a fixed spot that left them higher than the clock.
+    /// </summary>
+    private void AlignTabsSoon()
+    {
+        if (!_tabsAlignHooked)
+        {
+            _tabsAlignHooked = true;
+            TopBar.SizeChanged += (_, _) => AlignTabs();
+            ButtonRow.SizeChanged += (_, _) => AlignTabs();
+        }
+        Dispatcher.BeginInvoke(new Action(AlignTabs), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void AlignTabs()
+    {
+        if (!TabsOnTop || Grid.GetRow(ButtonRow) != 0 || TopBar.ActualHeight <= 0 || ButtonRow.ActualHeight <= 0) return;
+        double middle = TopBar.Margin.Top + TopBar.ActualHeight / 2;
+        double top = Math.Max(0, Math.Round(middle - ButtonRow.ActualHeight / 2));
+        if (Math.Abs(ButtonRow.Margin.Top - top) < 0.5) return;
+        var m = ButtonRow.Margin;
+        ButtonRow.Margin = new Thickness(m.Left, top, m.Right, m.Bottom);
+    }
+
     /// <summary>
     /// Shrinks the row of round buttons to fit the screen when there are more than fit (they used to run off both
     /// edges, with the frosted shelf behind them). Tabs and the sidebar arrange their own.
@@ -332,8 +362,7 @@ public partial class MainWindow
     {
         if (TabsOnTop || (SidebarNav && !UiRail))
         {
-            // Top Shelf's tabs are a little smaller, to sit between your profile and the status icons.
-            ButtonRow.LayoutTransform = UiLayouts.Active && UiId == "topshelf" ? new ScaleTransform(0.86, 0.86) : Transform.Identity;
+            ButtonRow.LayoutTransform = Transform.Identity;
             return;
         }
         double width = 0, tallest = 0;
@@ -416,7 +445,7 @@ public partial class MainWindow
         }
 
         // "Continue where you left off" over the most recently played game.
-        if ((UiLayouts.Active ? UiKicker : s.Layout is "hero") && game is { IsGame: true })
+        if ((UiLayouts.Active ? UiKicker : s.Layout is "hero" && !Settings.ContinueTile) && game is { IsGame: true }) // not twice: the Continue tile says it
         {
             var latest = AllGames.Where(g => g.IsGame).OrderByDescending(g => g.RecentAt).FirstOrDefault();
             bool continuing = latest != null && latest.Key == game.Key;
@@ -463,7 +492,7 @@ public partial class MainWindow
     private void BuildActions(UiStyle s, Game? item)
     {
         _actions!.Children.Clear();
-        // 9.0.32: the UI layouts decide (Console Home and Big Screen show Play, More and favorite; the others none).
+        // 9.0.32: the UI layouts decide (Console Home shows Play, More and favorite; the others none).
         string actionsKind = UiLayouts.Active ? (UiActions ? "icons" : "") : s.Actions;
         if (actionsKind.Length == 0 || item == null || item.IsActionTile)
         {

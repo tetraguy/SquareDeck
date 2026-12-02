@@ -583,9 +583,12 @@ public partial class MainWindow
     /// <summary>The button hints in the home screen's footer: the same bar every other page uses.</summary>
     private void UpdateHomeHints()
     {
-        bool running = RunningPanel.Visibility == Visibility.Visible;
-        string template = (running ? "{Back}  Back to game      " : "") +
-                          "{Details}  Details      {Options}  Options      {Select}  Start";
+        bool running = _gameRunningNow;
+        // 9.2.6: no Details on Apps (apps have no details page); it comes back on Home and Favorites. On the running
+        // game's own tile, View quits it.
+        bool onRunning = GameList.SelectedItem is Game { IsRunning: true };
+        string template = (running ? "{Back}  Back to game      " : "") + (onRunning ? "{View}  Quit game      " : "") +
+                          (_mode == HomeView.Apps ? "" : "{Details}  Details      ") + "{Options}  Options      {Select}  " + (onRunning ? "Resume" : "Start");
         // Checked every second or two with the running game: only redone (and the footer refitted) when it changed.
         if (HomeHints.Content is HintBar bar)
         {
@@ -1546,7 +1549,7 @@ public partial class MainWindow
 
             bool busy = (_screens.Count > 0 && _screens[^1] is ViewerScreen or BrowserScreen or MediaScreen or MusicSearchScreen or StreamingScreen) || CloudOpen || LocalMusic.IsPlaying
                         || (Settings.MenuMusicPausesForMedia && (_mediaPlaying || SpotifyPlayer.IsPlaying));
-            bool play = IsActive && !busy && _bootVideo == null && !AllGames.Any(g => g.IsRunning) && DateTime.Now >= _musicAfterStartup;
+            bool play = IsActive && !busy && _bootVideo == null && !PlayingAGame && DateTime.Now >= _musicAfterStartup;
             if (play == _menuMusicPlaying) return;
             _menuMusicPlaying = play;
             if (play)

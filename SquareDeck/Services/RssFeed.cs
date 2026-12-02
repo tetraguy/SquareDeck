@@ -22,14 +22,14 @@ public static class RssFeed
 
     private static HttpClient MakeClient()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var http = Net.Client(TimeSpan.FromSeconds(15));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/1.0 (+https://github.com/tetraguy/SquareDeck)");
         return http;
     }
 
-    public static async Task<List<NewsItem>> ReadAsync(string url, string feedName, CancellationToken ct)
+    public static async Task<List<NewsItem>> ReadAsync(string url, string feedName, CancellationToken ct, bool fresh = false)
     {
-        var xml = await Http.GetStringAsync(url, ct).ConfigureAwait(false);
+        var xml = await WebCache.TextAsync(Http, "rss", url, fresh ? TimeSpan.Zero : TimeSpan.FromMinutes(30), ct).ConfigureAwait(false); // 9.2.7: kept for next time
         var doc = XDocument.Parse(xml);
         XNamespace media = "http://search.yahoo.com/mrss/", content = "http://purl.org/rss/1.0/modules/content/";
         var posts = new List<NewsItem>();

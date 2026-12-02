@@ -13,6 +13,7 @@ namespace SquareDeck.Screens;
 /// </summary>
 public sealed class GameNewsScreen : Screen
 {
+    protected override bool UsesWeb => true; // 9.2.7: says so in the footer when offline
     private const int GamesToFollow = 18, PostsPerGame = 4;
     private static readonly int SteamNewsAppId = 593110; // Steam's own news feed
     private static readonly (string Id, string Name)[] Sections =
@@ -90,11 +91,11 @@ public sealed class GameNewsScreen : Screen
         foreach (var id in Feeds.Keys) _ = LoadFeedAsync(id);
     }
 
-    private async Task LoadFeedAsync(string id)
+    private async Task LoadFeedAsync(string id, bool fresh = false)
     {
         if (!_feedsLoading.Add(id)) return;
         _feedErrors.Remove(id);
-        try { _feeds[id] = await Task.Run(() => RssFeed.ReadAsync(Feeds[id].Url, Feeds[id].Site, _cts.Token), _cts.Token); }
+        try { _feeds[id] = await Task.Run(() => RssFeed.ReadAsync(Feeds[id].Url, Feeds[id].Site, _cts.Token, fresh), _cts.Token); }
         catch (OperationCanceledException) { return; }
         catch (Exception) { _feedErrors[id] = "Couldn't reach " + Feeds[id].Site + ". Check the internet connection, then press Details to try again."; }
         finally { _feedsLoading.Remove(id); }
@@ -135,7 +136,7 @@ public sealed class GameNewsScreen : Screen
                 MoveSection(-1);
                 return true;
             case NavAction.X:
-                if (IsFeed(_section)) _ = LoadFeedAsync(_section);
+                if (IsFeed(_section)) _ = LoadFeedAsync(_section, fresh: true); // Refresh: asked for now, not the kept copy
                 else _ = LoadAsync(refresh: true);
                 return true;
         }

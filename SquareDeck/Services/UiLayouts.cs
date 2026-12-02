@@ -15,39 +15,43 @@ public static class UiLayouts
 {
     public const string Lab = "uilayout";
 
+    /// <summary>
+    /// 9.2.5: Side Rail and Console Home were removed; Classic and Cinema remain.
+    /// 9.1.18: Big Screen was removed as well.
+    /// 9.1.17: Hero Spotlight, Diagonal Split, Library List and Minimal were removed too; anyone using one is back on Classic.
+    /// 9.1.8: fewer layouts, each made better: Classic, Cinema, Hero Spotlight, Side Rail, Diagonal Split, Library List,
+    /// Minimal (white, dark or OLED), Console Home and Big Screen. The others (Bento Grid, Coverflow, Arc Dock, Card Stack,
+    /// Dashboard, Top Shelf, Living Room, Orbit, Spatial, Game Wall) were removed; anyone using one is back on Classic.
+    /// </summary>
     public static readonly UiLayout[] All =
     {
         new("classic", "Classic", "The layout you know: the games in a row, the round buttons under them", "", ""),
-        new("rail", "Side Rail", "The buttons in a slim rail down the left, your profile at the top of it; the games and their details to the right", "compact", "panes"),
-        new("hero", "Hero Spotlight", "The game's name large at the top, smaller covers under it and the buttons in a floating pill", "spotlight", "drawer"),
-        new("bento", "Bento Grid", "The highlighted game as a big card with the next ones in tiles beside it; the buttons are tabs in the top bar", "large", "tiles"),
-        new("coverflow", "Coverflow", "The covers turned in 3D, the highlighted one big in the middle with its details under it", "posters", "column"),
-        new("list", "Library List", "Your games as a list down the left and a large preview of the highlighted one; the buttons are tabs in the top bar", "focus", "wide"),
-        new("diagonal", "Diagonal Split", "A slanted panel with the game's details and the buttons in a grid, its artwork filling the rest", "shelves", "drawer"),
-        new("arc", "Arc Dock", "The games across the middle and the buttons curving along an arc at the bottom", "showcase", "column"),
-        new("light", "Minimal Light", "Bright and airy: a big card, tiles beside it and white buttons, with the whole app in its light colors", "sidebar", "tiles"),
-        // 9.0.31
         new("cinema", "Cinema", "The game's artwork fills the screen like a film poster: its name large at the bottom, a slim row of covers under it and the buttons beside them", "spotlight", "drawer"),
-        new("stack", "Card Stack", "The highlighted cover in front of a fanned-out deck of the next games, its details beside it and the buttons under them", "large", "column"),
-        // 9.0.32: inspired by the three big console home screens (their arrangement only; no names, logos or sounds of theirs).
-        new("ps", "Console Home", "Inspired by the PlayStation 5 home: the buttons as tabs at the top left, a small row of game icons under them, the game's artwork filling the screen and its logo large with Play, More and favorite", "large", "column"),
-        new("xbox", "Dashboard", "Inspired by the Xbox dashboard: the artwork across the top, a big row of tiles and the buttons as wide labeled pins in a grid under it", "compact", "panes"),
-        new("bigpicture", "Big Screen", "Inspired by Steam's Big Picture mode: a row of tall game posters, the game's details with a green Play button under them, and the buttons in a menu that slides in from the left", "posters", "panes"),
-        // 9.0.35: four more, from modern TV and console home screens.
-        new("topshelf", "Top Shelf", "Inspired by Apple TV: the buttons as tabs centered at the top, the game's artwork sharp across the top half and a row of rounded icons under it", "showcase", "column"),
-        new("living", "Living Room", "Inspired by Google TV and Netflix on a TV: a slim rail of buttons on the left and three shelves (your games, favorites, apps) under the game's artwork; Up and Down move between them", "shelves", "panes"),
-        new("orbit", "Orbit", "Your covers ride round a 3D ring: the highlighted one big at the front, the rest shrinking away round the back as it turns", "posters", "column"),
-        new("spatial", "Spatial", "Inspired by mixed-reality headsets: a floating window of frosted glass with your covers and the game's details, and the buttons in a glass dock under it", "large", "tiles"),
-        new("wall", "Game Wall", "A wall of covers, three rows deep, to see lots of games at once: move up, down, left and right through it", "mini", "tiles"),
+        // Inspired by console home screens (their arrangement only; no names, logos or sounds of theirs).
     };
+
+    /// <summary>
+    /// 9.1.14: Cinema shows the game's logo in
+    /// its place by default. Turning "Game logos instead of names" off while one is in use keeps them as names in all of
+    /// them; Classic follows the setting itself.
+    /// </summary>
+    public static bool LogosByDefault => Current is "cinema";
+
+    public static bool LayoutLogos
+    {
+        get => Labs.Get("uilayout.logos", "1") == "1";
+        set => Labs.Put("uilayout.logos", value ? "1" : "0");
+    }
+
+    /// <summary>Whether game logos take the place of names now (the layout's default, or Settings > Themes).</summary>
+    public static bool LogosOn(Settings s) => LogosByDefault ? LayoutLogos : s.GameLogos;
 
     /// <summary>The layout in use (Settings > Home screen > UI layout; out of Experimental since 9.0.33, Classic to start with).</summary>
     /// <summary>
-    /// 9.0.37: layouts are made for the Switch UI style. With any other style SquareDeck stays Classic and the layout
-    /// settings are hidden, so a style's own design and a layout never clash. The layout you picked is kept for when
-    /// you're back on Switch.
+    /// 9.1.16: every UI layout works with every UI style (9.0.37 kept them to the Switch style). The layout arranges
+    /// Home and the pages; the style still gives its colors, fonts, sounds, wallpaper and shapes.
     /// </summary>
-    public static bool Available => UiStyles.Current.Id == "switch";
+    public static bool Available => true;
 
     public static string Current
     {
@@ -63,7 +67,28 @@ public static class UiLayouts
 
     public static bool Active => Current != "classic";
 
-    public static void Choose(string id) => Labs.Put("uilayout.id", All.Any(l => l.Id == id) ? id : "classic");
+    /// <summary>
+    /// 9.1.5 kept UI styles to the Classic layout; since 9.1.16 layouts and styles mix freely, so nothing is locked.
+    /// (The checks stay where they were, for if a layout ever needs it again.)
+    /// </summary>
+    public static bool StylesLocked => false;
+
+    public const string StylesLockedNote = "UI styles can be changed with the Classic layout only. The other layouts are made for the Switch style, and another style could break how they look. To change the style, go back to Classic first.";
+
+    /// <summary>
+    /// Switches the layout. 9.2.0: the logo-or-name choice follows it: Cinema turns game logos
+    /// on, and going back to Classic turns them off so it shows the games' names. Either can be changed afterwards in
+    /// Settings > Themes > "Game logos instead of names".
+    /// </summary>
+    public static void Choose(string id, Settings s)
+    {
+        id = All.Any(l => l.Id == id) ? id : "classic";
+        bool changed = id != Current;
+        Labs.Put("uilayout.id", id);
+        if (!changed) return;
+        if (id == "classic") { if (s.GameLogos) { s.GameLogos = false; s.Save(); } }
+        else LayoutLogos = true;
+    }
 
     /// <summary>Whether the Game library and Settings take the layout's arrangement (on unless turned off on its page).</summary>
     public static bool PagesFollow
@@ -84,7 +109,4 @@ public static class UiLayouts
 
     /// <summary>The Settings view to use instead of the usual one, or null.</summary>
     public static string? SettingsOverride => Active && PagesFollow && CurrentLayout.Settings.Length > 0 ? CurrentLayout.Settings : null;
-
-    /// <summary>Minimal Light puts the whole app in its light colors, whatever the theme is set to.</summary>
-    public static bool ForcesLight => Current == "light";
 }

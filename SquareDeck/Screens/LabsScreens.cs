@@ -646,6 +646,7 @@ public sealed class BatteryHealthScreen : ListScreen
 /// <summary>Free games to claim on Epic, Steam and Prime Gaming.</summary>
 public sealed class FreeGamesScreen : ListScreen
 {
+    protected override bool UsesWeb => true; // 9.2.7: says so in the footer when offline
     private readonly CancellationTokenSource _cts = new();
     private List<Labs.Giveaway>? _list;
     private bool _failed;

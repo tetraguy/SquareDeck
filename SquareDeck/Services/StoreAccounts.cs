@@ -558,13 +558,4 @@ public static class StoreAccounts
         return (null, (int)resp.StatusCode, xerr);
     }
 
-    private static async Task<JsonDocument?> PostJsonAsync(string url, object body)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
-        req.Headers.TryAddWithoutValidation("x-xbl-contract-version", "1");
-        req.Headers.Accept.ParseAdd("application/json");
-        using var resp = await Http.SendAsync(req).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode) return null;
-        return JsonDocument.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
-    }
 }

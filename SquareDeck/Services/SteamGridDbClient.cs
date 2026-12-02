@@ -37,7 +37,8 @@ public sealed class SteamGridDbClient : IDisposable
 
     public SteamGridDbClient(string apiKey)
     {
-        _http = new HttpClient { BaseAddress = new Uri(ApiBase), Timeout = TimeSpan.FromSeconds(60) };
+        _http = Net.Client(TimeSpan.FromSeconds(60)); // 9.2.7: on the shared connections (a new set for every lookup before)
+        _http.BaseAddress = new Uri(ApiBase);
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/1.1");
         Directory.CreateDirectory(CoverDir);
@@ -573,7 +574,7 @@ public sealed class SteamGridDbClient : IDisposable
 
     private static HttpClient MakeImageClient()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        var http = Net.Client(TimeSpan.FromSeconds(60));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/6");
         return http;
     }

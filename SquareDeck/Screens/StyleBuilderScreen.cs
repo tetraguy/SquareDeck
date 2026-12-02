@@ -167,7 +167,7 @@ public sealed class StyleBuilderScreen : ListScreen
             var lights = new[] { ("", "Picked for its colors") }.Concat(AllyControl.LightModes
                 .Where(m => m.Id is not ("" or "off" or "accent" or "game" or "battery" or "ambilight")).Select(m => (m.Id, m.Name))).ToArray();
             AddRow("Lights", NameIn(lights, d.Lights), "\uE781", click: () => _ = ChooseLightsAsync(),
-                subtitle: "Lights match the UI style (Experimental)");
+                subtitle: "Lights match the UI style");
             var speeds = new[] { ("", "The effect's own"), ("slow", "Slow"), ("medium", "Medium"), ("fast", "Fast") };
             if (d.Lights.Length > 0 && LightFx.UsesSpeed(d.Lights))
                 AddRow("Lights speed", NameIn(speeds, d.LightSpeed), "\uE916", click: () => _ = ChooseFromAsync("Lights speed", null, speeds, v => d.LightSpeed = v));

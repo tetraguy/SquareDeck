@@ -43,6 +43,7 @@ public partial class MainWindow
         // start when it isn't installed, and updated quietly when an older one is.
         _ = OfferWidgetAsync();
         _ = StartupHealthCheckAsync(); // Device health: a notice if something needs fixing
+        RecompWatch.Start(this);       // Recomp Zone: saved coming-soon recomps that came out, automatic updates
         _ = ShowWhatsNewAsync();       // the new version's changes, once, after an update
     }
 
@@ -386,8 +387,6 @@ public partial class MainWindow
     private GameProfile? RunningProfile() =>
         AllGames.FirstOrDefault(g => g.IsRunning) is { } g ? Library.Find(g.Key)?.Profile : null;
 
-    /// <summary>Opens SquareDeck's widget in Game Bar (Settings > Controller > Open the widget now).</summary>
-    public void RunWidgetAction() => OpenWidget();
 
     private string? _widgetColorKey, _widgetGameColor;
 

@@ -70,8 +70,8 @@ public sealed class FilePickerScreen : ListScreen
         if (_extensions != null)
             AddNote(_orFolder ? $"Select a file ({string.Join(", ", _extensions)}) to choose it, or choose this whole folder."
                               : $"Select a file ({string.Join(", ", _extensions)}) to choose it.");
-        AddRow("Up a level", glyph: "", click: () => GoTo(System.IO.Path.GetDirectoryName(_folder)));
-        if (_extensions == null || _orFolder) AddRow("Choose this folder", glyph: "", click: () => Finish(_folder));
+        AddRow("Up a level", glyph: "\uE74A", click: () => GoTo(System.IO.Path.GetDirectoryName(_folder)));
+        if (_extensions == null || _orFolder) AddRow("Choose this folder", glyph: "\uE73E", click: () => Finish(_folder));
 
         try
         {
@@ -81,7 +81,7 @@ public sealed class FilePickerScreen : ListScreen
             {
                 if (shown++ >= MaxEntries) break;
                 var path = dir.FullName;
-                AddRow(dir.Name, glyph: "", click: () => GoTo(path));
+                AddRow(dir.Name, glyph: "\uE8B7", click: () => GoTo(path));
             }
 
             if (_extensions != null)
@@ -93,7 +93,7 @@ public sealed class FilePickerScreen : ListScreen
                 {
                     if (shown++ >= MaxEntries) break;
                     var path = file.FullName;
-                    AddRow(file.Name, $"{file.Length / 1024d / 1024d:0.#} MB", "", click: () => Finish(path));
+                    AddRow(file.Name, $"{file.Length / 1024d / 1024d:0.#} MB", "\uE8A5", click: () => Finish(path));
                 }
             }
             if (shown >= MaxEntries) AddNote("This folder has more items than can be listed here.");
@@ -111,12 +111,12 @@ public sealed class FilePickerScreen : ListScreen
     {
         AddHeader("Places");
         var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Place("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "");
-        Place("Downloads", System.IO.Path.Combine(user, "Downloads"), "");
-        Place("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "");
-        Place("Pictures", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "");
-        Place("Videos", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "");
-        Place("Music", Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "");
+        Place("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "\uE8FC");
+        Place("Downloads", System.IO.Path.Combine(user, "Downloads"), "\uE896");
+        Place("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "\uE8A5");
+        Place("Pictures", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "\uEB9F");
+        Place("Videos", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "\uE714");
+        Place("Music", Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "\uE8D6");
         // Choosing a program: where programs and their shortcuts live, too.
         if (_extensions != null && _extensions.Any(e => e is ".exe" or ".lnk"))
         {
@@ -133,13 +133,13 @@ public sealed class FilePickerScreen : ListScreen
             {
                 var root = drive.RootDirectory.FullName;
                 string label = drive.VolumeLabel.Length > 0 ? $"{drive.Name.TrimEnd('\\')}  {drive.VolumeLabel}" : drive.Name.TrimEnd('\\');
-                AddRow(label, $"{drive.AvailableFreeSpace / 1024d / 1024d / 1024d:0.#} GB free", "", click: () => GoTo(root));
+                AddRow(label, $"{drive.AvailableFreeSpace / 1024d / 1024d / 1024d:0.#} GB free", "\uEDA2", click: () => GoTo(root));
             }
         }
         catch (Exception) { }
 
         AddHeader("Other");
-        AddRow("Use the Windows file window instead (mouse or touch)", glyph: "", click: UseWindowsDialog);
+        AddRow("Use the Windows file window instead (mouse or touch)", glyph: "\uE8A7", click: UseWindowsDialog);
         if (_orFolder)
             AddRow("Use the Windows folder window instead (mouse or touch)", glyph: "\uE838", click: () =>
             {
@@ -176,6 +176,7 @@ public sealed class SliderDialog : Screen
     private readonly int _min, _max;
     private readonly Func<int, string> _format;
     private readonly Grid _backdrop;
+    private readonly Border? _previewHost;
 
     public override bool IsDialog => true;
 
@@ -183,8 +184,9 @@ public sealed class SliderDialog : Screen
     public Task<int> Result => _done.Task;
 
     /// <param name="step">How far one press of left or right moves it (5 unless given; 1 for watts).</param>
+    /// <param name="preview">9.1.1: a picture of what the value looks like, redrawn as it moves (Game art size > Custom).</param>
     public SliderDialog(string title, string message, string label, string glyph, int value, Action<int>? changed = null,
-                        int min = 0, int max = 100, Func<int, string>? format = null, int step = 5)
+                        int min = 0, int max = 100, Func<int, string>? format = null, int step = 5, Func<int, FrameworkElement>? preview = null)
     {
         format ??= v => v == 0 ? "Off" : v + "%";
         _title = title; _message = message; _min = min; _max = max; _format = format;
@@ -195,6 +197,12 @@ public sealed class SliderDialog : Screen
         note.TextTrimming = TextTrimming.None;
         note.Margin = new Thickness(0, 12, 0, 16);
         panel.Children.Add(note);
+        if (preview != null)
+        {
+            _previewHost = new Border { Height = 180, CornerRadius = new CornerRadius(12), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 16), Child = preview(value) };
+            _previewHost.SetResourceReference(Border.BackgroundProperty, "BgBrush");
+            panel.Children.Add(_previewHost);
+        }
 
         panel.Children.Add(Ui.SliderRow(label, glyph, out _slider, out var text));
         _slider.Minimum = min;
@@ -208,6 +216,7 @@ public sealed class SliderDialog : Screen
         {
             int v = (int)Math.Round(e.NewValue);
             text.Text = format(v);
+            if (_previewHost != null && preview != null) _previewHost.Child = preview(v);
             changed?.Invoke(v);
         };
 
@@ -244,6 +253,11 @@ public sealed class SliderDialog : Screen
         panel.Children.Add(new TextBlock { Text = _title, FontSize = 22, Foreground = textColor });
         var note = new TextBlock { Text = _message, FontSize = 16, Foreground = subtle, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 18) };
         panel.Children.Add(note);
+        if (_previewHost != null)
+        {
+            (_previewHost.Parent as Panel)?.Children.Remove(_previewHost);
+            panel.Children.Add(_previewHost);
+        }
 
         var value = new TextBlock { Text = _format((int)Math.Round(_slider.Value)), FontSize = 46, FontWeight = FontWeights.SemiBold, Foreground = textColor, HorizontalAlignment = HorizontalAlignment.Center };
         panel.Children.Add(value);
@@ -311,7 +325,14 @@ public sealed class SliderDialog : Screen
         _backdrop.Background = new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0));
         _backdrop.Children.Clear();
         _backdrop.Children.Add(box);
+        PageDesigns.PlaceDialog(box, _backdrop); // 9.1.2: the UI layout's pop-ups
+        _s2Done = true;
     }
+
+    private bool _s2Done;
+
+    /// <summary>9.1.2: the Switch 2 look (and the UI layout's design) unless it already has it.</summary>
+    public void UseSwitch2LookOnce() { if (!_s2Done) UseSwitch2Look(); }
 
     public override void FocusDefault() => _slider.Focus();
 
@@ -324,7 +345,7 @@ public sealed partial class GameProfileScreen : ListScreen
 {
     private readonly Game _game;
 
-    public GameProfileScreen(Game game) : base("Game profile – " + game.Name)
+    public GameProfileScreen(Game game) : base(TitleFor(game))
     {
         _game = game;
     }
@@ -334,18 +355,22 @@ public sealed partial class GameProfileScreen : ListScreen
     protected override void Build()
     {
         var p = Host.Library.Find(_game.Key)?.Profile ?? new GameProfile();
-        AddNote("These are applied when the game starts and put back when it closes. Anything left on “Don't change” is not touched.");
+        // 9.2.6: laid out like the game's details page: its card at the top, then the settings in groups.
+        AddProfileCard(p);
         AddInsight(p);
-        AddRow("Resolution", p.Width > 0 ? $"{p.Width} × {p.Height}" : "Don't change", "", click: Resolution);
-        AddRow("Refresh rate", p.RefreshRate > 0 ? p.RefreshRate + " Hz" : "Don't change", "", click: Refresh);
-        AddRow("HDR", p.Hdr switch { true => "On", false => "Off", _ => "Don't change" }, "", click: HdrChoice);
-        AddRow("Power plan", p.PowerPlanName ?? "Don't change", "", click: Plan);
-        AddRow("Sound output", p.AudioDeviceName ?? "Don't change", "", click: Output);
 
-        // Power: only offered where TDP control can work (AMD handhelds).
+        AddHeader("Display");
+        AddRow("Resolution", p.Width > 0 ? $"{p.Width} × {p.Height}" : "Don't change", "\uE7F4", click: Resolution,
+            subtitle: "Lower runs smoother and saves battery");
+        AddRow("Refresh rate", p.RefreshRate > 0 ? p.RefreshRate + " Hz" : "Don't change", "\uE7F4", click: Refresh,
+            subtitle: "Lower saves battery in slower-paced games");
+        AddRow("HDR", p.Hdr switch { true => "On", false => "Off", _ => "Don't change" }, "\uE706", click: HdrChoice);
+
+        AddHeader("Power");
+        AddRow("Power plan", p.PowerPlanName ?? "Don't change", "\uE945", click: Plan);
+        // TDP and the processor: only offered where TDP control can work (AMD handhelds).
         if (TdpControl.Chip is { } chip)
         {
-            AddHeader("Power");
             AddRow("TDP on battery", p.TdpWatts > 0 ? TdpControl.Clamp(p.TdpWatts) + " W" : "Default (" + TdpControl.Clamp(Host.Settings.TdpWatts) + " W)",
                 "\uE83F", click: () => TdpChoice(plugged: false),
                 subtitle: !TdpControl.Installed ? "Set up TDP control in Settings > " + SettingsScreen.TdpPlace + " first"
@@ -374,8 +399,9 @@ public sealed partial class GameProfileScreen : ListScreen
                 var id => AllyControl.LightModes.FirstOrDefault(m => m.Id == id).Name ?? id
             };
             AddRow("Light effect while playing", effect, "\uE781", click: LightsChoice,
-                subtitle: Host.Settings.AllyGameLights ? (p.Lights == null ? "The main color of the game's cover" : null)
-                                                       : "Game lights are off in Settings > ROG Ally controls, so this isn't used");
+                subtitle: p.Lights != null ? null
+                        : Host.Settings.AllyGameLights ? "The main color of the game's cover"
+                        : "Game lights are off in Settings > ROG Ally controls, so the lights stay as they are. Choose an effect here to use it for this game anyway");
             string mode = p.Lights ?? "game";
             if (LightFx.UsesColor(mode) && mode.Length > 0)
             {
@@ -387,10 +413,11 @@ public sealed partial class GameProfileScreen : ListScreen
                         click: () => Host.Push(new LedColorScreen("Second light color – " + _game.Name, two, hex => { Profile.LightColor2 = hex; Saved(); })));
             }
         }
-        // Experimental "SquareDeck EQ": the sound while this game runs.
+        // The sound while this game runs: where it plays, and SquareDeck EQ's preset.
+        AddHeader("Sound");
+        AddRow("Sound output", p.AudioDeviceName ?? "Don't change", "\uE767", click: Output);
         if (SquareEq.On)
         {
-            AddHeader("Sound");
             AddRow("EQ while playing", SquareEq.NameOf(p.Eq), "\uE9E9", click: EqChoice,
                 subtitle: p.Eq == "auto" ? "Picked from the game's genre: " + SquareEq.Find(SquareEq.Suggest(GenreCache.Of(_game) ?? "", _game.Name)).Name
                         : p.Eq == null ? "The preset for the speakers or headphones in use" : SquareEq.Find(p.Eq).About);
@@ -471,7 +498,7 @@ public sealed partial class GameProfileScreen : ListScreen
         if (Host.Settings.ExperimentAdrenalineHook && AdrenalineHook.HasAmdGraphics) AddAmdSection(p);
 
         AddEightRows(); // Experimental (8.0): frame cap, launch options, scripts
-        if (!p.IsEmpty) AddRow("Clear this profile", glyph: "", click: () => { Host.Library.For(_game.Key).Profile = null; Saved(); });
+        if (!p.IsEmpty) AddRow("Clear this profile", glyph: "\uE74D", click: () => { Host.Library.For(_game.Key).Profile = null; Saved(); });
     }
 
     /// <summary>
@@ -850,12 +877,12 @@ public sealed class SpeedTestScreen : ListScreen
 
     protected override void Build()
     {
-        AddRow(_running ? "Testing…" : "Start test", glyph: "", click: () => _ = RunAsync());
+        AddRow(_running ? "Testing…" : "Start test", glyph: "\uE768", click: () => _ = RunAsync());
         if (_status != null) AddNote(_status);
         AddHeader("Results");
-        AddRow("Ping", _ping, "");
-        AddRow("Download", _down, "");
-        AddRow("Upload", _up, "");
+        AddRow("Ping", _ping, "\uE916");
+        AddRow("Download", _down, "\uE896");
+        AddRow("Upload", _up, "\uE898");
         AddNote("Measured against public speed-test servers (Cloudflare first, with others as a fallback). " +
                 "The test can use a few hundred MB on a fast connection, so avoid it on a metered one.");
     }
@@ -934,10 +961,10 @@ public sealed class ControllerTestScreen : Screen
         }
 
         var actions = new StackPanel { Width = 420, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
-        _first = Ui.Row("Rumble test: light", glyph: "");
+        _first = Ui.Row("Rumble test: light", glyph: "\uE7FC");
         _first.Click += (_, _) => Host.RumbleTest(35);
         actions.Children.Add(_first);
-        var strong = Ui.Row("Rumble test: strong", glyph: "");
+        var strong = Ui.Row("Rumble test: strong", glyph: "\uE7FC");
         strong.Click += (_, _) => Host.RumbleTest(100);
         actions.Children.Add(strong);
 
@@ -1042,6 +1069,7 @@ public sealed class ControllerTestScreen : Screen
 /// <summary>The game stores installed on this PC, and a way to get the others.</summary>
 public sealed class StoresScreen : GridScreen
 {
+    protected override bool UsesWeb => true; // 9.2.7: says so in the footer when offline
     /// <summary>ubiquity: the page is laid out like its home screen (see <see cref="BuildShowcase"/>).</summary>
     private readonly bool _cine = !Switch2Pages.On && Looks.Current.Id is "ubiquity" or "aniki" or "solaris" or "orbit";
     /// <summary>SquareDeck: labeled rows ("Stores", "More") with no big space at the top, like a handheld's library.</summary>
@@ -1071,7 +1099,7 @@ public sealed class StoresScreen : GridScreen
     {
         if (!_s2) return;
         _s2Scroll.Content = _s2Rows;
-        ReplaceBody(Switch2Pages.Shell(_s2Nav, _s2Scroll));
+        ReplaceBody(Switch2Pages.Shell(_s2Nav, _s2Scroll, drawer: false, keepNav: true)); // 9.2.6: its sections stay open (no fold-away blade)
         UseSwitch2Chrome("Stores", "\uE719");
     }
 
@@ -1539,7 +1567,7 @@ public sealed class AddStoresScreen : ListScreen
         foreach (var store in _missing)
         {
             var s = store;
-            AddRow(s.Name, "Not installed", "", click: () => Install(s));
+            AddRow(s.Name, "Not installed", "\uE896", click: () => Install(s));
         }
     }
 
@@ -1603,11 +1631,11 @@ public sealed class BackupScreen : ListScreen
         AddNote("A backup holds your settings, favorites, categories, ratings, notes, custom games, play time, achievements " +
                 "feed and the covers you chose yourself. Downloaded artwork is left out because it can be fetched again. " +
                 "The file includes your API keys, so keep it private.");
-        AddRow("Back up now…", glyph: "", click: BackupNow);
-        AddRow("Restore from a backup…", glyph: "", click: RestoreNow);
+        AddRow("Back up now…", glyph: "\uE74E", click: BackupNow);
+        AddRow("Restore from a backup…", glyph: "\uE777", click: RestoreNow);
 
         AddHeader("Automatic");
-        AddRow("Back up to a folder every time the launcher closes", s.BackupFolder.Length > 0 ? s.BackupFolder : "Off", "", click: ChooseAuto);
+        AddRow("Back up to a folder every time the launcher closes", s.BackupFolder.Length > 0 ? s.BackupFolder : "Off", "\uE8B7", click: ChooseAuto);
         AddNote("Pick a folder that syncs (OneDrive, Dropbox…) to keep a copy off this PC. One file is kept and replaced each time.");
     }
 

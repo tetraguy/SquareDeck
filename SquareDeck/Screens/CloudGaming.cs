@@ -440,7 +440,6 @@ public sealed class CloudCorner : Window
         _panel.ShowPanel();
     }
 
-    public bool PanelOpen => _panel.IsOpen;
 
     /// <summary>The controller while the panel is open: left / right, A and B (others go to the game as usual).</summary>
     public void PanelInput(Gamepad.RawState raw) => _panel.Input(raw);

@@ -1005,12 +1005,6 @@ public static partial class LightFx
         return la >= lb ? Mix(a, b, 0.2) : Mix(b, a, 0.2);
     }
 
-    /// <summary>The effects with a four-zone version of their own (all of the eight-LED ones, as of 9.0.12).</summary>
-    public static bool HasFourZoneVersion(string mode)
-    {
-        if (!Native8.Contains(mode)) return true; // drawn for four zones in the first place
-        return Frame4Modes.Contains(mode);
-    }
 
     private static readonly HashSet<string> Frame4Modes = new(StringComparer.Ordinal)
     {

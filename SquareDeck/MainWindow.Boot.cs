@@ -79,8 +79,12 @@ public partial class MainWindow
         };
         bubble.SetResourceReference(Border.BackgroundProperty, "DialogBrush");
         bubble.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+        // 9.2.5: measured in the font it will be shown in. Out of the window it was measured in the default font, so with a
+        // style whose font is wider the bubble came out too narrow and the waving hand at its end was cut off.
+        System.Windows.Documents.TextElement.SetFontFamily(bubble, FontFamily);
+        System.Windows.Documents.TextElement.SetFontStretch(bubble, FontStretch);
         bubble.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        double width = bubble.DesiredSize.Width + 24; // room for the shadow
+        double width = Math.Ceiling(bubble.DesiredSize.Width) + 28; // room for the shadow
 
         // Just right of the picture, centred on it, above everything in the top bar.
         var at = AvatarButton.TranslatePoint(new Point(AvatarButton.ActualWidth, AvatarButton.ActualHeight / 2), RootGrid);

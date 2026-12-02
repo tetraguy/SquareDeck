@@ -98,7 +98,6 @@ public sealed partial class CompanionPlayground
     // ---------------------------------------------------------------- fishing
 
     private readonly DispatcherTimer _fishTimer = new() { Interval = TimeSpan.FromMilliseconds(40) };
-    private bool _fishHooked;
     private string _fishState = "wait"; // wait, bite, show
     private DateTime _fishAt;
     private double _fishWindow;

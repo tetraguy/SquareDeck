@@ -129,7 +129,7 @@ public static class UiSound
             _moveVariants = null;
             if (SoundPacks.Find(string.IsNullOrEmpty(navSet) ? set : navSet) is { } navPack
                 && SoundPacks.ResolveAll(navPack, MoveNames) is { Length: > 1 } takes)
-                _moveVariants = takes.Select(f => { try { return new Clip(File.ReadAllBytes(f)); } catch (Exception) { return null; } })
+                _moveVariants = takes.Select(f => { try { return new Clip(Scale(File.ReadAllBytes(f), VolumePercent / 100.0)); } catch (Exception) { return null; } })
                     .Where(c => c != null).Select(c => c!).ToArray();
             SelectClip = new Clip(sounds.Select);
             BackClip = new Clip(sounds.Back);
@@ -146,8 +146,8 @@ public static class UiSound
         }
         lock (Gate)
         {
-            BatteryLowClip = low == null ? null : new Clip(low);
-            BatteryCriticalClip = critical == null ? null : new Clip(critical);
+            BatteryLowClip = low == null ? null : new Clip(Scale(low, VolumePercent / 100.0));
+            BatteryCriticalClip = critical == null ? null : new Clip(Scale(critical, VolumePercent / 100.0));
         }
         // The "from the sound pack" game-start chime follows whichever pack is now selected.
         if (_chimeId == "pack") SetLaunchChime(_chimeId, _chimeFile);
@@ -209,6 +209,9 @@ public static class UiSound
         var toast = Notes(420, 0.20, 783.99, 1046.5);
         var page = Tone(new[] { (698.46 * pitch, 698.46 * pitch, (int)(45 * length)), (1046.5 * pitch, 1046.5 * pitch, (int)(80 * length)) }, 0.18 * volume, wave);
 
+        // Made at the right loudness already: Scale leaves these alone.
+        foreach (var made in new[] { move, select, back, error, startup, toast, page }) Scaled.AddOrUpdate(made, true);
+
         if (set == "custom" && !string.IsNullOrWhiteSpace(folder))
         {
             move = FromFile(folder, "move.wav") ?? move;
@@ -234,7 +237,85 @@ public static class UiSound
             startup = SoundPacks.ReadSound(pack, "Startup.wav", "startup.wav") ?? startup;
             packLaunch = SoundPacks.ReadSound(pack, "deck_ui_launch_game.wav");
         }
+        // 9.1.6: Loudness applies to sound packs and your own WAV files too (it used to change only the built-in sets,
+        // so with a style's pack navigation sound the setting seemed to do nothing). The built-in ones are already scaled.
+        if (set == "custom" || packLaunch != null || SoundPacks.Find(set) != null)
+        {
+            double f = VolumePercent / 100.0;
+            move = Scale(move, f); select = Scale(select, f); back = Scale(back, f); error = Scale(error, f);
+            startup = Scale(startup, f); toast = Scale(toast, f); page = Scale(page, f);
+            if (packLaunch != null) packLaunch = Scale(packLaunch, f);
+        }
         return new SoundBytes(move, select, back, error, startup, toast, page, packLaunch);
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], object> Scaled = new();
+
+    /// <summary>
+    /// A WAV file at <paramref name="factor"/> of its loudness (PCM 8, 16, 24 or 32 bit, or 32-bit float). A sound that's
+    /// already been scaled (the built-in ones, made at the right loudness) or one it can't read comes back as it was.
+    /// </summary>
+    internal static byte[] Scale(byte[] data, double factor)
+    {
+        if (factor >= 0.999 || data.Length < 44 || Scaled.TryGetValue(data, out _)) return data;
+        try
+        {
+            if (data[0] != 'R' || data[1] != 'I' || data[2] != 'F' || data[3] != 'F' || data[8] != 'W') return data;
+            int format = 0, bits = 0, pos = 12;
+            while (pos + 8 <= data.Length)
+            {
+                int size = BitConverter.ToInt32(data, pos + 4);
+                if (size < 0) return data;
+                string id = System.Text.Encoding.ASCII.GetString(data, pos, 4);
+                if (id == "fmt " && pos + 8 + 16 <= data.Length)
+                {
+                    format = BitConverter.ToUInt16(data, pos + 8);
+                    bits = BitConverter.ToUInt16(data, pos + 22);
+                    if (format == 0xFFFE && size >= 40 && pos + 8 + 26 <= data.Length) format = BitConverter.ToUInt16(data, pos + 8 + 24); // extensible: its sub-format
+                }
+                else if (id == "data")
+                {
+                    if (format is not (1 or 3)) return data;
+                    var copy = (byte[])data.Clone();
+                    int start = pos + 8, end = Math.Min(data.Length, start + size);
+                    switch (bits)
+                    {
+                        case 8:
+                            for (int i = start; i < end; i++) copy[i] = (byte)Math.Clamp((int)Math.Round((data[i] - 128) * factor) + 128, 0, 255);
+                            break;
+                        case 16 when format == 1:
+                            for (int i = start; i + 1 < end; i += 2)
+                            {
+                                short v = (short)Math.Clamp(Math.Round(BitConverter.ToInt16(data, i) * factor), short.MinValue, short.MaxValue);
+                                copy[i] = (byte)v; copy[i + 1] = (byte)(v >> 8);
+                            }
+                            break;
+                        case 24 when format == 1:
+                            for (int i = start; i + 2 < end; i += 3)
+                            {
+                                int v = (data[i] | data[i + 1] << 8 | (sbyte)data[i + 2] << 16);
+                                v = (int)Math.Clamp(Math.Round(v * factor), -8388608, 8388607);
+                                copy[i] = (byte)v; copy[i + 1] = (byte)(v >> 8); copy[i + 2] = (byte)(v >> 16);
+                            }
+                            break;
+                        case 32 when format == 1:
+                            for (int i = start; i + 3 < end; i += 4)
+                                BitConverter.TryWriteBytes(copy.AsSpan(i, 4), (int)Math.Clamp(Math.Round(BitConverter.ToInt32(data, i) * factor), int.MinValue, int.MaxValue));
+                            break;
+                        case 32 when format == 3:
+                            for (int i = start; i + 3 < end; i += 4)
+                                BitConverter.TryWriteBytes(copy.AsSpan(i, 4), (float)(BitConverter.ToSingle(data, i) * factor));
+                            break;
+                        default: return data;
+                    }
+                    Scaled.AddOrUpdate(copy, true);
+                    return copy;
+                }
+                pos += 8 + size + (size & 1);
+            }
+        }
+        catch (Exception) { }
+        return data;
     }
 
     private static readonly string[] MoveNames = { "deck_ui_navigation.wav", "deck_ui_misc_10.wav", "deck_ui_typing.wav" };

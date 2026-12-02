@@ -95,7 +95,17 @@ public static class SquareEq
         ("speakers", "The Ally's speakers", "allyplus"), ("headphones", "Headphones and Bluetooth", "flat"), ("tv", "TV or monitor", "flat"),
     };
 
-    public static bool On => Labs.On(Lab);
+    /// <summary>
+    /// On unless switched off on its page (9.2.0). The feature itself is always available now (it left Experimental), so
+    /// its own switch is what turns the sound shaping off: "eq.on", on to start with.
+    /// </summary>
+    public static bool On => Labs.On(Lab) && Enabled;
+
+    public static bool Enabled
+    {
+        get => Labs.Get("eq.on", "1") == "1";
+        set => Labs.Put("eq.on", value ? "1" : "0");
+    }
 
     // ---------------------------------------------------------------- presets of your own
 
@@ -263,7 +273,7 @@ public static class SquareEq
     public static async Task<string> DownloadInstallerAsync(IProgress<double> progress, CancellationToken token)
     {
         string path = Path.Combine(Path.GetTempPath(), "SquareDeck-EqualizerAPO-x64-1.4.2.exe");
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        using var http = Net.Client(TimeSpan.FromMinutes(10));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/" + Updater.Current);
         using var response = await http.GetAsync(InstallerUrl, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();

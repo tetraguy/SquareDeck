@@ -637,6 +637,22 @@ public sealed class QuickMenuWindow : Window
         return new Cell { Box = box, Glyph = g, Label = l, Value = v, Run = run, On = on, Text = text, Confirm = confirm, Danger = danger, BaseLabel = label };
     }
 
+    /// <summary>A game in the Switch game strip: its cover with the name under it.</summary>
+    private Cell MakeGameCell(string key, string name)
+    {
+        var cell = MakeCell("\uE7FC", name, () => Then(() => _host.QuickMenuSwitchTo(key), 120, restore: false));
+        cell.Label.FontSize = 12;
+        cell.Label.Margin = new Thickness(0, 6, 0, 0);
+        cell.Glyph.Visibility = Visibility.Collapsed;
+        var cover = new Border { Width = 62, Height = 62, CornerRadius = new CornerRadius(10), ClipToBounds = true, Background = new SolidColorBrush(_off), HorizontalAlignment = HorizontalAlignment.Center };
+        if (_host.QuickMenuCover(key) is { } picture)
+            cover.Child = new Image { Source = picture, Stretch = Stretch.UniformToFill };
+        else cover.Child = new TextBlock { Text = "\uE7FC", FontFamily = IconFont, FontSize = 26, Foreground = new SolidColorBrush(_subtle), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        cover.Clip = new RectangleGeometry(new Rect(0, 0, 62, 62), 10, 10);
+        if (cell.Box.Child is StackPanel stack) { stack.Margin = new Thickness(4, 0, 4, 0); stack.Children.Insert(0, cover); }
+        return cell;
+    }
+
     private void Row(double height, params Cell[] cells) { if (cells.Length > 0) _list.Add(new CellRow(this, cells, height)); }
 
     /// <summary>Lays cells out in rows of <paramref name="per"/>.</summary>
@@ -686,6 +702,13 @@ public sealed class QuickMenuWindow : Window
         _list.Add(new Static(card, Detail));
 
         Row(96, MakeCell("\uE768", "Resume", () => CloseMenu(), tall: true), MakeCell("\uE80F", "SquareDeck", () => Then(() => _host.QuickMenuAction("home"), 120, restore: false), tall: true));
+        // 9.2.7: the last games you played, a press away.
+        var recent = _host.QuickMenuRecentGames();
+        if (recent.Count > 0)
+        {
+            Header("Switch game");
+            Row(118, recent.Select(g => MakeGameCell(g.Key, g.Name)).ToArray());
+        }
         Row(88, MakeCell("\uE722", "Screenshot", () => Then(() => _host.QuickMenuAction("screenshot"), 350)),
                 MakeCell("\uE7C8", "Record", () => Then(() => _host.QuickMenuAction("record"), 350)),
                 MakeCell("\uE765", "Keyboard", () => Then(() => _host.QuickMenuAction("keyboard"), 200)));

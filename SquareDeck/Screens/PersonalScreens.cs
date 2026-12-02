@@ -75,7 +75,7 @@ public sealed class ThemeScreen : ListScreen
         if (!s.UiSounds) AddNote("Interface sounds are currently turned off in Settings.");
     }
 
-    private static string WallpaperLabel(string setting)
+    internal static string WallpaperLabel(string setting)
     {
         if (string.IsNullOrEmpty(setting)) return "None";
         if (setting.StartsWith("preset:", StringComparison.Ordinal) && int.TryParse(setting[7..], out var i) &&
