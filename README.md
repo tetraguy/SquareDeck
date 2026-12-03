@@ -79,8 +79,7 @@ Ally X and Xbox Ally X20.
   you left off. Suspended games wait on Home with a Suspended badge (A resumes, View quits), and you can suspend from
   a game's options, the Game Bar widget or when starting another game. Their memory moves to the page file, so the
   next game gets the RAM; the oldest are asked to close if it needs more. Lasts through sleep, not a restart, and isn't
-  offered for games with anti-cheat. On by default (Settings > Gaming > While playing turns it off). Inspired by
-  [Scarlett](https://github.com/Eltarras/scarlett) (MIT).
+  offered for games with anti-cheat.
 - **Wishlist and sales**: your Steam wishlist and watched games with prices, discounts and the lowest price seen, a
   notification when one goes on sale, and a month-view release calendar.
 - **Library care**: move games between drives, a storage advisor, install-time estimates, overnight downloads, a
