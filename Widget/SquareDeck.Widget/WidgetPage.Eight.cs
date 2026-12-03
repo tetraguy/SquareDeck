@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Windows.Data.Json;
@@ -28,8 +28,8 @@ namespace SquareDeck.Widget
 
         private static readonly Color AmberColor = Color.FromArgb(255, 0xFF, 0xB0, 0x3B);
 
-        private static readonly string[] CardIds = { "game", "media", "power", "live", "ally", "notes", "launch", "favorites", "quick" };
-        private static readonly string[] CardNames = { "Game", "Now playing", "Power", "Live", "ROG Ally", "Game notes", "Launch", "Favorites", "Quick" };
+        private static readonly string[] CardIds = { "game", "media", "power", "live", "ally", "notes", "launch", "favorites", "resume", "quick" };
+        private static readonly string[] CardNames = { "Game", "Now playing", "Power", "Live", "ROG Ally", "Game notes", "Launch", "Favorites", "Quick Resume", "Quick" };
 
         private Border CardOf(string id)
         {
@@ -83,6 +83,7 @@ namespace SquareDeck.Widget
             BuildNotes(cards);
             BuildLaunch(cards);
             BuildFavorites(cards);
+            BuildQuickResume(cards); // 9.4.3
             BuildHeaderExtras();
             BuildEditor();
             // The Quick card stays last, as before.
@@ -556,6 +557,7 @@ namespace SquareDeck.Widget
         {
             if (type == "apps") ApplyApps(m);
             else if (type == "favorites") ApplyFavorites(m);
+            else if (type == "quickresume") ApplyQuickResume(m);
             else if (type == "theme") ApplyTheme(m);
             else if (type == "companion") ApplyCompanionImage(m);
         }
@@ -662,6 +664,10 @@ namespace SquareDeck.Widget
                 ShowCard("favorites", _labs.Contains("wfavorites"));
                 string favKey = _labs.Contains("wfavorites") ? Str(s, "favkey") : null;
                 if (favKey != null && favKey != _favAsked) { _favAsked = favKey; _link.Send("favorites"); }
+                // 9.4.3: Quick Resume (the card is turned on in SquareDeck's Widget cards, off to start with).
+                string qrKey = Str(s, "qrkey");
+                ShowCard("resume", qrKey != null);
+                if (qrKey != null && qrKey != _qrAsked) { _qrAsked = qrKey; _link.Send("quickresume"); }
             });
 
             // Layout: order and hidden cards.
@@ -886,6 +892,108 @@ namespace SquareDeck.Widget
             var m = new JsonObject();
             m["op"] = JsonValue.CreateStringValue("favlaunch");
             m["key"] = JsonValue.CreateStringValue(key);
+            _link.Send(m);
+        }
+
+        // ---- 9.4.3: Quick Resume, the suspended games, each a press away from picking up where you left off
+
+        private StackPanel _qrRow;
+        private TextBlock _qrEmpty, _qrAskText;
+        private Grid _qrAsk;
+        private Button _qrAskGo;
+        private string _qrAsked = "", _qrPendingKey = "";
+        private int _qrRound;
+
+        private void BuildQuickResume(StackPanel cards)
+        {
+            var body = new StackPanel();
+            _qrRow = new StackPanel { Orientation = Orientation.Horizontal };
+            body.Children.Add(new ScrollViewer
+            {
+                Content = _qrRow, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 0, 10)
+            });
+            _qrEmpty = new TextBlock { Text = "No suspended games. Suspend a game (Suspend game, on the Game card) and it waits here.", FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Subtle), Visibility = Visibility.Collapsed, Margin = new Thickness(2, 4, 2, 6) };
+            body.Children.Add(_qrEmpty);
+
+            // Another game running: suspend it first (asked here).
+            _qrAsk = new Grid { Visibility = Visibility.Collapsed, Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 4, 0, 4), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Color.FromArgb(0x2E, 0xFF, 0xB0, 0x30)) };
+            var ask = new StackPanel();
+            _qrAskText = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Colors.White) };
+            ask.Children.Add(_qrAskText);
+            var buttons = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            buttons.ColumnDefinitions.Add(new ColumnDefinition());
+            buttons.ColumnDefinitions.Add(new ColumnDefinition());
+            _qrAskGo = new Button { Style = DeckButton, Content = "Suspend and resume", HorizontalAlignment = HorizontalAlignment.Stretch, Height = 40, Margin = new Thickness(0, 0, 4, 0) };
+            _qrAskGo.Click += (s, e) => { _qrAsk.Visibility = Visibility.Collapsed; SendQrResume(_qrPendingKey, true); };
+            buttons.Children.Add(_qrAskGo);
+            var cancel = new Button { Style = DeckButton, Content = "Keep playing", HorizontalAlignment = HorizontalAlignment.Stretch, Height = 40, Margin = new Thickness(4, 0, 0, 0) };
+            cancel.Click += (s, e) => _qrAsk.Visibility = Visibility.Collapsed;
+            Grid.SetColumn(cancel, 1);
+            buttons.Children.Add(cancel);
+            ask.Children.Add(buttons);
+            _qrAsk.Children.Add(ask);
+            body.Children.Add(_qrAsk);
+            AddCard(cards, "resume", "\uE769", "Quick Resume", body);
+        }
+
+        private async void ApplyQuickResume(JsonObject m)
+        {
+            int round = ++_qrRound;
+            _qrRow.Children.Clear();
+            var list = Arr(m, "games");
+            _qrEmpty.Visibility = list == null || list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (list == null) return;
+            foreach (var v in list)
+            {
+                if (v.ValueType != JsonValueType.Object) continue;
+                var g = v.GetObject();
+                string key = Str(g, "key") ?? "", name = Str(g, "name") ?? "";
+                var face = new Grid { Width = 84, Height = 84 };
+                face.Children.Add(new Border { CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF)) });
+                face.Children.Add(new TextBlock { Text = name, FontSize = 11, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(6), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Subtle) });
+                var art = new Border { CornerRadius = new CornerRadius(10) };
+                face.Children.Add(art);
+                var badge = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(5, 1, 6, 2), Margin = new Thickness(4), Background = new SolidColorBrush(Color.FromArgb(0xB8, 0, 0, 0)), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+                var badgeRow = new StackPanel { Orientation = Orientation.Horizontal };
+                badgeRow.Children.Add(new TextBlock { Text = "\uE769", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 3, 0), Foreground = new SolidColorBrush(Colors.White) });
+                badgeRow.Children.Add(new TextBlock { Text = "Suspended", FontSize = 9, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White) });
+                badge.Child = badgeRow;
+                face.Children.Add(badge);
+                var b = new Button
+                {
+                    Style = DeckButton, Content = face, Width = 92, Height = 92, Padding = new Thickness(4), Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(14),
+                    Background = new SolidColorBrush(Colors.Transparent)
+                };
+                b.GotFocus += (s, e) => b.StartBringIntoView();
+                b.Click += (s, e) => QuickResumeChosen(key, name);
+                _qrRow.Children.Add(b);
+                var cover = await Decode(Str(g, "cover"));
+                if (round != _qrRound) return; // a newer list has taken over
+                if (cover != null) art.Background = new ImageBrush { ImageSource = cover, Stretch = Stretch.UniformToFill };
+            }
+        }
+
+        /// <summary>A suspended game was chosen: resumed, or, while another game runs, asked about first.</summary>
+        private void QuickResumeChosen(string key, string name)
+        {
+            if (!string.IsNullOrEmpty(_runningName))
+            {
+                _qrPendingKey = key;
+                _qrAskText.Text = _runningName + " is running. Suspend it and resume " + name + "?";
+                _qrAsk.Visibility = Visibility.Visible;
+                _qrAskGo.Focus(FocusState.Programmatic);
+                return;
+            }
+            SendQrResume(key, false);
+        }
+
+        private void SendQrResume(string key, bool suspendRunning)
+        {
+            var m = new JsonObject();
+            m["op"] = JsonValue.CreateStringValue("qrresume");
+            m["key"] = JsonValue.CreateStringValue(key);
+            m["suspend"] = JsonValue.CreateBooleanValue(suspendRunning);
             _link.Send(m);
         }
     }

@@ -1,4 +1,4 @@
-namespace SquareDeck.Services;
+﻿namespace SquareDeck.Services;
 
 /// <summary>One whole-app layout (Settings > Home screen > UI layout, and the Layout step of setup).</summary>
 /// <param name="Library">The Game library layout that goes with it (LibraryScreen.Layouts).</param>
@@ -44,7 +44,12 @@ public static class UiLayouts
     }
 
     /// <summary>Whether game logos take the place of names now (the layout's default, or Settings > Themes).</summary>
-    public static bool LogosOn(Settings s) => LogosByDefault ? LayoutLogos : s.GameLogos;
+    /// 9.4.2: Cinema's big title is always the game's logo, and the name over the highlighted tile is always the name (the
+    /// logo is already on screen twice there). The "Game logos instead of names" setting is gone; Classic shows names.
+    public static bool LogosOn(Settings s) => LogosByDefault;
+
+    /// <summary>9.4.2: the name over the highlighted tile stays the game's name in every layout (no logo in its place).</summary>
+    public static bool TileLogos => false;
 
     /// <summary>The layout in use (Settings > Home screen > UI layout; out of Experimental since 9.0.33, Classic to start with).</summary>
     /// <summary>
@@ -86,14 +91,15 @@ public static class UiLayouts
         bool changed = id != Current;
         Labs.Put("uilayout.id", id);
         if (!changed) return;
-        if (id == "classic") { if (s.GameLogos) { s.GameLogos = false; s.Save(); } }
-        else LayoutLogos = true;
+        // 9.4.2: logos follow the layout alone now (Cinema's big title), so there's nothing to switch here.
+        // 9.4.2: a new layout starts with the Game library and Settings as they are; turn "follow the layout" on to change them.
+        PagesFollow = false;
     }
 
     /// <summary>Whether the Game library and Settings take the layout's arrangement (on unless turned off on its page).</summary>
     public static bool PagesFollow
     {
-        get => Labs.Get("uilayout.follow", "1") == "1";
+        get => Labs.Get("uilayout.follow", "0") == "1"; // 9.4.2: off by default
         set => Labs.Put("uilayout.follow", value ? "1" : "0");
     }
 

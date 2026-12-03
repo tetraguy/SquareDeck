@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -73,7 +73,7 @@ public sealed partial class ExplorerScreen : Screen
         _sidebar.SetResourceReference(Border.BorderThicknessProperty, "PanelStrokeThickness");
         var sideDock = new DockPanel();
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 10) };
-        var brandIcon = Ui.Text("", 20, "AccentBrush");
+        var brandIcon = Ui.Text("\uE8B7", 20, "AccentBrush");
         brandIcon.FontFamily = Ui.IconFont;
         brand.Children.Add(brandIcon);
         var brandText = Ui.Text("Explorer", 19, "FgBrush", bold: true);
@@ -100,14 +100,14 @@ public sealed partial class ExplorerScreen : Screen
 
         // Top bar: sidebar, back, up, path, filter, grid/list, menu.
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10), LastChildFill = true };
-        top.Children.Add(DockTo(IconButton("", "Show or hide the sidebar", ToggleSidebar), System.Windows.Controls.Dock.Left));
-        top.Children.Add(DockTo(IconButton("", "Back", GoBack), System.Windows.Controls.Dock.Left));
-        top.Children.Add(DockTo(IconButton("", "Up one level", GoUp), System.Windows.Controls.Dock.Left));
-        top.Children.Add(DockTo(IconButton("", "Menu", () => _ = MainMenuAsync()), System.Windows.Controls.Dock.Right));
+        top.Children.Add(DockTo(IconButton("\uE700", "Show or hide the sidebar", ToggleSidebar), System.Windows.Controls.Dock.Left));
+        top.Children.Add(DockTo(IconButton("\uE72B", "Back", GoBack), System.Windows.Controls.Dock.Left));
+        top.Children.Add(DockTo(IconButton("\uE74A", "Up one level", GoUp), System.Windows.Controls.Dock.Left));
+        top.Children.Add(DockTo(IconButton("\uE712", "Menu", () => _ = MainMenuAsync()), System.Windows.Controls.Dock.Right));
         var view = IconButton("", "Grid or list", ToggleView);
         view.Content = _viewGlyph;
         top.Children.Add(DockTo(view, System.Windows.Controls.Dock.Right));
-        top.Children.Add(DockTo(IconButton("", "Filter this folder", () => _ = PromptFilterAsync()), System.Windows.Controls.Dock.Right));
+        top.Children.Add(DockTo(IconButton("\uE721", "Filter this folder", () => _ = PromptFilterAsync()), System.Windows.Controls.Dock.Right));
         var crumbBox = new Border { CornerRadius = new CornerRadius(12), Margin = new Thickness(6, 0, 6, 0), Height = 48, Child = _crumbScroll };
         crumbBox.SetResourceReference(Border.BackgroundProperty, "CircleBrush");
         _crumbScroll.Content = _crumbs;
@@ -247,6 +247,7 @@ public sealed partial class ExplorerScreen : Screen
                     return true;
                 }
                 if (RecycleBin.Is(_folder)) _ = RecycleActionsAsync(focused);
+                else if (CanPasteHere) _ = PasteAsync(_folder!); // 9.4.2: after Copy or Cut, X pastes into this folder
                 else if (focused != null || _checked.Count > 0) _ = ActionsAsync(focused);
                 return true;
             case NavAction.Y:
@@ -429,7 +430,7 @@ public sealed partial class ExplorerScreen : Screen
     private void Show(string? error = null)
     {
         bool grid = _settings.ExplorerView == "grid";
-        _viewGlyph.Text = grid ? "" : ""; // shows what you'd switch to
+        _viewGlyph.Text = grid ? "\uE8FD" : "\uE80A"; // shows what you'd switch to
         _gridPanel.Children.Clear();
         _listPanel.Children.Clear();
         _shown.Clear();
@@ -491,7 +492,7 @@ public sealed partial class ExplorerScreen : Screen
         var grid = new Grid { Width = TileW - 16, Height = TileH - 16 };
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(84) });
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var placeholder = Ui.Text(entry.IsFolder ? "" : "", 44, "SubtleBrush");
+        var placeholder = Ui.Text(entry.IsFolder ? "\uE8B7" : "\uE8A5", 44, "SubtleBrush");
         placeholder.FontFamily = Ui.IconFont;
         placeholder.HorizontalAlignment = HorizontalAlignment.Center;
         placeholder.VerticalAlignment = VerticalAlignment.Center;
@@ -529,7 +530,7 @@ public sealed partial class ExplorerScreen : Screen
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
-        var placeholder = Ui.Text(entry.IsFolder ? "" : "", 22, "SubtleBrush");
+        var placeholder = Ui.Text(entry.IsFolder ? "\uE8B7" : "\uE8A5", 22, "SubtleBrush");
         placeholder.FontFamily = Ui.IconFont;
         placeholder.HorizontalAlignment = HorizontalAlignment.Center;
         placeholder.VerticalAlignment = VerticalAlignment.Center;
@@ -564,7 +565,7 @@ public sealed partial class ExplorerScreen : Screen
 
     private static Border CheckBadge(double size)
     {
-        var mark = Ui.Text("", size / 2, "BgBrush");
+        var mark = Ui.Text("\uE73E", size / 2, "BgBrush");
         mark.FontFamily = Ui.IconFont;
         mark.HorizontalAlignment = HorizontalAlignment.Center;
         mark.VerticalAlignment = VerticalAlignment.Center;
@@ -611,7 +612,7 @@ public sealed partial class ExplorerScreen : Screen
 
             var card = new StackPanel { Width = 300, Margin = new Thickness(6) };
             var head = new StackPanel { Orientation = Orientation.Horizontal };
-            var glyph = Ui.Text(drive.DriveType == DriveType.Removable ? "" : drive.DriveType == DriveType.Network ? "" : "", 34, "AccentBrush");
+            var glyph = Ui.Text(drive.DriveType == DriveType.Removable ? "\uE88E" : drive.DriveType == DriveType.Network ? "\uE8CE" : "\uEDA2", 34, "AccentBrush");
             glyph.FontFamily = Ui.IconFont;
             head.Children.Add(glyph);
             var names = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -692,7 +693,7 @@ public sealed partial class ExplorerScreen : Screen
             _crumbs.Children.Add(b);
             if (!last)
             {
-                var sep = Ui.Text("", 10, "SubtleBrush");
+                var sep = Ui.Text("\uE76C", 10, "SubtleBrush");
                 sep.FontFamily = Ui.IconFont;
                 sep.VerticalAlignment = VerticalAlignment.Center;
                 _crumbs.Children.Add(sep);
@@ -723,13 +724,13 @@ public sealed partial class ExplorerScreen : Screen
     {
         _nav.Children.Clear();
         Section("QUICK ACCESS");
-        Nav("", "Home", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-        Nav("", "Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
-        Nav("", "Downloads", System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"));
-        Nav("", "Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
-        Nav("", "Pictures", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));
-        Nav("", "Music", Environment.GetFolderPath(Environment.SpecialFolder.MyMusic));
-        Nav("", "Videos", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
+        Nav("\uE8FC", "Home", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        Nav("\uE7F4", "Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+        Nav("\uE896", "Downloads", System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"));
+        Nav("\uE8A5", "Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+        Nav("\uEB9F", "Pictures", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));
+        Nav("\uE8D6", "Music", Environment.GetFolderPath(Environment.SpecialFolder.MyMusic));
+        Nav("\uE714", "Videos", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
         Nav("\uE74D", "Recycle Bin", RecycleBin.Key);
         // SquareDeck's own Task Manager (apps, processes, performance), as in Settings.
         Nav("\uE9D9", "Task Manager", null, open: () => Host.Push(new TaskManagerScreen()));
@@ -738,12 +739,12 @@ public sealed partial class ExplorerScreen : Screen
         if (pins.Count > 0)
         {
             Section("PINNED");
-            foreach (var pin in pins) Nav("", System.IO.Path.GetFileName(pin.TrimEnd('\\')) is { Length: > 0 } n ? n : pin, pin);
+            foreach (var pin in pins) Nav("\uE718", System.IO.Path.GetFileName(pin.TrimEnd('\\')) is { Length: > 0 } n ? n : pin, pin);
         }
 
         BuildNetworkSidebar();
         Section("DRIVES");
-        Nav("", "This PC", null);
+        Nav("\uE7F8", "This PC", null);
         foreach (var drive in DriveInfo.GetDrives())
         {
             try
@@ -751,7 +752,7 @@ public sealed partial class ExplorerScreen : Screen
                 if (!drive.IsReady) continue;
                 double used = drive.TotalSize > 0 ? 1 - (double)drive.AvailableFreeSpace / drive.TotalSize : 0;
                 string label = (string.IsNullOrWhiteSpace(drive.VolumeLabel) ? DriveName(drive) : drive.VolumeLabel) + $" ({drive.Name.TrimEnd('\\')})";
-                Nav("", label, drive.RootDirectory.FullName, used, $"{SystemStats.Bytes(drive.AvailableFreeSpace)} free of {SystemStats.Bytes(drive.TotalSize)}");
+                Nav("\uEDA2", label, drive.RootDirectory.FullName, used, $"{SystemStats.Bytes(drive.AvailableFreeSpace)} free of {SystemStats.Bytes(drive.TotalSize)}");
             }
             catch (Exception) { }
         }
@@ -807,6 +808,7 @@ public sealed partial class ExplorerScreen : Screen
 
     private void UpdateStatus()
     {
+        UpdatePasteHint(); // 9.4.2: X reads Paste or Actions for the folder you're in
         var parts = new List<string>();
         if (_folder == null) parts.Add("This PC");
         else
@@ -816,7 +818,7 @@ public sealed partial class ExplorerScreen : Screen
             if (_filter.Length > 0) parts.Add($"filtered by \"{_filter}\"");
         }
         if (_checked.Count > 0) parts.Add($"{_checked.Count} selected");
-        if (_clipboard.Count > 0) parts.Add($"{(_clipboardIsCut ? "Moving" : "Copying")} {_clipboard.Count} (paste from the menu)");
+        if (_clipboard.Count > 0) parts.Add($"{(_clipboardIsCut ? "Moving" : "Copying")} {_clipboard.Count} (X to paste)");
         if (FocusedEntry() is { } recycled && RecycleBin.Is(_folder)) parts.Add(RecycleStatus(recycled));
         else if (FocusedEntry() is { } focused && _folder != null)
             parts.Add(focused.IsFolder ? focused.Name : $"{focused.Name}  ·  {focused.TypeText}  ·  {SystemStats.Bytes(focused.Size)}");
@@ -867,7 +869,7 @@ public sealed partial class ExplorerScreen : Screen
         if (_folder == null && focused != null)
         {
             // A drive on This PC.
-            int pick = await Host.AskWithIconsAsync(focused.Name, null, ("Open", ""), ("Open in a new tab", "\uE8A7"), ("Pin to the sidebar", ""), ("Properties", ""));
+            int pick = await Host.AskWithIconsAsync(focused.Name, null, ("Open", "\uE8E5"), ("Open in a new tab", "\uE8A7"), ("Pin to the sidebar", "\uE718"), ("Properties", "\uE946"));
             if (pick == 0) NavigateTo(focused.Path);
             else if (pick == 1) NewTab(focused.Path);
             else if (pick == 2) TogglePin(focused.Path);
@@ -883,26 +885,26 @@ public sealed partial class ExplorerScreen : Screen
         var actions = new List<(string Label, string Glyph, Func<Task> Run)>();
         void Add(string label, string glyph, Action run) => actions.Add((label, glyph, () => { run(); return Task.CompletedTask; }));
 
-        if (single) Add("Open", "", () => Open(first));
+        if (single) Add("Open", "\uE8E5", () => Open(first));
         if (single && first.IsFolder) Add("Open in a new tab", "\uE8A7", () => NewTab(first.Path));
         if (single && !first.IsFolder)
-            Add("Open with…", "", () => ProcessUtil.Open("rundll32.exe", "shell32.dll,OpenAs_RunDLL " + first.Path));
-        Add(_checked.Contains(first.Path) && single ? "Unselect" : "Select", "", () => { foreach (var t in targets) ToggleCheck(t); });
-        Add("Copy", "", () => SetClipboard(targets, cut: false));
-        Add("Cut (to move)", "", () => SetClipboard(targets, cut: true));
+            Add("Open with…", "\uE7AC", () => ProcessUtil.Open("rundll32.exe", "shell32.dll,OpenAs_RunDLL " + first.Path));
+        Add(_checked.Contains(first.Path) && single ? "Unselect" : "Select", "\uE73A", () => { foreach (var t in targets) ToggleCheck(t); });
+        Add("Copy", "\uE8C8", () => SetClipboard(targets, cut: false));
+        Add("Cut (to move)", "\uE8C6", () => SetClipboard(targets, cut: true));
         if (_clipboard.Count > 0 && single && first.IsFolder)
-            actions.Add(($"Paste into \"{first.Name}\"", "", () => PasteAsync(first.Path)));
-        if (single) actions.Add(("Rename", "", () => RenameAsync(first)));
-        actions.Add(("Delete (to the Recycle Bin)", "", () => DeleteAsync(targets)));
-        actions.Add(("Compress to a ZIP file", "", () => RunAsync("Compressing…", () => FileOps.Zip(targets.Select(t => t.Path).ToList(), _folder!))));
+            actions.Add(($"Paste into \"{first.Name}\"", "\uE77F", () => PasteAsync(first.Path)));
+        if (single) actions.Add(("Rename", "\uE8AC", () => RenameAsync(first)));
+        actions.Add(("Delete (to the Recycle Bin)", "\uE74D", () => DeleteAsync(targets)));
+        actions.Add(("Compress to a ZIP file", "\uF012", () => RunAsync("Compressing…", () => FileOps.Zip(targets.Select(t => t.Path).ToList(), _folder!))));
         if (single && first.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
-            actions.Add(("Extract here", "", () => RunAsync("Extracting…", () => FileOps.Unzip(first.Path))));
+            actions.Add(("Extract here", "\uE8B7", () => RunAsync("Extracting…", () => FileOps.Unzip(first.Path))));
         if (single && first.IsFolder)
-            Add(IsPinned(first.Path) ? "Unpin from the sidebar" : "Pin to the sidebar", "", () => TogglePin(first.Path));
-        if (single) Add("Copy the path", "", () => CopyPath(first.Path));
-        if (single) Add("Show in Windows Explorer", "", () => ProcessUtil.Open("explorer.exe", "/select,\"" + first.Path + "\""));
+            Add(IsPinned(first.Path) ? "Unpin from the sidebar" : "Pin to the sidebar", "\uE718", () => TogglePin(first.Path));
+        if (single) Add("Copy the path", "\uE71B", () => CopyPath(first.Path));
+        if (single) Add("Show in Windows Explorer", "\uEC50", () => ProcessUtil.Open("explorer.exe", "/select,\"" + first.Path + "\""));
         AddTabActions(actions, targets);
-        actions.Add(("Properties", "", () => PropertiesAsync(targets)));
+        actions.Add(("Properties", "\uE946", () => PropertiesAsync(targets)));
 
         int choice = await Host.AskWithIconsAsync(title, single ? first.TypeText : null, actions.Select(a => (a.Label, a.Glyph)).ToArray());
         if (choice >= 0) await actions[choice].Run();
@@ -915,15 +917,16 @@ public sealed partial class ExplorerScreen : Screen
         if (RecycleBin.Is(_folder)) AddRecycleMenu(actions);
         else if (_folder != null)
         {
-            actions.Add(("New folder", "", NewFolderAsync));
-            if (_clipboard.Count > 0) actions.Add(($"Paste {_clipboard.Count} item{(_clipboard.Count == 1 ? "" : "s")} here", "", () => PasteAsync(_folder)));
-            Add("Select everything", "", () => { foreach (var s in _shown) _checked.Add(s.Entry.Path); RefreshChecks(); });
-            if (_checked.Count > 0) Add("Clear the selection", "", () => { _checked.Clear(); RefreshChecks(); });
+            actions.Add(("New folder", "\uE8F4", NewFolderAsync));
+            if (_clipboard.Count > 0) actions.Add(($"Paste {_clipboard.Count} item{(_clipboard.Count == 1 ? "" : "s")} here", "\uE77F", () => PasteAsync(_folder)));
+            if (_clipboard.Count > 0) Add((_clipboardIsCut ? "Cancel the move" : "Cancel the copy") + " (X back to Actions)", "\uE711", () => { _clipboard.Clear(); UpdateStatus(); UpdatePasteHint(); });
+            Add("Select everything", "\uE8B3", () => { foreach (var s in _shown) _checked.Add(s.Entry.Path); RefreshChecks(); });
+            if (_checked.Count > 0) Add("Clear the selection", "\uE8E6", () => { _checked.Clear(); RefreshChecks(); });
         }
-        actions.Add(("Filter this folder", "", PromptFilterAsync));
-        actions.Add(($"Sort by: {SortLabel()}", "", SortMenuAsync));
-        Add(_settings.ExplorerView == "grid" ? "Show as a list" : "Show as a grid", _settings.ExplorerView == "grid" ? "" : "", ToggleView);
-        Add(_settings.ExplorerShowHidden ? "Hide hidden files" : "Show hidden files", "", () =>
+        actions.Add(("Filter this folder", "\uE721", PromptFilterAsync));
+        actions.Add(($"Sort by: {SortLabel()}", "\uE8CB", SortMenuAsync));
+        Add(_settings.ExplorerView == "grid" ? "Show as a list" : "Show as a grid", _settings.ExplorerView == "grid" ? "\uE8FD" : "\uE80A", ToggleView);
+        Add(_settings.ExplorerShowHidden ? "Hide hidden files" : "Show hidden files", "\uE7B3", () =>
         {
             _settings.ExplorerShowHidden = !_settings.ExplorerShowHidden;
             _settings.Save();
@@ -939,11 +942,11 @@ public sealed partial class ExplorerScreen : Screen
         if (_forward.Count > 0) Add("Forward", "\uE72A", GoForward);
         if (_folder != null && !RecycleBin.Is(_folder))
         {
-            Add(IsPinned(_folder) ? "Unpin this folder" : "Pin this folder to the sidebar", "", () => TogglePin(_folder));
-            if (!NetworkPlaces.IsFtp(_folder)) Add("Open this folder in Windows Explorer", "", () => ProcessUtil.Open("explorer.exe", "\"" + _folder + "\""));
+            Add(IsPinned(_folder) ? "Unpin this folder" : "Pin this folder to the sidebar", "\uE718", () => TogglePin(_folder));
+            if (!NetworkPlaces.IsFtp(_folder)) Add("Open this folder in Windows Explorer", "\uEC50", () => ProcessUtil.Open("explorer.exe", "\"" + _folder + "\""));
         }
         AddNetworkMenu(actions);
-        actions.Add(("Controls", "", ControlsAsync));
+        actions.Add(("Controls", "\uE7FC", ControlsAsync));
 
         int choice = await Host.AskWithIconsAsync("Explorer", _folder ?? "This PC", actions.Select(a => (a.Label, a.Glyph)).ToArray());
         if (choice >= 0) await actions[choice].Run();
@@ -979,6 +982,15 @@ public sealed partial class ExplorerScreen : Screen
         Show();
     }
 
+    /// <summary>9.4.2: something was copied or cut and this is a folder it can go into: X says Paste and pastes here.</summary>
+    private bool CanPasteHere => _clipboard.Count > 0 && _folder != null && !RecycleBin.Is(_folder);
+
+    private const string ActionsHints = "{Select}  Open      {Back}  Back      {Details}  Actions      {Options}  Select      LB  Sidebar      RB  Next tab";
+    private const string PasteHints = "{Select}  Open      {Back}  Back      {Details}  Paste      {Options}  Select      LB  Sidebar      RB  Next tab";
+
+    /// <summary>The footer's X: Paste while something is waiting to be pasted here, Actions otherwise.</summary>
+    private void UpdatePasteHint() => SetHints(CanPasteHere ? PasteHints : ActionsHints);
+
     private void SetClipboard(List<Entry> targets, bool cut)
     {
         _clipboard.Clear();
@@ -987,7 +999,8 @@ public sealed partial class ExplorerScreen : Screen
         _checked.Clear();
         RefreshChecks();
         Host.ShowToast(cut ? "Ready to move" : "Copied", targets.Count == 1 ? targets[0].Name : $"{targets.Count} items",
-            "Open the folder to put them in, then choose Paste from the menu.", "", "info");
+            "Open the folder to put them in, then press X to paste.", "", "info");
+        UpdatePasteHint();
     }
 
     private async Task PasteAsync(string destination)
@@ -998,13 +1011,15 @@ public sealed partial class ExplorerScreen : Screen
         if (NetworkPlaces.IsFtp(destination) || sources.Any(NetworkPlaces.IsFtp))
         {
             await RunAsync(move ? "Moving…" : NetworkPlaces.IsFtp(destination) ? "Uploading…" : "Downloading…", () => FtpTransfer(sources, destination, move));
-            if (move) _clipboard.Clear();
+            _clipboard.Clear(); // 9.4.2: pasted once, X goes back to Actions
             UpdateStatus();
+            UpdatePasteHint();
             return;
         }
         await RunAsync(move ? "Moving…" : "Copying…", () => FileOps.Transfer(sources, destination, move, CancellationToken.None));
-        if (move) _clipboard.Clear();
+        _clipboard.Clear(); // 9.4.2: pasted once, X goes back to Actions
         UpdateStatus();
+        UpdatePasteHint();
     }
 
     private async Task NewFolderAsync()

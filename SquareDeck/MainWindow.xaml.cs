@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
 using System.Windows;
@@ -106,6 +106,14 @@ public partial class MainWindow : Window
         // The keyboard choice from the start (it used to be applied only after a setting changed, so after a restart
         // SquareDeck's own keyboard came back whatever Settings said).
         TouchKeyboard.UseWindows = Settings.TouchKeyboard == "windows";
+        // 9.4.1: on a ROG Ally (or another handheld with its own button pictures) the buttons are drawn as its own by
+        // default: switched to once, then your choice stays.
+        if (!Settings.OemGlyphsDefault941)
+        {
+            Settings.OemGlyphsDefault941 = true;
+            if (OemGlyphs.Available && Settings.GlyphLook is "text" or "default") Settings.GlyphLook = "oem";
+            Settings.Save();
+        }
         Hints.SetLook(Settings.GlyphLook);
         ApplyHintLabels();
         UiSound.Configure(Settings);
@@ -120,6 +128,7 @@ public partial class MainWindow : Window
         InitFullscreenGuard();
         InitPower();
         InitSuspend();
+        InitQuickResume(); // 9.4.3, Experimental
         ApplyUiStyle();
         InitDynamicBackground();
         InitLeanMode();
@@ -196,6 +205,7 @@ public partial class MainWindow : Window
                     });
             }
             StartPriceWatch();
+            StartHltbWarm(); // 9.3.5 (9.4.0): HowLongToBeat kept ready for installed games
             StartStreamPill();
             UpdateCoverDecode(); // 9.2.7: covers are read at the size they're drawn at on this screen
             SizeChanged += (_, _) => UpdateCoverDecode();

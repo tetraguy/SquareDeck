@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -469,7 +469,7 @@ public sealed partial class SettingsScreen
     }
 
     private static readonly (string Id, string Name)[] WidgetCards =
-        { ("game", "Game"), ("live", "Live"), ("ally", "ROG Ally"), ("launch", "Launch"), ("favorites", "Favorites"), ("quick", "Quick") };
+        { ("game", "Game"), ("live", "Live"), ("ally", "ROG Ally"), ("launch", "Launch"), ("favorites", "Favorites"), ("resume", "Quick Resume"), ("quick", "Quick") };
 
     private static string WidgetCardsLabel(Settings s)
     {

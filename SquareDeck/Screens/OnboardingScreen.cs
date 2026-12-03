@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -18,7 +18,7 @@ namespace SquareDeck.Screens;
 ///
 /// 9.0.12, rebuilt for what SquareDeck has become since: Hello (in a few languages, with "Restore from a backup" for a
 /// new PC) → your ROG Ally (who runs the hardware, battery care, and the stick lights, which can now follow the UI
-/// style) → you → a style (Switch, then the Mythical styles in their order, then every other tier, each previewed live
+/// style) → you → a style (all of them: Switch first, then the rest, each previewed live
 /// with its music) → sound (navigation sound, background music, loudness) → home screen (game art, cover shapes and
 /// poses, game art backgrounds, a moving background) → controller → games (Steam, other launchers, and the Experimental
 /// Epic Games and Xbox accounts) → your companion (character, color, name) → extras (the Game Bar widget, updates,
@@ -98,9 +98,39 @@ public sealed class OnboardingScreen : Screen
             case NavAction.RB:
                 Advance();
                 return true;
+            // 9.4.1: Back, Skip setup and Next can be reached with the controller: down past the page's last choice goes
+            // to them, up goes back into the page, and left / right move between them.
+            case NavAction.Down when Keyboard.FocusedElement is DependencyObject d && _stage.IsAncestorOf(d):
+            {
+                var before = Keyboard.FocusedElement;
+                bool moved = (before as UIElement)?.MoveFocus(new TraversalRequest(FocusNavigationDirection.Down)) == true;
+                if (!moved || ReferenceEquals(Keyboard.FocusedElement, before) || Keyboard.FocusedElement is not DependencyObject now || !_stage.IsAncestorOf(now))
+                {
+                    _lastInPage = before as IInputElement;
+                    FooterButton()?.Focus();
+                }
+                return true;
+            }
+            case NavAction.Up when IsFooter(Keyboard.FocusedElement):
+                if (_lastInPage is UIElement { IsVisible: true } back && _stage.IsAncestorOf(back)) back.Focus();
+                else _stage.FindDescendants<Button>().LastOrDefault(b => b.IsVisible && b.Focusable && b.IsEnabled)?.Focus();
+                return true;
+            case NavAction.Left when IsFooter(Keyboard.FocusedElement):
+            case NavAction.Right when IsFooter(Keyboard.FocusedElement):
+            {
+                var row = new[] { _back, _skip, _next }.Where(b => b.IsVisible).ToList();
+                int at = row.IndexOf((Button)Keyboard.FocusedElement!);
+                int to = Math.Clamp(at + (action == NavAction.Right ? 1 : -1), 0, row.Count - 1);
+                row[to].Focus();
+                return true;
+            }
         }
         return false;
     }
+
+    private IInputElement? _lastInPage;
+    private bool IsFooter(IInputElement? e) => e is Button b && (b == _back || b == _skip || b == _next);
+    private Button? FooterButton() => _next.IsVisible ? _next : _skip.IsVisible ? _skip : _back.IsVisible ? _back : null;
 
     private void Advance()
     {
@@ -180,7 +210,10 @@ public sealed class OnboardingScreen : Screen
         foot.Children.Add(pad);
         _back.HorizontalAlignment = HorizontalAlignment.Left;
         _back.VerticalAlignment = VerticalAlignment.Center;
-        _back.Margin = new Thickness(64, 0, 0, 0);
+        // Clear the corner art: the ROG logo is about twice as wide as the pad glyph.
+        pad.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double artWidth = double.IsNaN(pad.Width) ? pad.DesiredSize.Width : pad.Width;
+        _back.Margin = new Thickness(16 + Math.Max(30, artWidth) + 32, 0, 0, 0);
         foot.Children.Add(_back);
         var hints = new HintBar("{Select}  Choose      {LB}  Back      {RB}  Next") { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.8 };
         foot.Children.Add(hints);
@@ -781,12 +814,14 @@ public sealed class OnboardingScreen : Screen
         var mythical = UiStyles.MythicalInOrder().Where(Has).ToList();
         var switchStyle = available.FirstOrDefault(x => x.Id == "switch");
 
-        // Switch (the default) and the first Mythical styles, in their order.
-        var featured = new List<UiStyle>();
-        if (switchStyle != null) featured.Add(switchStyle);
-        featured.AddRange(mythical.Take(8));
-        body.Children.Add(Section("Switch and the Mythical styles"));
-        body.Children.Add(Row(featured));
+        // 9.4.1: every style, so you see everything there is: Switch first, then the richest ones in their usual order, then
+        // the rest. No tiers named (they aren't used any more), and no "Show every style" button.
+        var ordered = new List<UiStyle>();
+        if (switchStyle != null) ordered.Add(switchStyle);
+        ordered.AddRange(mythical.Where(x => x.Id != "switch"));
+        ordered.AddRange(available.Where(x => ordered.All(o => o.Id != x.Id)));
+        body.Children.Add(Section($"All {ordered.Count} styles"));
+        body.Children.Add(Row(ordered));
 
         // Light or dark: Switch lets you choose; the other styles bring their own.
         if (current.Id == "switch")
@@ -799,30 +834,6 @@ public sealed class OnboardingScreen : Screen
                 Host.ApplyLook();
                 ReColor();
             }, "mode"));
-        }
-
-        var shown = featured.Select(x => x.Id).ToHashSet();
-        var moreMythical = mythical.Where(x => !shown.Contains(x.Id)).ToList();
-        var legendary = available.Where(x => !x.Mythical && !shown.Contains(x.Id) && (x.Legendary || UiStyles.All.Any(a => a.Id == x.Id))).ToList();
-        var others = available.Where(x => !x.Mythical && !shown.Contains(x.Id) && !legendary.Contains(x)).ToList();
-        int rest = moreMythical.Count + legendary.Count + others.Count;
-        if (rest > 0)
-        {
-            if (!_allStyles)
-            {
-                var more = Ui.PanelButton("\uE712", $"Show every style ({rest} more)");
-                more.HorizontalAlignment = HorizontalAlignment.Left;
-                more.Margin = new Thickness(0, 14, 0, 0);
-                more.Tag = "allstyles";
-                more.Click += (_, _) => { _allStyles = true; Go(_step, keep: true); };
-                body.Children.Add(more);
-            }
-            else
-            {
-                if (moreMythical.Count > 0) { body.Children.Add(Section("More Mythical styles")); body.Children.Add(Row(moreMythical)); }
-                if (legendary.Count > 0) { body.Children.Add(Section("Legendary")); body.Children.Add(Row(legendary)); }
-                if (others.Count > 0) { body.Children.Add(Section("Every other style")); body.Children.Add(Row(others)); }
-            }
         }
         body.Children.Add(Note("Later, Settings > Themes opens the style gallery, with every style previewed live, a style schedule and styles of your own."));
         return page;

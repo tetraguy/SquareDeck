@@ -202,10 +202,10 @@ public sealed partial class SettingsScreen
         if (TdpControl.Ready) now.Add(TdpControl.EffectiveWatts + " W TDP");
         if (IsAlly && s.AllyAsusMode.Length > 0 && AllyControl.AsusModes.FirstOrDefault(m => m.Id == s.AllyAsusMode).Name is { } mode) now.Add(mode);
         if (Battery.GetPercent() is int battery) now.Add(battery + "% battery");
-        if (IsAlly) now.Add(AllyHid.ZoneCount == 8 ? "8 light zones" : "4 light zones");
         if (now.Count > 0)
         {
-            var line = Ui.Text(string.Join("  ·  ", now), 14, "SubtleBrush");
+            // 9.4.0: no light zones any more; each fact stays whole when the line wraps (no-break spaces inside one).
+            var line = Ui.Text(string.Join("  ·  ", now.Select(x => x.Replace(' ', '\u00A0'))), 14, "SubtleBrush");
             line.Margin = new Thickness(0, 18, 0, 0);
             // 9.3.5: wraps onto a second line instead of being cut off with "…".
             line.TextTrimming = TextTrimming.None;
@@ -470,6 +470,11 @@ public sealed partial class SettingsScreen
                 if (LabPage("drivercheck") is { } drivers) AddRow("Driver check", null, "\uE964", click: drivers, subtitle: "The graphics, chipset and ASUS drivers this device needs, and whether they're current");
                 else AddRow("Driver check", null, "\uE964", click: () => Host.Push(new DriverCheckScreen()), subtitle: "The graphics, chipset and ASUS drivers this device needs, and whether they're current");
                 if (ally) AddRow("ASUS's update center", "Armoury Crate SE", "\uE8A7", click: () => ProcessUtil.Open("asusac://"), subtitle: "Firmware and ASUS driver updates, in Armoury Crate SE");
+                // 9.4.0: ASUS's own download page for this model, right here in SquareDeck.
+                if (Handheld.DriversUrl is { } driversUrl)
+                    AddRow("Official drivers and BIOS", "ASUS support", "\uE896",
+                        click: () => Host.Push(StoreWebScreen.Open(new StoreWebScreen.KeyStore(Handheld.DisplayName + " drivers", driversUrl, "\uE896"))),
+                        subtitle: "ASUS's download page for the " + Handheld.DisplayName + ": drivers, BIOS and utilities, opened right here");
                 AddHeader("SquareDeck");
                 AddRow("Check for updates now", "SquareDeck " + Updater.Current, "\uE895", click: () => _ = Host.CheckForUpdatesAsync(manual: true));
                 AddRow("Check for updates automatically", OnOff(s.AutoUpdateCheck), "\uE777", click: () => Toggle(() => s.AutoUpdateCheck = !s.AutoUpdateCheck),

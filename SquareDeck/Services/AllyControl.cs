@@ -1,4 +1,4 @@
-using System.Windows.Media;
+﻿using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
@@ -179,6 +179,19 @@ public static class AllyControl
     /// <summary>The saved brightness, snapped to one of the four levels.</summary>
     public static int BrightnessPercent(Settings s) =>
         Brightness.OrderBy(b => Math.Abs(b - s.AllyLightPercent)).First();
+
+    /// <summary>
+    /// 9.4.1: the brightness in use now: the running game's own (its profile) while it plays, else Settings'. Changing
+    /// the brightness from the quick menu while playing sets this game's aside until it closes.
+    /// </summary>
+    public static int EffectivePercent(Settings s) =>
+        _playing && !_gameBrightnessSkipped && _runningProfile?.LightPercent is int lp
+            ? Brightness.OrderBy(b => Math.Abs(b - lp)).First()
+            : BrightnessPercent(s);
+
+    /// <summary>The quick menu's brightness button was used while playing: Settings' brightness wins until the game closes.</summary>
+    public static void SkipGameBrightness() { if (_playing) _gameBrightnessSkipped = true; }
+    private static bool _gameBrightnessSkipped;
 
     /// <summary>
     /// A color at a brightness. The Ally's own brightness has only three steps (HandheldCompanion: 0–3), so the
@@ -586,7 +599,7 @@ public static class AllyControl
         }
         else
         {
-            int pct = BrightnessPercent(s);
+            int pct = EffectivePercent(s);
             var speed = speedName switch { "slow" => AllyHid.AuraSpeed.Slow, "fast" => AllyHid.AuraSpeed.Fast, _ => AllyHid.AuraSpeed.Medium };
             // Colors chosen here are dimmed to the percentage with the rings at full; rainbow and wheel use the
             // Ally's own nearest step.
@@ -743,11 +756,12 @@ public static class AllyControl
     public static async void SetRunning(Game? game, GameProfile? profile)
     {
         if (_settings == null || !IsAlly) return;
-        string key = game == null ? "" : game.Key + "|" + profile?.Lights + "|" + profile?.LightColor + "|" + profile?.LightColor2 + "|" + profile?.VisualMode + "|" + profile?.VisualTemperature;
+        string key = game == null ? "" : game.Key + "|" + profile?.Lights + "|" + profile?.LightColor + "|" + profile?.LightColor2 + "|" + profile?.LightPercent + "|" + profile?.VisualMode + "|" + profile?.VisualTemperature;
         bool playing = game != null;
         ApplyGameControllerMode(playing ? profile?.ControllerMode : null);
         if (key == _runningKey && playing == _playing) return;
         bool newGame = game?.Key != _running?.Key;
+        if (newGame || !playing) _gameBrightnessSkipped = false;
         // The game's own fan curve, rumble or Xbox light (or back to Settings' when it closes): applied when they change.
         string hardwareKey = playing ? profile?.FanCurve + "|" + profile?.Vibration + "|" + profile?.XboxLightOff : "";
         bool hardwareChanged = hardwareKey != _runningHardware;

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -236,6 +236,19 @@ public sealed class AvatarScreen : GridScreen
                 Fill = new System.Windows.Media.ImageBrush(picture) { Stretch = System.Windows.Media.Stretch.UniformToFill }
             };
             AddTile(face, "Steam avatar", 104, () => Import(steam));
+        }
+        // 9.4.1: the animated pictures first among the built-in ones.
+        {
+            var heading = Ui.Text("Animated", 18, "FgBrush", bold: true);
+            heading.Margin = new Thickness(4, 14, 0, 10);
+            Body.Children.Add(heading);
+            var row = new WrapPanel();
+            Body.Children.Add(row);
+            for (int i = 0; i < AnimatedAvatars.All.Length; i++)
+            {
+                string setting = "anim:" + i;
+                AddTile(AnimatedAvatars.Build(i, 104), AnimatedAvatars.All[i].Name, 104, () => Pick(setting), into: row);
+            }
         }
         // Then the built-in pictures, a row per group.
         foreach (var (group, from, count) in Avatars.Groups)

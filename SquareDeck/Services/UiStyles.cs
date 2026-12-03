@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
@@ -222,9 +222,9 @@ public static class UiStyles
         new()
         {
             Id = "plague-doctor", Name = "Plague Doctor", Sounds = "deep", Music = "track:Es Vapour", Moving = "Plague", Wallpaper = "",
-            Description = "A candlelit apothecary: soot and parchment, tarnished-brass highlights, old-world type and low, eerie sounds.",
+            Description = "A candlelit apothecary: soot and parchment, tarnished-brass highlights, thin airy type and low, eerie sounds.",
             Dark = new[] { "#0E0D0B", "#EDE6D6", "#A39A86", "#1E1C18", "#191714", "#C49A3A" },
-            Font = "file:ESSENTIALO.ttf#ESSENTIALO", TileCorner = 6, RowCorner = 6, RingThickness = 3, Buttons = "circle",
+            Font = "file:Vislar-Thin.otf#Vislar#Vislar Thin", /* 9.4.2: was ESSENTIALO */ TileCorner = 6, RowCorner = 6, RingThickness = 3, Buttons = "circle",
             HeroOpacity = 0, Overlay = "vignette", Footer = "line", Shadow = "none"
         },
         new()

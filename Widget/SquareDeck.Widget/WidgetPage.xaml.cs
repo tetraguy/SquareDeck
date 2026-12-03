@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Gaming.XboxGameBar;
@@ -85,6 +85,7 @@ namespace SquareDeck.Widget
         private ToggleSwitch _gameProfile;
         private Button _closeGame;
         private TextBlock _closeLabel;
+        private Button _suspendGame; // 9.4.3: Quick Resume
         private string _gameKey = "", _artAsked = "", _artGot = "";
         private DateTime _artAskedAt;
         private int _artTries;
@@ -531,18 +532,35 @@ namespace SquareDeck.Widget
             words.Children.Add(_gameNameBox);
             _gameDetail = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(0, 3, 0, 6), TextTrimming = TextTrimming.CharacterEllipsis };
             words.Children.Add(_gameDetail);
-            _closeLabel = new TextBlock { Text = "Close game", FontSize = 12, FontWeight = FontWeights.SemiBold };
+            _closeLabel = new TextBlock { Text = "Exit game", FontSize = 12, FontWeight = FontWeights.SemiBold };
             var closeRow = new StackPanel { Orientation = Orientation.Horizontal };
             closeRow.Children.Add(new TextBlock { Text = "\uE711", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 7, 0) });
             closeRow.Children.Add(_closeLabel);
             _closeGame = new Button { Style = DeckButton, Content = closeRow, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(11, 5, 12, 6), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)) };
             _closeGame.Click += (s, e) => CloseGamePressed();
+            // 9.4.3: Suspend game (Quick Resume) first, Exit game beside it.
+            var suspendRow = new StackPanel { Orientation = Orientation.Horizontal };
+            suspendRow.Children.Add(new TextBlock { Text = "\uE769", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 7, 0) });
+            suspendRow.Children.Add(new TextBlock { Text = "Suspend game", FontSize = 12, FontWeight = FontWeights.SemiBold });
+            _suspendGame = new Button { Style = DeckButton, Content = suspendRow, HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(11, 5, 12, 6), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
+            _suspendGame.Click += (s, e) =>
+            {
+                var o = new JsonObject();
+                o["op"] = JsonValue.CreateStringValue("suspendgame");
+                bool open = true;
+                try { open = _widget == null || _widget.GameBarDisplayMode == XboxGameBarDisplayMode.Foreground; } catch (Exception) { }
+                o["bar"] = JsonValue.CreateBooleanValue(open);
+                _link.Send(o);
+            };
+            var gameButtons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+            gameButtons.Children.Add(_suspendGame);
+            gameButtons.Children.Add(_closeGame);
             Grid.SetColumn(words, 1);
             row.Children.Add(words);
-            Grid.SetColumn(_closeGame, 1);
-            Grid.SetRow(_closeGame, 1);
-            Grid.SetColumnSpan(_closeGame, 2);
-            row.Children.Add(_closeGame);
+            Grid.SetColumn(gameButtons, 1);
+            Grid.SetRow(gameButtons, 1);
+            Grid.SetColumnSpan(gameButtons, 2);
+            row.Children.Add(gameButtons);
 
             var profile = new StackPanel { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(10, 0, 0, 0) };
             profile.Children.Add(new TextBlock { Text = "Per-game profile", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White), HorizontalAlignment = HorizontalAlignment.Right });
@@ -590,9 +608,9 @@ namespace SquareDeck.Widget
                 return;
             }
             _closeArmed = DateTime.Now;
-            _closeLabel.Text = "Press again to close";
+            _closeLabel.Text = "Press again to exit";
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-            timer.Tick += (s, e) => { timer.Stop(); if (_closeArmed != DateTime.MinValue) _closeLabel.Text = "Close game"; _closeArmed = DateTime.MinValue; };
+            timer.Tick += (s, e) => { timer.Stop(); if (_closeArmed != DateTime.MinValue) _closeLabel.Text = "Exit game"; _closeArmed = DateTime.MinValue; };
             timer.Start();
         }
 
@@ -618,7 +636,8 @@ namespace SquareDeck.Widget
             if (Bool(game, "other") == true) parts.Add("Not started from SquareDeck");
             _gameDetail.Text = string.Join("  \u00B7  ", parts);
             _closeGame.Visibility = Bool(game, "close") == true ? Visibility.Visible : Visibility.Collapsed;
-            if (_closeArmed == DateTime.MinValue && _closeLabel.Text == "Closing…" && key != _gameKey) _closeLabel.Text = "Close game";
+            _suspendGame.Visibility = Bool(game, "suspend") == true ? Visibility.Visible : Visibility.Collapsed;
+            if (_closeArmed == DateTime.MinValue && _closeLabel.Text == "Closing…" && key != _gameKey) _closeLabel.Text = "Exit game";
 
             // Its own profile only for games SquareDeck knows, with TDP control set up.
             _gameProfile.Visibility = key.Length > 0 && !key.StartsWith("cloud:") && _tdpReady ? Visibility.Visible : Visibility.Collapsed;
@@ -633,7 +652,7 @@ namespace SquareDeck.Widget
                 _gameIcon.Source = null;
                 _gameInitial.Visibility = Visibility.Visible;
                 _backArt.Source = null;
-                _closeLabel.Text = "Close game";
+                _closeLabel.Text = "Exit game";
             }
             if (key.Length > 0 && _artAsked != key)
             {
@@ -1248,7 +1267,7 @@ namespace SquareDeck.Widget
                 try { ApplyEight(m); } catch (Exception ex) { ReportOnce("experimental", ex); }
             }
             else if (type == "art") ApplyArt(m);
-            else if (type == "apps" || type == "favorites" || type == "theme" || type == "companion") ApplyEightMessage(type, m);
+            else if (type == "apps" || type == "favorites" || type == "quickresume" || type == "theme" || type == "companion") ApplyEightMessage(type, m);
             else if (type == "avatar") ApplyAvatar(m);
             else if (type == "mediaart") ApplyMediaArt(m);
             else if (type == "wifi") ApplyWifi(m);

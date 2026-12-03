@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -343,7 +343,9 @@ public sealed partial class SettingsScreen : ListScreen
     public override bool OnAction(NavAction action)
     {
         // Themes: LT / RT step through its tabs (Themes, My own style, Unlockable).
-        if (action is NavAction.LT or NavAction.RT && _category == "looks" && _group == null)
+        // 9.4.1: only from inside Themes. With the highlight on the list of sections, LT / RT going past Themes used to
+        // switch its tab and pull the highlight over into its styles, with no button pressed.
+        if (action is NavAction.LT or NavAction.RT && _category == "looks" && _group == null && (!_panes || Rows.IsKeyboardFocusWithin))
         {
             string[] tabs = AnyUnlockable ? new[] { "themes", "mine", "unlockable" } : new[] { "themes", "mine" };
             int at = Math.Max(0, Array.IndexOf(tabs, _stylesTab));
@@ -557,7 +559,18 @@ public sealed partial class SettingsScreen : ListScreen
         SuppressAutoFocus = false;
         RowsScroll.ScrollToTop();
         MarkNav();
-        if (_panes && !focusContent) return; // moving through the sections: the highlight stays on the left
+        if (_panes && !focusContent)
+        {
+            // Moving through the sections: the highlight stays on the left. 9.4.1: and is put back there if anything in the
+            // section just shown (Themes' style cards) took it while it was being drawn.
+            var held = System.Windows.Input.Keyboard.FocusedElement as UIElement;
+            if (held != null && _nav.IsAncestorOf(held))
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+                {
+                    if (Rows.IsKeyboardFocusWithin && held.IsVisible) held.Focus();
+                }));
+            return;
+        }
         // The first setting (past the way back), or the first card on Settings home.
         if (id == "mydevice") { FocusLater(FirstButtonIn(Rows)); return; }
         FocusLater(Rows.Children.OfType<Button>().Skip(id == "overview" || _panes ? 0 : 1).FirstOrDefault() ?? Rows.Children.OfType<Button>().FirstOrDefault());

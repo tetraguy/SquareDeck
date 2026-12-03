@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -1189,7 +1189,7 @@ public sealed class MoodScreen : Screen
         playBadge.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
         var playRow = new StackPanel { Orientation = Orientation.Horizontal };
         playRow.Children.Add(new TextBlock { Text = "\uE768", FontFamily = Ui.IconFont, FontSize = 13, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 7, 0) });
-        playRow.Children.Add(new TextBlock { Text = game.IsRunning ? "Resume" : "Play", FontSize = 14, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
+        playRow.Children.Add(new TextBlock { Text = game.IsRunning || game.Actual.IsSuspended ? "Resume" : "Play", FontSize = 14, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
         playBadge.Child = playRow;
         art.Children.Add(playBadge);
         double corner = Math.Max(Theme.TileCorner, 14);

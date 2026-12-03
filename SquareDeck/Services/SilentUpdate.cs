@@ -47,7 +47,7 @@ public static class SilentUpdate
     }
 
     public static string Start(string msi, string version, string background, string foreground, string accent, double rumble = 0.6,
-        string? look = null, string? haptic = null, bool preview = false)
+        string? look = null, string? haptic = null, bool preview = false, bool repair = false)
     {
         string folder = Path.GetDirectoryName(msi)!;
         string exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "SquareDeck.exe");
@@ -66,6 +66,7 @@ public static class SilentUpdate
 
         static string Q(string s) => s.Replace("'", "''"); // inside PowerShell single quotes
         string text = Script
+            .Replace("__MSIMODE__", repair ? "/fa" : "/i") // 9.4.0: /fa reinstalls every file of the same version (Repair)
             .Replace("__MSI__", Q(msi)).Replace("__EXE__", Q(exe)).Replace("__PID__", Environment.ProcessId.ToString())
             .Replace("__LOG__", Q(Path.Combine(folder, "install.log"))).Replace("__RESULT__", Q(ResultFile))
             .Replace("__READY__", Q(ready)).Replace("__VERSION__", Q(version)).Replace("__LOGO__", Q(logo))
@@ -757,7 +758,7 @@ $timer.Add_Tick({
         GameLine; $script:target = 0.08
         try {
           $psi = New-Object System.Diagnostics.ProcessStartInfo 'msiexec.exe'
-          $psi.Arguments = "/i `"$msi`" /qn /norestart /l*v `"$log`""
+          $psi.Arguments = "__MSIMODE__ `"$msi`" /qn /norestart /l*v `"$log`""
           $psi.UseShellExecute = $true; $psi.Verb = 'runas'
           $script:proc = [System.Diagnostics.Process]::Start($psi)
           $script:state = 'install'

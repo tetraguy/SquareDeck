@@ -1,4 +1,4 @@
-using System.Windows.Controls.Primitives;
+﻿using System.Windows.Controls.Primitives;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
@@ -38,7 +38,7 @@ public sealed class ArtPickerScreen : GridScreen
         if (ArtTabs.Switch2)
         {
             Body.Children.Insert(0, ArtTabs.Heading(kind));
-            UseSwitch2Grid("Artwork", "\uE8B9", ArtTabs.Nav(kind, tab => ArtTabs.Switch(Host, this, item, tab)), ArtTabs.Under(item));
+            UseSwitch2Grid("Artwork", "\uE8B9", ArtTabs.Nav(kind, tab => ArtTabs.Switch(Host, this, item, tab)), ArtTabs.Under(item), keepNav: true); // 9.4.2: sections always open
         }
         else Body.Children.Insert(0, ArtTabs.Bar(item, kind, tab => ArtTabs.Switch(Host, this, item, tab)));
 
@@ -227,7 +227,7 @@ public sealed class CoverPickerScreen : GridScreen
         if (_tab != null && ArtTabs.Switch2)
         {
             Body.Children.Insert(0, ArtTabs.Heading(_tab));
-            UseSwitch2Grid("Artwork", "\uE8B9", ArtTabs.Nav(_tab, t => ArtTabs.Switch(Host, this, item, t)), ArtTabs.Under(item));
+            UseSwitch2Grid("Artwork", "\uE8B9", ArtTabs.Nav(_tab, t => ArtTabs.Switch(Host, this, item, t)), ArtTabs.Under(item), keepNav: true); // 9.4.2: sections always open
         }
         else if (_tab != null) Body.Children.Insert(0, ArtTabs.Bar(item, _tab, t => ArtTabs.Switch(Host, this, item, t)));
 

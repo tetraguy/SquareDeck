@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -79,7 +79,7 @@ public partial class MainWindow
     /// </summary>
     private void RelocateSavedPaths()
     {
-        if (!Settings.Avatar.StartsWith("preset:", StringComparison.Ordinal))
+        if (!Settings.Avatar.StartsWith("preset:", StringComparison.Ordinal) && !Settings.Avatar.StartsWith("anim:", StringComparison.Ordinal))
             Settings.Avatar = Backup.Relocate(Settings.Avatar, Settings.DataDir) ?? "preset:0";
         if (Settings.Wallpaper.Length > 0 && !Settings.Wallpaper.StartsWith("preset:", StringComparison.Ordinal))
             Settings.Wallpaper = Backup.Relocate(Settings.Wallpaper, Settings.DataDir) ?? "";
@@ -480,13 +480,14 @@ public partial class MainWindow
             {
                 // Off, 2, 5, 30, 60, 100, off… (2% when they come back on; 9.3.0 added 2%).
                 var s = Settings;
-                int now = s.AllyLights is "" or "off" ? 0 : AllyControl.BrightnessPercent(s);
+                int now = s.AllyLights is "" or "off" ? 0 : AllyControl.EffectivePercent(s);
                 int next = now switch { 0 => 2, < 5 => 5, < 30 => 30, < 60 => 60, < 100 => 100, _ => 0 };
                 if (next == 0) { s.AllyLightsLastOn = s.AllyLights; s.AllyLights = "off"; }
                 else
                 {
                     if (s.AllyLights is "" or "off") s.AllyLights = s.AllyLightsLastOn is { Length: > 0 } last && last != "off" ? last : "solid";
                     s.AllyLightPercent = next;
+                    AllyControl.SkipGameBrightness(); // the game profile's own brightness steps aside until it closes
                     AllyControl.WakeLights(s);
                 }
                 s.Save();
@@ -811,6 +812,9 @@ public partial class MainWindow
                                 (now == null || now.Title == "SquareDeck player" || now.Title == ours.Title || SpotifyPlayer.IsPlaying);
             if (_nowPlayingIsOurs && ours != null)
                 now = new NowPlaying(ours.Title, ours.Artist, "SquareDeck", SpotifyPlayer.IsPlaying, TimeSpan.Zero, TimeSpan.Zero, null);
+            // A media session with no song name (an idle app that holds one open, e.g. after a reset) isn't music:
+            // an empty play button next to the ROG logo would only be confusing.
+            if (now != null && string.IsNullOrWhiteSpace(now.Title)) now = null;
             bool playing = now?.IsPlaying == true;
             if (playing != _mediaPlaying)
             {

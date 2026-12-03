@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
 using System.Windows;
@@ -51,9 +51,17 @@ public partial class MainWindow
         void Hide() { Library.For(item.Key).Hidden = true; Library.Save(); NotifyLibraryChanged(); }
 
         const string Play = "Play", Mine = "Your library", Look = "Customize", Steam = "Steam", Manage = "Manage";
-        if (item.IsRunning)
+        if (QuickResume.IsSuspended(item.Actual.Key))
+        {
+            // 9.4.3, Experimental Quick Resume.
+            AddAsync(Play, "Resume game", "\uE768", () => ResumeFromQuickResumeAsync(item));
+            AddAsync(Play, "Close game", "\uE71A", () => CloseSuspendedAsync(item), danger: true);
+        }
+        else if (item.IsRunning)
         {
             Add(Play, "Return to game", "\uE768", () => ReturnToGame(item));
+            if (QuickResume.On && QuickResume.Blocker(item.Actual) == null)
+                AddAsync(Play, "Suspend (Quick Resume)", "\uE769", async () => { await SuspendToQuickResumeAsync(item); });
             AddAsync(Play, "Stop game", "\uE71A", () => StopGameAsync(item, confirm: true), danger: true);
         }
         // Not when the menu was opened from the game's details page itself.

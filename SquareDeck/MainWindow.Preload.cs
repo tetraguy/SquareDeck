@@ -29,4 +29,49 @@ public partial class MainWindow
         _preloadTimer.Stop();
         _preloadTimer.Start();
     }
+
+    // ================================================================ 9.4.0: HowLongToBeat kept ready
+
+    private System.Windows.Threading.DispatcherTimer? _hltbTimer;
+    private bool _hltbBusy;
+
+    /// <summary>
+    /// 9.4.0: HowLongToBeat's times for every installed game are looked up in the background and kept (a minute after
+    /// SquareDeck starts, then every six hours, only the ones that are new or out of date), so the library's game card
+    /// shows them straight away. One game every couple of seconds, and never while a game runs, in performance mode,
+    /// offline or with HowLongToBeat turned off.
+    /// </summary>
+    private void StartHltbWarm()
+    {
+        if (_hltbTimer != null) return;
+        _hltbTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _hltbTimer.Tick += (_, _) =>
+        {
+            _hltbTimer.Interval = TimeSpan.FromHours(6);
+            _ = WarmHltbAsync();
+        };
+        _hltbTimer.Start();
+    }
+
+    private async Task WarmHltbAsync()
+    {
+        if (_hltbBusy || !Settings.ShowHowLongToBeat) return;
+        _hltbBusy = true;
+        try
+        {
+            var games = AllGames.Where(g => g.IsGame && g.IsInstalled && !g.IsActionTile && HowLongToBeat.IsStale(g))
+                .GroupBy(g => g.Key).Select(x => x.First()).ToList();
+            foreach (var game in games)
+            {
+                if (!Settings.ShowHowLongToBeat) break;
+                // Waits out a game, performance mode or being offline, then carries on.
+                while (PlayingAGame || Perf.Active || Net.Offline) await Task.Delay(TimeSpan.FromMinutes(2));
+                if (!HowLongToBeat.IsStale(game)) continue;
+                try { await Task.Run(() => HowLongToBeat.GetAsync(game, CancellationToken.None)); }
+                catch (Exception) { }
+                await Task.Delay(TimeSpan.FromSeconds(2.5)); // gentle with the site
+            }
+        }
+        finally { _hltbBusy = false; }
+    }
 }

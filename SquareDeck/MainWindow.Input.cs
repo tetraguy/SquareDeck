@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
 using System.Windows;
@@ -176,6 +176,7 @@ public partial class MainWindow
             if (_screens.Count == 0)
             {
                 if (GameList.SelectedItem is Game { IsRunning: true } playing) _ = QuitFromHomeAsync(playing.Actual); // the real game, not the Continue tile
+                else if (GameList.SelectedItem is Game picked && QuickResume.IsSuspended(picked.Actual.Key)) _ = CloseSuspendedAsync(picked); // 9.4.3
                 return;
             }
             // A full-screen web page (DeckTube, a streaming service): View + Menu together goes back to SquareDeck.

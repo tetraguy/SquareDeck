@@ -1,4 +1,4 @@
-using SquareDeck.Services;
+﻿using SquareDeck.Services;
 
 namespace SquareDeck.Screens;
 
@@ -12,7 +12,7 @@ public sealed class WidgetOrderScreen : ListScreen
     private static readonly (string Id, string Name)[] Cards =
     {
         ("game", "Game"), ("media", "Now playing"), ("power", "Power"), ("live", "Live"), ("ally", "ROG Ally"),
-        ("notes", "Game notes"), ("launch", "Launch"), ("favorites", "Favorites"), ("quick", "Quick"),
+        ("notes", "Game notes"), ("launch", "Launch"), ("favorites", "Favorites"), ("resume", "Quick Resume"), ("quick", "Quick"),
     };
 
     public WidgetOrderScreen() : base("Widget card order") { }

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -54,7 +54,7 @@ public sealed partial class SettingsScreen
         AddHeader("Multimedia page");
         AddRow("Streaming opening animation", StreamingIntro.Styles.FirstOrDefault(c => c.Id == s.StreamingIntro).Name ?? "Surprise me", "\uE714",
             click: () => Pick("Streaming opening animation", StreamingIntro.Styles, id => s.StreamingIntro = id),
-            subtitle: "Plays while Netflix, Hulu and the other streaming services open. YouTube Music and Apple Music have their own music ones (None turns those off too)");
+            subtitle: "Plays while Netflix, Hulu and the other streaming services open. The music services have their own music ones (None turns those off too)");
         AddRow("Search Spotify and YouTube Music", OnOff(s.MusicServices), "\uE721", click: () => Toggle(() => s.MusicServices = !s.MusicServices));
         if (s.MusicServices)
         {

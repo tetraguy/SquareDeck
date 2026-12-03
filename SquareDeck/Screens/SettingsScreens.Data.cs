@@ -136,6 +136,9 @@ public sealed partial class SettingsScreen
         AddHeader("Start over");
         AddRow("Run first-time setup again", glyph: "\uE771", click: () => _ = Host.RunSetupAsync());
         AddRow("Reset the launcher", "Settings only, or everything", "\uE74D", click: () => _ = Host.ResetLauncherAsync());
+        // 9.4.0
+        AddRow("Repair or uninstall SquareDeck", null, "\uE90F", click: () => _ = Host.RepairOrUninstallAsync(),
+            subtitle: "Download SquareDeck again and reinstall it, or remove it from this PC. Keep your data or start fresh either way");
     }
 
     private async void ChooseExitStyle()

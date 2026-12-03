@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -44,7 +44,8 @@ public static partial class Labs
         new("guides", "Achievement guides", "A \u201CHow to get this\u201D search for every locked achievement", "\uE897", Tools),
         new("gamegenie", "Game Genie", "An \u201CAsk Genie\u201D button on a game's page: its key facts and questions and answers about it, written by Google Gemini, and answers to your own questions", "\uE945", Play),
         new("vacuumtube", "DeckTube", "YouTube's TV app, made for the controller, with ad blocking, SponsorBlock and DeArrow from VacuumTube: a DeckTube tab on the Music page, next to Spotify", "\uE714", Stores),
-        new("musicstreams", "YouTube Music and Apple Music", "Both play inside SquareDeck from Multimedia > Streaming, made for the controller, and keep playing while you browse or play a game", "\uE93C", Stores),
+        new(QuickResume.Lab, "Allow suspend and resume (Quick Resume)", "Suspend a game instead of closing it (from its options, the widget, or when starting another), then start it again to pick up where you left off. Its memory moves to the page file. Lasts through sleep, not a restart. Not for games with anti-cheat", "\uE769", Play),
+        new("musicstreams", "Music and podcast services", "YouTube Music, Apple Music, Pocket Casts and Pandora play inside SquareDeck from Multimedia > Streaming, made for the controller, and keep playing while you browse or play a game", "\uE93C", Stores),
         new("discord", "Discord", "Your Discord status shows the game you're playing from SquareDeck, and the Friends page gets a Discord button to open Discord or your messages", "\uE8BD", Stores),
         new("widgetmedia", "Media controls in the widget", "When music or video plays from SquareDeck (your music, Spotify, YouTube Music, Apple Music…), the Game Bar widget shows a row with its cover art, play / pause, next and previous", "\uE8D6", Tools),
         new("recomp", "Recomp Zone", "Native PC versions of console games, rebuilt from their code: browse, install, update and play them (from the recomplauncher.com list), on the Stores page", "\uE7FC", Stores),
@@ -217,6 +218,8 @@ public static partial class Labs
         "coverstyle", "updatecompanion", "streamfx", "stylelights",
         // 9.0.20
         "companionplay",
+        // 9.4.3: Quick Resume lives in Settings > Gaming > While playing (off until turned on).
+        "quickresume",
     }));
 
     public static LabFeature? Feature(string id) => Features.FirstOrDefault(f => f.Id == id);

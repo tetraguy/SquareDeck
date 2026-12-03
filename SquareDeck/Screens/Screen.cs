@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Shapes;
@@ -891,7 +891,8 @@ public abstract class GridScreen : Screen
     /// Switch 2 style: the title with its icon and a line under it, tiles in the card color with the rimmed highlight
     /// (redrawn as they're added), and, given <paramref name="nav"/>, the page's sections down the left.
     /// </summary>
-    protected void UseSwitch2Grid(string title, string glyph, UIElement? nav = null, UIElement? underNav = null)
+    /// <param name="keepNav">9.4.2: the sections stay open beside the page (no fold-away drawer in Cinema).</param>
+    protected void UseSwitch2Grid(string title, string glyph, UIElement? nav = null, UIElement? underNav = null, bool keepNav = false)
     {
         UseSwitch2Chrome(title, glyph);
         var card = new System.Windows.Media.SolidColorBrush(Switch2Settings.Card);
@@ -902,7 +903,7 @@ public abstract class GridScreen : Screen
         if (nav != null)
         {
             Detach(GridScroll); // still in the old layout: let go of it first
-            ReplaceBody(Switch2Pages.Shell(nav, GridScroll, underNav));
+            ReplaceBody(keepNav ? Switch2Pages.Shell(nav, GridScroll, underNav, drawer: false, keepNav: true) : Switch2Pages.Shell(nav, GridScroll, underNav));
         }
         Switch2Pages.AutoRestyle(Body); // the tiles, and any rows of tiles a page adds beside them
     }

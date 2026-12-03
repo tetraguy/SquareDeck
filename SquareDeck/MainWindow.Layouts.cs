@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -100,7 +100,10 @@ public partial class MainWindow
         Place(GameList, 1); Place(RowHeader, 1); Place(EmptyText, 1); Place(StylePanel, 2); Place(InfoText, 2);
         Place(ButtonRow, 3); Place(ButtonDock, 3); Place(ButtonLabel, 4);
         GameList.Margin = new Thickness(0);
-        RowHeader.FontSize = 18;
+        // 9.4.2: Cinema moves the empty-row note down into the row; back in the middle of its row here.
+        EmptyText.Margin = new Thickness(0);
+        EmptyText.HorizontalAlignment = HorizontalAlignment.Center;
+        EmptyText.VerticalAlignment = VerticalAlignment.Center;
         RowHeader.FontWeight = FontWeights.SemiBold;
         ButtonRow.Orientation = Orientation.Horizontal;
         ButtonRow.VerticalAlignment = VerticalAlignment.Stretch;
@@ -502,7 +505,7 @@ public partial class MainWindow
         }
         _actions.Visibility = Visibility.Visible;
         var game = item.Actual;
-        string playText = game.IsRunning ? "Resume" : game.IsGame ? "Play" : "Open";
+        string playText = game.IsRunning || game.Actual.IsSuspended ? "Resume" : game.IsGame ? "Play" : "Open"; // 9.4.3: suspended too
 
         // Play: the style's own colors, or the highlight color.
         Brush fill;

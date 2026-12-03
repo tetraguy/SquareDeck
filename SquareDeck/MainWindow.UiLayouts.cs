@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -140,6 +140,8 @@ public partial class MainWindow
         StyleTitle.SetResourceReference(TextBlock.ForegroundProperty, "FgBrush");
         StyleInfo.MaxWidth = StyleTitle.MaxWidth = double.PositiveInfinity;
         StyleInfo.TextWrapping = TextWrapping.NoWrap;
+        StyleTitle.TextWrapping = TextWrapping.NoWrap; // 9.4.2: Cinema can put a long name on two lines
+        StyleTitle.MaxHeight = double.PositiveInfinity;
         _kicker!.HorizontalAlignment = HorizontalAlignment.Stretch;
         _kicker.FontSize = 24;
         _kicker.Margin = new Thickness(2, 10, 0, 0);
@@ -199,6 +201,9 @@ public partial class MainWindow
                 StyleInfo.MaxWidth = 520;
                 StyleInfo.TextWrapping = TextWrapping.Wrap;
                 Pin(ButtonRow, 0, 0, HorizontalAlignment.Right, VerticalAlignment.Bottom, 64, rowH + 4);
+                // 9.4.2: "No favorites yet" and the like sit where the covers would be, under the buttons (it was in the
+                // middle of the screen, over the buttons).
+                Pin(EmptyText, 0, 0, HorizontalAlignment.Center, VerticalAlignment.Bottom, 0, Math.Max(4, 4 + rowH / 2 - 34));
                 _uiNavScale = 0.7;
                 KeepNameLeftOfButtons();
                 _ = ShowUiArtAsync();
@@ -279,7 +284,7 @@ public partial class MainWindow
         FitTitleToRoom();
     }
 
-    private const double CinemaTitleSize = 52, CinemaTitleSmallest = 28;
+    private const double CinemaTitleSize = 52, CinemaTitleSmallest = 28, CinemaTitleTwoLines = 38;
 
     /// <summary>
     /// 9.2.6: a name too long for the room left of the buttons ("Game library") gets smaller until it fits, instead of
@@ -289,7 +294,7 @@ public partial class MainWindow
     {
         if (_uiApplied != "cinema") return;
         double room = StyleTitle.MaxWidth;
-        if (string.IsNullOrEmpty(StyleTitle.Text) || double.IsInfinity(room) || room <= 0) { StyleTitle.FontSize = CinemaTitleSize; return; }
+        if (string.IsNullOrEmpty(StyleTitle.Text) || double.IsInfinity(room) || room <= 0) { StyleTitle.FontSize = CinemaTitleSize; StyleTitle.TextWrapping = TextWrapping.NoWrap; StyleTitle.MaxHeight = double.PositiveInfinity; return; }
         try
         {
             var typeface = new Typeface(StyleTitle.FontFamily, StyleTitle.FontStyle, StyleTitle.FontWeight, StyleTitle.FontStretch);
@@ -297,9 +302,24 @@ public partial class MainWindow
             var text = new FormattedText(StyleTitle.Text, System.Globalization.CultureInfo.CurrentUICulture, StyleTitle.FlowDirection,
                 typeface, CinemaTitleSize, Brushes.White, dpi);
             double width = text.WidthIncludingTrailingWhitespace + 4;
-            StyleTitle.FontSize = width <= room ? CinemaTitleSize : Math.Max(CinemaTitleSmallest, Math.Floor(CinemaTitleSize * room / width));
+            double oneLine = width <= room ? CinemaTitleSize : Math.Floor(CinemaTitleSize * room / width);
+            if (oneLine >= CinemaTitleTwoLines)
+            {
+                StyleTitle.FontSize = oneLine;
+                StyleTitle.TextWrapping = TextWrapping.NoWrap;
+                StyleTitle.MaxHeight = double.PositiveInfinity;
+            }
+            else
+            {
+                // 9.4.2: a long name ("Defragment and Optimize Drives") goes onto two lines, growing upward from the row,
+                // instead of being cut off with "…". Only a name too long for two lines is still cut off.
+                double size = Math.Clamp(Math.Floor(CinemaTitleSize * 2 * room / width * 0.9), CinemaTitleSmallest, 42);
+                StyleTitle.FontSize = size;
+                StyleTitle.TextWrapping = TextWrapping.Wrap;
+                StyleTitle.MaxHeight = Math.Ceiling(size * 1.32 * 2) + 2;
+            }
         }
-        catch (Exception) { StyleTitle.FontSize = CinemaTitleSize; }
+        catch (Exception) { StyleTitle.FontSize = CinemaTitleSize; StyleTitle.TextWrapping = TextWrapping.NoWrap; StyleTitle.MaxHeight = double.PositiveInfinity; }
     }
 
     // ---------------------------------------------------------------- sharp artwork (Cinema and Console Home)

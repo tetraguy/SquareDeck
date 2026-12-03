@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Media;
@@ -74,6 +74,7 @@ public partial class MainWindow
                 ["profile"] = profile is { TdpWatts: > 0 },
                 ["hours"] = Math.Round(Playtime.TotalSeconds(running.Key) / 3600, 1),
                 ["close"] = s.WidgetCloseGame,
+                ["suspend"] = QuickResume.On && QuickResume.Blocker(running.Actual) == null, // 9.4.3
             };
             if (_sessionStart.TryGetValue(running.Key, out var started)) game["minutes"] = (int)(DateTime.Now - started).TotalMinutes;
             state["game"] = game;
@@ -163,7 +164,7 @@ public partial class MainWindow
         };
         AddWidgetRadioToggles((JsonObject)state["toggles"]!);
         // The Ally's light brightness, for the LED tile (off, or a percentage).
-        if (AllyControl.IsAlly) state["toggles"]!["ledlevel"] = s.AllyLights is "" or "off" ? 0 : AllyControl.BrightnessPercent(s);
+        if (AllyControl.IsAlly) state["toggles"]!["ledlevel"] = s.AllyLights is "" or "off" ? 0 : AllyControl.EffectivePercent(s);
         // What SquareDeck plays (Settings > Experimental > Media controls in the widget): read every second or two.
         if (Labs.On("widgetmedia"))
         {
@@ -217,6 +218,9 @@ public partial class MainWindow
                 break;
             case "closegame":
                 _ = CloseGameFromWidgetAsync(Bool("bar") == true);
+                break;
+            case "suspendgame": // 9.4.3, Quick Resume
+                _ = SuspendFromWidgetAsync(Bool("bar") == true);
                 break;
             case "art" when Str("key") is { Length: > 0 } key:
                 _ = SendWidgetArtAsync(key);

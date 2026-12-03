@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 
@@ -309,6 +309,14 @@ public sealed class Game : INotifyPropertyChanged
         get => _isRunning;
         set { if (_isRunning == value) return; _isRunning = value; Changed(); }
     }
+
+    /// <summary>9.4.3: suspended in Quick Resume (a SUSPENDED badge on its tile; A resumes it).</summary>
+    public bool IsSuspended
+    {
+        get => _isSuspended;
+        set { if (_isSuspended == value) return; _isSuspended = value; Changed(); }
+    }
+    private bool _isSuspended;
 
     /// <summary>True for an app showing its own icon: drawn centered on a gradient instead of filling the tile.</summary>
     public bool UsesIcon

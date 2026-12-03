@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -1624,6 +1624,16 @@ public sealed class LaunchSplashScreen : Screen
         ("cartridge", "Cartridge", "Retro: the cover slots in like a game cartridge, the power light blinks on, and the name types itself out"),
         ("crt", "CRT power-on", "Retro: an old TV switches on, from a bright line to a flickering picture with scanlines"),
         ("switch", "Switch boot", "Like a Switch starting a game: the cover zooms toward you as the screen fades to black, then the game's icon waits in the middle with a spinner in the corner"),
+        ("warp", "Warp speed", "Streaks of light rush past as the cover flies in from far away"),
+        ("mosaic", "Mosaic", "The cover is uncovered tile by tile"),
+        ("glitch", "Glitch", "The cover jitters with red and cyan ghosts and torn lines"),
+        ("portal", "Portal", "A swirling portal opens and the cover spins out of it"),
+        ("neon", "Neon sign", "A neon outline draws itself around the cover and buzzes on"),
+        ("confetti", "Confetti", "A pop of confetti as the cover bounces in"),
+        ("bounce", "Bounce", "The cover drops in from the top and bounces to a stop"),
+        ("heartbeat", "Heartbeat", "A heart monitor line runs behind the cover as it beats"),
+        ("polaroid", "Instant photo", "The cover slides out in a white frame and develops"),
+        ("sunrise", "Sunrise", "A warm sun rises behind the cover over a glowing horizon"),
     };
 
     /// <summary>Experimental "Switch-style game boot": every game starts with the Switch boot animation.</summary>
@@ -2429,6 +2439,307 @@ public sealed class LaunchSplashScreen : Screen
                     flicker.KeyFrames.Add(new LinearDoubleKeyFrame(o, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms))));
                 cover.BeginAnimation(OpacityProperty, flicker);
                 Breathe(scale, 1, 1.02, 2.2);
+                break;
+            }
+            // ---- 9.4.1: ten more
+            case "warp":
+            {
+                // Hyperspace: streaks of light rush out from the middle while the cover flies in from far away.
+                var space = new Canvas { Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+                root.Children.Insert(Math.Min(2, root.Children.Count), space);
+                int count = Perf.Active ? 36 : 70;
+                for (int i = 0; i < count; i++)
+                {
+                    double length = 40 + Random.Shared.NextDouble() * 120;
+                    var streak = new Line { X1 = 0, Y1 = 0, X2 = length, Y2 = 0, StrokeThickness = 1.5 + Random.Shared.NextDouble() * 2, Opacity = 0,
+                                            Stroke = new SolidColorBrush(i % 4 == 0 ? accent : Colors.White), StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+                    var push = new TranslateTransform();
+                    streak.RenderTransform = new TransformGroup { Children = { push, new RotateTransform(Random.Shared.NextDouble() * 360) } };
+                    space.Children.Add(streak);
+                    var span = TimeSpan.FromMilliseconds(700 + Random.Shared.Next(600));
+                    var begin = TimeSpan.FromMilliseconds(Random.Shared.Next(1200));
+                    push.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(30, 900, span) { BeginTime = begin, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } });
+                    var shine = new DoubleAnimationUsingKeyFrames { BeginTime = begin, RepeatBehavior = RepeatBehavior.Forever, Duration = span };
+                    shine.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                    shine.KeyFrames.Add(new LinearDoubleKeyFrame(0.9, KeyTime.FromPercent(0.3)));
+                    shine.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+                    streak.BeginAnimation(OpacityProperty, shine);
+                }
+                var zoom = new DoubleAnimation(0.05, 1, Ms(900)) { EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut } };
+                zoom.Completed += (_, _) => Breathe(scale, 1, 1.02, 1.4);
+                Both(scale, zoom);
+                cover.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(400)));
+                break;
+            }
+            case "mosaic":
+            {
+                // The cover is uncovered tile by tile, in a random order, then shines once.
+                var grid = new System.Windows.Controls.Primitives.UniformGrid { Rows = 6, Columns = 6, IsHitTestVisible = false };
+                var order = Enumerable.Range(0, 36).OrderBy(_ => Random.Shared.Next()).ToList();
+                for (int i = 0; i < 36; i++)
+                {
+                    var tile = new Border { Margin = new Thickness(-0.5) };
+                    tile.SetResourceReference(Border.BackgroundProperty, "TileBrush");
+                    grid.Children.Add(tile);
+                    var begin = TimeSpan.FromMilliseconds(150 + order[i] * 26);
+                    tile.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, Ms(220)) { BeginTime = begin });
+                    var pop = new ScaleTransform(1, 1);
+                    tile.RenderTransformOrigin = new Point(0.5, 0.5);
+                    tile.RenderTransform = pop;
+                    Both(pop, new DoubleAnimation(1, 0.4, Ms(220)) { BeginTime = begin });
+                }
+                var coverGrid = new Grid();
+                if (cover.Child is UIElement inside) { cover.Child = null; coverGrid.Children.Add(inside); }
+                coverGrid.Children.Add(grid);
+                cover.Child = coverGrid;
+                var settle = new DoubleAnimation(0.94, 1, Ms(1200)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                settle.Completed += (_, _) => Breathe(scale);
+                Both(scale, settle);
+                break;
+            }
+            case "glitch":
+            {
+                // A digital glitch: the cover jitters with red and cyan ghosts and torn lines, in short bursts.
+                Border Ghost(Color c) => new() { Width = 300, Height = 300, CornerRadius = cover.CornerRadius, Background = new SolidColorBrush(Color.FromArgb(0xB0, c.R, c.G, c.B)), IsHitTestVisible = false, Opacity = 0 };
+                var red = Ghost(Color.FromRgb(255, 30, 70));
+                var cyan = Ghost(Color.FromRgb(0, 230, 255));
+                fx.Children.Add(red);
+                fx.Children.Add(cyan);
+                var shake = new TranslateTransform();
+                cover.RenderTransform = new TransformGroup { Children = { scale, shake } };
+                var redMove = new TranslateTransform();
+                var cyanMove = new TranslateTransform();
+                red.RenderTransform = redMove;
+                cyan.RenderTransform = cyanMove;
+                DoubleAnimationUsingKeyFrames Burst(double reach)
+                {
+                    var keys = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever, Duration = TimeSpan.FromMilliseconds(2600) };
+                    for (int t = 0; t <= 420; t += 60) keys.KeyFrames.Add(new DiscreteDoubleKeyFrame(Random.Shared.NextDouble() * reach * 2 - reach, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(t))));
+                    keys.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(480))));
+                    return keys;
+                }
+                shake.BeginAnimation(TranslateTransform.XProperty, Burst(10));
+                redMove.BeginAnimation(TranslateTransform.XProperty, Burst(18));
+                cyanMove.BeginAnimation(TranslateTransform.XProperty, Burst(18));
+                var flashKeys = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever, Duration = TimeSpan.FromMilliseconds(2600) };
+                flashKeys.KeyFrames.Add(new DiscreteDoubleKeyFrame(0.8, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                flashKeys.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(480))));
+                red.BeginAnimation(OpacityProperty, flashKeys);
+                cyan.BeginAnimation(OpacityProperty, flashKeys);
+                // Torn lines across the cover during each burst.
+                var tears = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
+                for (int i = 0; i < 5; i++)
+                {
+                    var bar = new Rectangle { Width = 300, Height = 3 + Random.Shared.Next(10), Fill = new SolidColorBrush(Color.FromArgb(0x90, 255, 255, 255)), Opacity = 0 };
+                    Canvas.SetTop(bar, Random.Shared.Next(290));
+                    tears.Children.Add(bar);
+                    var on = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever, Duration = TimeSpan.FromMilliseconds(2600) };
+                    int at = Random.Shared.Next(400);
+                    on.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                    on.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(at))));
+                    on.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(at + 70))));
+                    bar.BeginAnimation(OpacityProperty, on);
+                }
+                var coverGrid = new Grid();
+                if (cover.Child is UIElement inside) { cover.Child = null; coverGrid.Children.Add(inside); }
+                coverGrid.Children.Add(tears);
+                cover.Child = coverGrid;
+                cover.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(250)));
+                break;
+            }
+            case "portal":
+            {
+                // A swirling portal opens and the cover spins out of it.
+                for (int i = 0; i < 3; i++)
+                {
+                    double size = 360 + i * 70;
+                    var swirl = new Ellipse
+                    {
+                        Width = size, Height = size, StrokeThickness = 6 - i * 1.5, Margin = new Thickness(-(size - 300) / 2),
+                        Stroke = new SolidColorBrush(Color.FromArgb((byte)(0xE0 - i * 0x40), accent.R, accent.G, accent.B)),
+                        StrokeDashArray = new DoubleCollection { 6, 4 + i * 3 }, StrokeDashCap = PenLineCap.Round,
+                        RenderTransformOrigin = new Point(0.5, 0.5), IsHitTestVisible = false, Opacity = 0,
+                        Effect = Perf.Active ? null : new DropShadowEffect { Color = accent, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.8 }
+                    };
+                    var turn = new RotateTransform();
+                    var open = new ScaleTransform(0, 0);
+                    swirl.RenderTransform = new TransformGroup { Children = { open, turn } };
+                    fx.Children.Add(swirl);
+                    turn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(i % 2 == 0 ? 0 : 360, i % 2 == 0 ? 360 : 0, TimeSpan.FromSeconds(3 + i)) { RepeatBehavior = RepeatBehavior.Forever });
+                    Both(open, new DoubleAnimation(0, 1, Ms(600)) { BeginTime = TimeSpan.FromMilliseconds(i * 90), EasingFunction = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut } });
+                    swirl.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(400)) { BeginTime = TimeSpan.FromMilliseconds(i * 90) });
+                }
+                var spin = new RotateTransform(-200);
+                cover.RenderTransform = new TransformGroup { Children = { scale, spin } };
+                var grow = new DoubleAnimation(0, 1, Ms(800)) { BeginTime = TimeSpan.FromMilliseconds(350), EasingFunction = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } };
+                grow.Completed += (_, _) => Breathe(scale, 1, 1.02, 1.6);
+                scale.ScaleX = scale.ScaleY = 0;
+                Both(scale, grow);
+                spin.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-200, 0, Ms(800)) { BeginTime = TimeSpan.FromMilliseconds(350), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                break;
+            }
+            case "neon":
+            {
+                // A neon outline draws itself around the cover, buzzes on with a flicker, then glows.
+                const double thickness = 4, side = 328;
+                double perimeter = (side - thickness) * 4 / thickness; // in stroke widths, how dashes are measured
+                var tube = new Rectangle
+                {
+                    Width = side, Height = side, RadiusX = 34, RadiusY = 34, StrokeThickness = thickness, Margin = new Thickness(-14),
+                    Stroke = new SolidColorBrush(accent), StrokeDashArray = new DoubleCollection { perimeter, perimeter }, StrokeDashOffset = perimeter,
+                    IsHitTestVisible = false, Effect = new DropShadowEffect { Color = accent, BlurRadius = 24, ShadowDepth = 0, Opacity = 1 }
+                };
+                fx.Children.Add(tube);
+                tube.BeginAnimation(Shape.StrokeDashOffsetProperty, new DoubleAnimation(perimeter, 0, Ms(1000)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } });
+                var buzz = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(1000), RepeatBehavior = RepeatBehavior.Forever, Duration = TimeSpan.FromMilliseconds(3200) };
+                foreach (var (ms, o) in new[] { (0, 1.0), (60, 0.3), (120, 1.0), (180, 0.5), (240, 1.0), (2200, 1.0), (2250, 0.6), (2300, 1.0) })
+                    buzz.KeyFrames.Add(new DiscreteDoubleKeyFrame(o, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms))));
+                tube.BeginAnimation(OpacityProperty, buzz);
+                var lit = new DoubleAnimation(0, 1, Ms(300)) { BeginTime = TimeSpan.FromMilliseconds(1000) };
+                cover.Opacity = 0;
+                cover.BeginAnimation(OpacityProperty, lit);
+                var glowName = new DropShadowEffect { Color = accent, BlurRadius = 18, ShadowDepth = 0, Opacity = 0 };
+                name.Effect = glowName;
+                glowName.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0, 0.9, Ms(400)) { BeginTime = TimeSpan.FromMilliseconds(1100) });
+                Breathe(scale, 1, 1.015, 2);
+                break;
+            }
+            case "confetti":
+            {
+                // A pop of confetti bursts from behind the cover as it bounces in.
+                var party = new Canvas { Width = 0, Height = 0, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+                root.Children.Add(party);
+                Panel.SetZIndex(party, 8);
+                Color[] colors = { accent, Color.FromRgb(255, 209, 64), Color.FromRgb(255, 92, 147), Color.FromRgb(0, 217, 192), Color.FromRgb(155, 48, 255), Colors.White };
+                int count = Perf.Active ? 40 : 90;
+                for (int i = 0; i < count; i++)
+                {
+                    var bit = new Rectangle { Width = 6 + Random.Shared.Next(8), Height = 4 + Random.Shared.Next(6), RadiusX = 1.5, RadiusY = 1.5, Fill = new SolidColorBrush(colors[i % colors.Length]) };
+                    var spinBit = new RotateTransform(Random.Shared.Next(360));
+                    bit.RenderTransform = spinBit;
+                    party.Children.Add(bit);
+                    double angle = -Math.PI / 2 + (Random.Shared.NextDouble() - 0.5) * Math.PI * 1.4;
+                    double power = 260 + Random.Shared.NextDouble() * 360;
+                    double dx = Math.Cos(angle) * power, peak = Math.Sin(angle) * power;
+                    var begin = TimeSpan.FromMilliseconds(250 + Random.Shared.Next(120));
+                    var span = TimeSpan.FromMilliseconds(1700 + Random.Shared.Next(900));
+                    bit.BeginAnimation(Canvas.LeftProperty, new DoubleAnimation(0, dx * 1.3, span) { BeginTime = begin, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+                    var fall = new DoubleAnimationUsingKeyFrames { BeginTime = begin };
+                    fall.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                    fall.KeyFrames.Add(new EasingDoubleKeyFrame(peak, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(span.TotalMilliseconds * 0.35)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+                    fall.KeyFrames.Add(new EasingDoubleKeyFrame(peak + 700, KeyTime.FromTimeSpan(span), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+                    bit.BeginAnimation(Canvas.TopProperty, fall);
+                    spinBit.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(spinBit.Angle, spinBit.Angle + (Random.Shared.Next(2) == 0 ? 720 : -720), span) { BeginTime = begin });
+                    bit.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(400)) { BeginTime = begin + span - TimeSpan.FromMilliseconds(400) });
+                }
+                var pop = new DoubleAnimation(0.6, 1, Ms(650)) { EasingFunction = new ElasticEase { Oscillations = 2, Springiness = 5, EasingMode = EasingMode.EaseOut } };
+                pop.Completed += (_, _) => Breathe(scale);
+                Both(scale, pop);
+                break;
+            }
+            case "bounce":
+            {
+                // The cover drops in from the top and bounces to a stop, squashing as it lands; its shadow grows under it.
+                var drop = new TranslateTransform(0, -700);
+                cover.RenderTransformOrigin = new Point(0.5, 1);
+                cover.RenderTransform = new TransformGroup { Children = { scale, drop } };
+                drop.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-700, 0, Ms(1200)) { EasingFunction = new BounceEase { Bounces = 3, Bounciness = 2.4, EasingMode = EasingMode.EaseOut } });
+                var squash = new DoubleAnimationUsingKeyFrames();
+                foreach (var (ms, y) in new[] { (0, 1.0), (330, 1.0), (390, 0.86), (470, 1.04), (560, 1.0), (760, 0.95), (840, 1.0) })
+                    squash.KeyFrames.Add(new EasingDoubleKeyFrame(y, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms))));
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, squash);
+                var shadow = new Ellipse { Width = 260, Height = 30, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, -26), IsHitTestVisible = false,
+                    Fill = new RadialGradientBrush(Color.FromArgb(0x70, 0, 0, 0), Color.FromArgb(0, 0, 0, 0)), RenderTransformOrigin = new Point(0.5, 0.5) };
+                var shadowSize = new ScaleTransform(0.2, 0.2);
+                shadow.RenderTransform = shadowSize;
+                fx.Children.Add(shadow);
+                Both(shadowSize, new DoubleAnimation(0.2, 1, Ms(1200)) { EasingFunction = new BounceEase { Bounces = 3, Bounciness = 2.4, EasingMode = EasingMode.EaseOut } });
+                break;
+            }
+            case "heartbeat":
+            {
+                // A heart monitor line runs behind the cover, and the cover beats with it.
+                var points = new PointCollection();
+                for (int beat = 0; beat < 5; beat++)
+                {
+                    double x = beat * 240;
+                    foreach (var (px, py) in new[] { (0.0, 0.0), (90, 0), (105, -18), (120, 0), (135, 0), (148, 50), (162, -110), (178, 30), (192, 0), (240, 0) })
+                        points.Add(new Point(x + px, 150 + py));
+                }
+                Polyline Trace(double opacity, double thickness) => new()
+                {
+                    Points = points, Stroke = new SolidColorBrush(accent), StrokeThickness = thickness, Opacity = opacity, StrokeLineJoin = PenLineJoin.Round,
+                    Width = 1200, Height = 300, Margin = new Thickness(-450, 0, -450, 0), IsHitTestVisible = false, Stretch = Stretch.None
+                };
+                fx.Children.Add(Trace(0.18, 3));
+                var bright = Trace(1, 4);
+                double length = 1200 / 4.0;
+                bright.StrokeDashArray = new DoubleCollection { 60, length * 2 };
+                bright.StrokeDashCap = PenLineCap.Round;
+                bright.Effect = Perf.Active ? null : new DropShadowEffect { Color = accent, BlurRadius = 14, ShadowDepth = 0, Opacity = 1 };
+                fx.Children.Add(bright);
+                bright.BeginAnimation(Shape.StrokeDashOffsetProperty, new DoubleAnimation(60, -length * 2 + 60, TimeSpan.FromSeconds(2)) { RepeatBehavior = RepeatBehavior.Forever });
+                var beatKeys = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever, Duration = TimeSpan.FromMilliseconds(1000), BeginTime = TimeSpan.FromMilliseconds(300) };
+                foreach (var (ms, v) in new[] { (0, 1.0), (90, 1.07), (200, 1.0), (300, 1.045), (420, 1.0) })
+                    beatKeys.KeyFrames.Add(new EasingDoubleKeyFrame(v, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), new SineEase { EasingMode = EasingMode.EaseOut }));
+                Both(scale, beatKeys);
+                cover.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(300)));
+                break;
+            }
+            case "polaroid":
+            {
+                // An instant photo: the cover slides out in a white frame, tilts into place and develops from white.
+                var stage = cover.Parent as FrameworkElement;
+                var frame = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(26), Margin = new Thickness(-18, -18, -18, -74), IsHitTestVisible = false,
+                    Effect = new DropShadowEffect { BlurRadius = 40, ShadowDepth = 8, Opacity = 0.5 } };
+                fx.Children.Add(frame);
+                cover.Effect = null;
+                var develop = new Border { CornerRadius = cover.CornerRadius, Background = new SolidColorBrush(Color.FromRgb(0xF2, 0xEE, 0xE6)), IsHitTestVisible = false };
+                var coverGrid = new Grid();
+                if (cover.Child is UIElement inside) { cover.Child = null; coverGrid.Children.Add(inside); }
+                coverGrid.Children.Add(develop);
+                cover.Child = coverGrid;
+                develop.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromSeconds(2.6)) { BeginTime = TimeSpan.FromMilliseconds(600), EasingFunction = new SineEase { EasingMode = EasingMode.EaseIn } });
+                if (stage != null)
+                {
+                    var tilt = new RotateTransform(-14);
+                    var slide = new TranslateTransform(0, 520);
+                    stage.RenderTransformOrigin = new Point(0.5, 0.5);
+                    stage.RenderTransform = new TransformGroup { Children = { tilt, slide } };
+                    slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(520, 0, Ms(700)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                    tilt.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-14, -3, Ms(900)) { EasingFunction = new BackEase { Amplitude = 0.6, EasingMode = EasingMode.EaseOut } });
+                }
+                name.Margin = new Thickness(0, 96, 0, 8);
+                break;
+            }
+            case "sunrise":
+            {
+                // A warm sun rises behind the cover over a glowing horizon, and the cover rises with it.
+                var warm = Color.FromRgb(255, 150, 60);
+                var sun = new Ellipse { Width = 520, Height = 520, Margin = new Thickness(-110), IsHitTestVisible = false, Opacity = 0 };
+                var sunFill = new RadialGradientBrush();
+                sunFill.GradientStops.Add(new GradientStop(Color.FromArgb(0xEE, 255, 214, 120), 0));
+                sunFill.GradientStops.Add(new GradientStop(Color.FromArgb(0x99, warm.R, warm.G, warm.B), 0.45));
+                sunFill.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
+                sun.Fill = sunFill;
+                var sunRise = new TranslateTransform(0, 380);
+                sun.RenderTransform = sunRise;
+                fx.Children.Add(sun);
+                sunRise.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(380, 0, TimeSpan.FromSeconds(1.8)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                sun.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1.2)));
+                var horizonBrush = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+                horizonBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, warm.R, warm.G, warm.B), 0));
+                horizonBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0xDD, 255, 220, 150), 0.5));
+                horizonBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, warm.R, warm.G, warm.B), 1));
+                var horizon = new Border { Height = 3, Background = horizonBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 300, 0, 0), IsHitTestVisible = false, Opacity = 0 };
+                root.Children.Insert(Math.Min(2, root.Children.Count), horizon);
+                horizon.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(800)));
+                var lift = new TranslateTransform(0, 200);
+                cover.RenderTransform = new TransformGroup { Children = { scale, lift } };
+                lift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(200, 0, TimeSpan.FromSeconds(1.4)) { BeginTime = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                cover.Opacity = 0;
+                cover.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Ms(900)) { BeginTime = TimeSpan.FromMilliseconds(300) });
+                Breathe(scale, 1, 1.015, 2.4);
                 break;
             }
             default:

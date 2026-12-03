@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 
 namespace SquareDeck.Services;
@@ -212,7 +212,8 @@ public sealed class Settings
     public bool ReturnToLauncher { get; set; } = true;
 
     /// <summary>Start Steam games from their own program instead of the steam:// link (no Steam launch pop-up).</summary>
-    public bool SteamDirectLaunch { get; set; }
+    public bool SteamDirectLaunch { get; set; } = true; // 9.4.2: on by default (straight from the game's .exe)
+    public bool SteamDirectOn942 { get; set; }
 
     /// <summary>Guide button (or View+Menu together) brings the launcher to the front from anywhere.</summary>
     public bool GuideSummon { get; set; } = true;
@@ -243,6 +244,8 @@ public sealed class Settings
 
     /// <summary>Corner radius of the game tiles: 0 square, 10 rounded, 22 round.</summary>
     public int TileCorner { get; set; }
+    /// <summary>9.4.2: the tile corners chosen in Settings > Themes win over the UI style's own (false = the style's, when it has some).</summary>
+    public bool TileCornerOwn { get; set; }
 
     /// <summary>"classic", "soft", "retro", or "custom" (sound files from <see cref="SoundFolder"/>), or "pack:(folder)".</summary>
     public string SoundSet { get; set; } = "pack:Switch 2 Sounds"; // 9.0.25: the Switch style's own (a new install starts on Switch)
@@ -338,6 +341,7 @@ public sealed class Settings
 
     /// <summary>How buttons are drawn in hints: "text" (names on pills), "default" (controller icons) or "pixel".</summary>
     public string GlyphLook { get; set; } = "text";
+    public bool OemGlyphsDefault941 { get; set; }
 
     /// <summary>Music apps removed from the "Open player" list (by app id).</summary>
     public List<string> HiddenPlayers { get; set; } = new();
@@ -476,6 +480,7 @@ public sealed class Settings
 
     /// <summary>Ally button id ("ac", "mode-cc", ...) to action id (see AllyButtons.Actions).</summary>
     public Dictionary<string, string> AllyBindings { get; set; } = AllyButtons.DefaultBindings();
+    public bool AllyButtonsCleared940 { get; set; }
 
     /// <summary>9.0.23: what the MSI Claw's OEM buttons do (MsiClaw.Buttons ids to AllyButtons action ids, plus "msicenter").</summary>
     public Dictionary<string, string> ClawBindings { get; set; } = MsiClaw.DefaultBindings();
@@ -915,6 +920,17 @@ public sealed class Settings
                     }
                     s.AllyBindings ??= AllyButtons.DefaultBindings();
                     foreach (var (k, v) in AllyButtons.DefaultBindings()) s.AllyBindings.TryAdd(k, v);
+                    // 9.4.0: the button actions start at Nothing (set once), and a button learned from code 236 (the X20's
+                    // own reports, mistaken for a press) is forgotten.
+                    if (!s.AllyButtonsCleared940)
+                    {
+                        s.AllyBindings = AllyButtons.DefaultBindings();
+                        s.AllyCodeBindings?.Remove("236");
+                        s.AllyCodeBindings?.Remove("m236");
+                        s.AllyButtonsCleared940 = true;
+                    }
+                    // 9.4.2: Steam games start straight from their own .exe by default (switched on once).
+                    if (!s.SteamDirectOn942) { s.SteamDirectLaunch = true; s.SteamDirectOn942 = true; }
                     s.ClawBindings ??= MsiClaw.DefaultBindings();
                     foreach (var (k, v) in MsiClaw.DefaultBindings()) s.ClawBindings.TryAdd(k, v);
                     // 7.3.25: the quick menu became the Game Bar widget.

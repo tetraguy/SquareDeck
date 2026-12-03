@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
 
@@ -349,7 +349,8 @@ public static class Theme
             Set("TileBrush", palette[4]);
         }
 
-        TileCorner = style.TileCorner ?? Math.Clamp(settings.TileCorner, 0, 40);
+        // 9.4.2: corners chosen in Settings > Themes win over the style's own.
+        TileCorner = (settings.TileCornerOwn ? null : style.TileCorner) ?? Math.Clamp(settings.TileCorner, 0, 40);
         Application.Current.Resources["TileCorner"] = new CornerRadius(TileCorner);
         Application.Current.Resources["RingCorner"] = new CornerRadius(TileCorner + 5);
 

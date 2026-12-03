@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -426,7 +426,7 @@ public partial class MainWindow
         _ = ShowStyleLogoAsync(game);
         StyleInfo.Text = InfoText.Text;
         PlayPill.Visibility = UiStyles.Current.PlayPill && game != null && !game.IsActionTile ? Visibility.Visible : Visibility.Collapsed;
-        if (PlayPill.Child is TextBlock label) label.Text = game?.IsRunning == true ? "Resume" : game?.IsGame == true ? "Play Game" : "Open";
+        if (PlayPill.Child is TextBlock label) label.Text = game?.IsRunning == true || game?.Actual.IsSuspended == true ? "Resume" : game?.IsGame == true ? "Play Game" : "Open"; // 9.4.3: suspended too
         UpdateLayoutDetails();
     }
 
@@ -466,9 +466,9 @@ public partial class MainWindow
     /// <summary>The logo over the highlighted tile in place of its name (only the highlighted tile shows its name).</summary>
     private async Task UpdateTileLogoAsync()
     {
-        if (!UiLayouts.LogosOn(Settings) || GameList.SelectedItem is not Game item || !item.Actual.IsGame) return;
+        if (!UiLayouts.TileLogos || GameList.SelectedItem is not Game item || !item.Actual.IsGame) return;
         var logo = await LogoAsync(item.Actual);
-        if (UiLayouts.LogosOn(Settings) && ReferenceEquals(GameList.SelectedItem, item)) item.TitleLogo = logo;
+        if (UiLayouts.TileLogos && ReferenceEquals(GameList.SelectedItem, item)) item.TitleLogo = logo;
     }
     private string? _logoKey;
 
@@ -635,7 +635,7 @@ public partial class MainWindow
         {
             // Its button pictures (the pixel styles bring pixel-art buttons); leaving such a style goes back to plain.
             if (style.Glyphs != null) s.GlyphLook = style.Glyphs;
-            else if (leaving.Glyphs != null && s.GlyphLook == leaving.Glyphs) s.GlyphLook = "text";
+            else if (leaving.Glyphs != null && s.GlyphLook == leaving.Glyphs) s.GlyphLook = OemGlyphs.Available ? "oem" : "text"; // 9.4.1: the handheld's own, on one
             Hints.SetLook(s.GlyphLook);
             s.AccentColor = "";             // the style's own highlight color
             s.ThemePalette = style.Id == "switch" ? "steel" : ""; // and its own colors (Switch's own is the Steel color theme)

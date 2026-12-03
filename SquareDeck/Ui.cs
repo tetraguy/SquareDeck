@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -1201,6 +1201,9 @@ public static class Avatars
     /// <summary>Builds the round picture for a saved setting ("preset:N" or an image path).</summary>
     public static FrameworkElement Build(string setting, double size)
     {
+        // 9.4.1: the animated ones ("anim:N").
+        if (setting.StartsWith("anim:", StringComparison.Ordinal))
+            return AnimatedAvatars.Build(int.TryParse(setting[5..], out int moving) ? moving : 0, size);
         var grid = new Grid { Width = size, Height = size };
         var circle = new Ellipse { StrokeThickness = Math.Max(2, size / 28) };
         circle.SetResourceReference(Shape.StrokeProperty, "AccentBrush");

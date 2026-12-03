@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 
@@ -144,6 +144,10 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 9.4.2: no tooltips anywhere (the little white boxes repeating a tile's name). ToolTip is still read as a
+        // button's name in places (Home's footer hints), so only showing it is stopped.
+        EventManager.RegisterClassHandler(typeof(FrameworkElement), FrameworkElement.ToolTipOpeningEvent,
+            new System.Windows.Controls.ToolTipEventHandler((_, args) => args.Handled = true));
         int widgetAt = Array.IndexOf(e.Args, WidgetUpdateArgument);
         if (widgetAt >= 0)
         {

@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
 using System.Windows;
@@ -75,6 +75,13 @@ public partial class MainWindow
             return;
         }
 
+        // 9.4.3, Experimental Quick Resume: a suspended game picks up where it was instead of starting again.
+        if (QuickResume.IsSuspended(item.Actual.Key))
+        {
+            await ResumeFromQuickResumeAsync(item);
+            return;
+        }
+
         // Already running: go back to it rather than starting it again.
         if (item.IsRunning)
         {
@@ -84,7 +91,18 @@ public partial class MainWindow
 
         // Only one game at a time: the other one has to be stopped first.
         var running = AllGames.FirstOrDefault(g => g.IsRunning && g != item);
-        if (running != null)
+        if (running != null && QuickResume.On && QuickResume.Blocker(running.Actual) == null)
+        {
+            // 9.4.3: Quick Resume: suspend it (to pick up later) or close it.
+            UiSound.Error();
+            int pick = await AskAsync(running.Name + " is still running",
+                $"Suspend it to pick up where you left off later (Quick Resume), or close it. Closing loses any unsaved progress in {running.Name}.",
+                "Suspend and start", "Close and start", "Cancel");
+            if (pick == 0) { if (!await SuspendToQuickResumeAsync(running)) return; }
+            else if (pick == 1) { if (!await StopGameAsync(running, confirm: false, settleMs: 1500)) return; }
+            else return;
+        }
+        else if (running != null)
         {
             UiSound.Error();
             var ask = new GameConfirmScreen(running, running.Name + " is still running",
@@ -95,6 +113,8 @@ public partial class MainWindow
             // The "Closing software" pop-up stays up a moment longer so Steam notices the game has gone.
             if (!await StopGameAsync(running, confirm: false, settleMs: 1500)) return;
         }
+
+        if (QuickResume.On) MakeRoomForGame(); // 9.4.3: memory for the new game
 
         // An update waiting in Steam: update first, or play the version that's here?
         if (Settings.AskAboutUpdates && item.IsSteam && item.HasUpdate)
@@ -132,14 +152,18 @@ public partial class MainWindow
         // Performance Boost: free memory first, with its animation. With the launch splash on, the splash fades in
         // over the end of the boost (a cross-fade) instead of the boost closing to the home screen first.
         LaunchSplashScreen? splash = null;
+        // 9.4.1: the game's own profile can pick its splash ("none" = no splash for it) and its chime.
+        var launchProfile = Library.Find(item.Key)?.Profile;
+        string? gameSplash = launchProfile?.LaunchAnimation;
+        bool wantSplash = gameSplash == "none" ? false : gameSplash != null || Settings.LaunchSplash || LaunchSplashScreen.SwitchBoot;
         if (Settings.PerformanceBoost && !item.IsRunning)
         {
-            var boost = new BoostScreen(item, Settings.BoostAnimation, Settings.BoostRumble) { KeepOpenOnFinish = Settings.LaunchSplash || LaunchSplashScreen.SwitchBoot };
+            var boost = new BoostScreen(item, Settings.BoostAnimation, Settings.BoostRumble) { KeepOpenOnFinish = wantSplash };
             Push(boost);
             await boost.Result;
             if (boost.KeepOpenOnFinish && IsTop(boost))
             {
-                splash = new LaunchSplashScreen(item);
+                splash = new LaunchSplashScreen(item, gameSplash);
                 Push(splash);
                 boost.Visibility = Visibility.Visible; // stays under the splash while it fades in
                 var fade = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(420)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } };
@@ -152,9 +176,9 @@ public partial class MainWindow
         // 9.2.5: the splash comes up first, and gets a moment to itself, before anything else happens. It used to wait for
         // the game's display, sound and power settings to be switched and for the game to be handed to Windows or Steam, so
         // there was a pause with nothing on screen and then the splash stuttered in while the game was already loading.
-        if (splash == null && (Settings.LaunchSplash || LaunchSplashScreen.SwitchBoot) && !item.IsRunning)
+        if (splash == null && wantSplash && !item.IsRunning)
         {
-            splash = new LaunchSplashScreen(item);
+            splash = new LaunchSplashScreen(item, gameSplash);
             Push(splash);
             await Task.Delay(Theme.ReduceMotion ? 60 : 320);
         }
@@ -207,10 +231,10 @@ public partial class MainWindow
 
         if (started)
         {
-            UiSound.Launch();
+            UiSound.Launch(launchProfile?.LaunchChime);
             CompanionLaunch(item);
             // A splash screen with the cover until the game is running.
-            if ((Settings.LaunchSplash || LaunchSplashScreen.SwitchBoot) && !item.IsRunning && splash == null) Push(new LaunchSplashScreen(item));
+            if (wantSplash && !item.IsRunning && splash == null) Push(new LaunchSplashScreen(item, gameSplash));
             _ = CheckWindowsUpdateAsync(atLaunch: true); // a pending restart could cut the session short
             // Move it to the front of the home row straight away.
             item.RecentAt = DateTime.Now;
@@ -225,6 +249,16 @@ public partial class MainWindow
     private async Task QuitFromHomeAsync(Game game)
     {
         UiSound.Select();
+        // 9.4.3: with Quick Resume on, View offers both: suspend it (pick up later) or quit it.
+        if (QuickResume.On && QuickResume.Blocker(game.Actual) == null)
+        {
+            int pick = await AskAsync(game.Name, "Suspend it to pick up where you left off later, or quit it. Quitting loses any unsaved progress.",
+                "Suspend", "Quit game", "Cancel");
+            if (pick == 0) { await SuspendToQuickResumeAsync(game); return; }
+            if (pick != 1) return;
+            if (await StopGameAsync(game, confirm: false)) { UpdateRunningBanner(); UpdateHomeHints(); }
+            return;
+        }
         if (await StopGameAsync(game, confirm: true)) { UpdateRunningBanner(); UpdateHomeHints(); }
     }
 
@@ -414,6 +448,10 @@ public partial class MainWindow
                     g.IsRunning = programs.Any(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
                 }
             }
+            // 9.4.3: a game suspended in Quick Resume isn't running, whatever its processes and Steam say.
+            if (QuickResume.Games.Count > 0)
+                foreach (var g in _steam.Concat(others))
+                    if (g.IsRunning && QuickResume.IsSuspended(g.Key)) g.IsRunning = false;
             if (_continueTile?.Target is { } continuing && _continueTile.IsRunning != continuing.IsRunning)
             {
                 _continueTile.IsRunning = continuing.IsRunning;

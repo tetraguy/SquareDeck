@@ -223,7 +223,11 @@ public static class WindowActivator
 
     // The desktop, the taskbar, the Xbox app (the home of the full screen experience) and SquareDeck itself aren't games.
     private static readonly string[] NotGames = { "explorer", "XboxPcApp", "XboxApp", "GamingApp", "ShellExperienceHost", "StartMenuExperienceHost",
-                                                  "SearchHost", "TextInputHost", "ApplicationFrameHost", "LockApp", "SquareDeck" };
+                                                  "SearchHost", "TextInputHost", "ApplicationFrameHost", "LockApp", "SquareDeck",
+                                                  // 9.4.0: Windows' own shell and Game Bar pieces (ShellHost showed in the widget as a game)
+                                                  "ShellHost", "GameBar", "GameBarFTServer", "GameBarElevatedFT_Alias", "XboxGameBarWidgets", "Widgets",
+                                                  "WidgetService", "ScreenClippingHost", "SystemSettings", "ctfmon", "dwm", "SecurityHealthSystray",
+                                                  "SquareDeck.Widget", "msedgewebview2" };
 
     /// <summary>The app in front, if it's something other than the desktop, the Xbox app or SquareDeck.</summary>
     public static FrontWindow? FrontApp()

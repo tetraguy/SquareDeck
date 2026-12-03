@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace SquareDeck.Services;
@@ -47,13 +47,24 @@ public static class AllyButtons
         ("amdoverlay", "Radeon overlay (Alt + R)"), ("amdmetrics", "Radeon performance metrics (Ctrl + Shift + O)")
     };
 
-    /// <summary>Defaults like AnyFSE's: Command Center on AC, task switcher on hold, the launcher on CC / Library.</summary>
+    /// <summary>9.4.0: every button does nothing until you give it something (nothing doubles up with Windows or Armoury Crate).</summary>
     public static Dictionary<string, string> DefaultBindings() => new()
     {
-        ["ac"] = "commandcenter", ["achold"] = "taskswitcher", ["cc"] = "home", ["library"] = "home",
-        ["mode-ac"] = "armourycrate", ["mode-achold"] = "", ["mode-cc"] = "", ["mode-library"] = "",
+        ["ac"] = "", ["achold"] = "", ["cc"] = "", ["library"] = "",
+        ["mode-ac"] = "", ["mode-achold"] = "", ["mode-cc"] = "", ["mode-library"] = "",
         ["m1"] = "", ["m2"] = ""
     };
+
+    /// <summary>
+    /// 9.4.0: the codes the Ally's buttons send. A report from the AnyFSE collection that isn't a button report (no
+    /// 0x5A id) and isn't one of these is the device talking about something else (on the X20 it never stops, code 236),
+    /// not a press: it used to be taken for one, so "Press a button to set it up" caught it before your button.
+    /// </summary>
+    public static bool IsKnownCode(byte code) => code is Release or ACPress or ToggleMicrophone or LibraryPress or ScreenShot
+        or ShowKeyboard or ToggleRecord or ModePress or CCPress or ACHold or ACHoldRelease;
+
+    /// <summary>9.4.0: the X20 sends its Xbox Library button as 164 (the Record key's code on the first Allys).</summary>
+    public static bool IsX20 => Model == "ROG Xbox Ally X20";
 
     /// <summary>The models, for Settings > ROG Ally buttons > Which Ally is this.</summary>
     public static readonly (string Id, string Name)[] Models =
@@ -74,19 +85,42 @@ public static class AllyButtons
         get
         {
             if (_detected != null) return _detected;
+            _detected = "";
             try
             {
-                const string Key = @"HKEY_LOCAL_MACHINE\SYSTEM\HardwareConfig\Current";
-                var board = (Registry.GetValue(Key, "BaseBoardProduct", "") as string ?? "").Trim();
-                var product = (Registry.GetValue(Key, "SystemProductName", "") as string ?? "").Trim();
-                var family = (Registry.GetValue(Key, "SystemFamily", "") as string ?? "").Trim();
-                string all = (board + " " + product + " " + family).ToUpperInvariant();
-                _detected =
-                    board.StartsWith("RC74", StringComparison.OrdinalIgnoreCase) || all.Contains("X20") ? "ROG Xbox Ally X20" :
-                    board.StartsWith("RC73X", StringComparison.OrdinalIgnoreCase) || all.Contains("XBOX ALLY X") ? "ROG Xbox Ally X" :
-                    board.StartsWith("RC73", StringComparison.OrdinalIgnoreCase) || all.Contains("XBOX ALLY") ? "ROG Xbox Ally" :
-                    board.StartsWith("RC72", StringComparison.OrdinalIgnoreCase) || all.Contains("ALLY X") ? "ROG Ally X" :
-                    board.StartsWith("RC71", StringComparison.OrdinalIgnoreCase) || all.Contains("ROG ALLY") ? "ROG Ally" : "";
+                // 9.4.1: two places Windows records the board and product. HardwareConfig\Current can be empty or out of
+                // date (after a reset, a BIOS update or a reinstall), and then an X20 wasn't recognized: its lights got
+                // the four-zone effects of the other Allys. Board names are checked first, in both places, then names.
+                var names = new List<(string Board, string All)>();
+                foreach (var (key, boardValue, productValue, familyValue) in new[]
+                {
+                    (@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "BaseBoardProduct", "SystemProductName", "SystemFamily"),
+                    (@"HKEY_LOCAL_MACHINE\SYSTEM\HardwareConfig\Current", "BaseBoardProduct", "SystemProductName", "SystemFamily"),
+                })
+                {
+                    try
+                    {
+                        string Read(string name) => (Registry.GetValue(key, name, "") as string ?? "").Trim();
+                        string board = Read(boardValue);
+                        names.Add((board, (board + " " + Read(productValue) + " " + Read(familyValue)).ToUpperInvariant()));
+                    }
+                    catch (Exception) { }
+                }
+                static string ByBoard(string board) =>
+                    board.StartsWith("RC74", StringComparison.OrdinalIgnoreCase) ? "ROG Xbox Ally X20" :
+                    board.StartsWith("RC73X", StringComparison.OrdinalIgnoreCase) ? "ROG Xbox Ally X" :
+                    board.StartsWith("RC73", StringComparison.OrdinalIgnoreCase) ? "ROG Xbox Ally" :
+                    board.StartsWith("RC72", StringComparison.OrdinalIgnoreCase) ? "ROG Ally X" :
+                    board.StartsWith("RC71", StringComparison.OrdinalIgnoreCase) ? "ROG Ally" : "";
+                static string ByName(string all) =>
+                    all.Contains("X20") ? "ROG Xbox Ally X20" :
+                    all.Contains("XBOX ALLY X") ? "ROG Xbox Ally X" :
+                    all.Contains("XBOX ALLY") ? "ROG Xbox Ally" :
+                    all.Contains("ALLY X") ? "ROG Ally X" :
+                    all.Contains("ROG ALLY") ? "ROG Ally" : "";
+                _detected = names.Select(n => ByBoard(n.Board)).FirstOrDefault(m => m.Length > 0)
+                         ?? names.Select(n => ByName(n.All)).FirstOrDefault(m => m.Length > 0)
+                         ?? "";
             }
             catch (Exception) { _detected = ""; }
             return _detected;
@@ -141,7 +175,7 @@ public static class AllyButtons
         ToggleMicrophone => "Microphone key",
         ScreenShot => "Screenshot key",
         ShowKeyboard => "Keyboard key",
-        ToggleRecord => "Record key",
+        ToggleRecord => IsX20 ? "Xbox Library button" : "Record key",
         _ => "Unknown button"
     };
 
@@ -345,8 +379,11 @@ public static class AllyButtons
                 // Button reports start with report id 0x5A (HandheldCompanion), with the code in the next byte; reports
                 // from the other ASUS collections (lights, settings) are ignored.
                 // The collection AnyFSE uses (MI_02, COL01) is still read whatever its report id, as before.
-                if (Marshal.ReadByte(buffer, headerSize + 8) != InputReportId && device != _device) return null;
+                byte reportId = Marshal.ReadByte(buffer, headerSize + 8);
+                if (reportId != InputReportId && device != _device) return null;
                 byte code = Marshal.ReadByte(buffer, headerSize + 8 + 1);
+                // 9.4.0: not a button report and not a button's code: something else the device reports, never a press.
+                if (reportId != InputReportId && !IsKnownCode(code)) return null;
                 LastCode = code;
                 LastCodeAt = DateTime.Now;
                 // Before Interpret, which tracks Mode: the raw code of a press, for buttons set up by pressing them.
@@ -379,6 +416,7 @@ public static class AllyButtons
             CCPress => xbox ? "ac" : "cc",
             ACHold => "achold",
             LibraryPress => "library",
+            ToggleRecord when IsX20 => "library", // 9.4.0: the X20's Library button
             _ => null
         };
         if (button != null) return _modeHeld ? "mode-" + button : button;

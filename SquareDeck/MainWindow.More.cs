@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -589,14 +589,17 @@ public partial class MainWindow
         // 9.2.6: no Details on Apps (apps have no details page); it comes back on Home and Favorites. On the running
         // game's own tile, View quits it.
         bool onRunning = GameList.SelectedItem is Game { IsRunning: true };
+        // 9.4.3: on a suspended game (Quick Resume): A resumes it, View quits it.
+        bool onSuspended = !onRunning && GameList.SelectedItem is Game picked && QuickResume.IsSuspended(picked.Actual.Key);
         UpdateSearchBarText(); // 9.3.0: the count in the search bar follows the library
         string template;
         if (HomeHintFor() is string action)
             // 9.3.0: on an icon or a button (not a game) there's nothing to see details of or options for: just what A does.
             template = (running ? "{Back}  Back to game      " : "") + "{Select}  " + action;
         else
-            template = (running ? "{Back}  Back to game      " : "") + (onRunning ? "{View}  Quit game      " : "") +
-                       (_mode == HomeView.Apps ? "" : "{Details}  Details      ") + "{Options}  Options      {Select}  " + (onRunning ? "Resume" : "Start");
+            template = (running ? "{Back}  Back to game      " : "") +
+                       (onRunning && CanSuspendSelected() ? "{View}  Quit / Suspend      " : onRunning || onSuspended ? "{View}  Quit game      " : "") +
+                       (_mode == HomeView.Apps ? "" : "{Details}  Details      ") + "{Options}  Options      {Select}  " + (onRunning || onSuspended ? "Resume" : "Start");
         // Checked every second or two with the running game: only redone (and the footer refitted) when it changed.
         if (HomeHints.Content is HintBar bar)
         {

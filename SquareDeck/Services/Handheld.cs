@@ -167,6 +167,19 @@ public static class Handheld
         _ => null
     };
 
+    /// <summary>
+    /// 9.4.0: ASUS's official driver and BIOS download page for this model (RC74XA X20, RC73YA / RC73XA Xbox Ally X and
+    /// Xbox Ally, RC72LA Ally X, RC71L Ally), opened inside SquareDeck; null for anything else.
+    /// </summary>
+    public static string? DriversUrl => DisplayName switch
+    {
+        "ROG Xbox Ally X20" => "https://rog.asus.com/us/gaming-handhelds/rog-ally/rog-xbox-ally-x20-2026/helpdesk_download/",
+        "ROG Xbox Ally X" or "ROG Xbox Ally" => "https://rog.asus.com/gaming-handhelds/rog-ally/rog-xbox-ally-2025/helpdesk_download/",
+        "ROG Ally X" => "https://rog.asus.com/gaming-handhelds/rog-ally/rog-ally-x-2024/helpdesk_download/",
+        "ROG Ally" => "https://rog.asus.com/gaming-handhelds/rog-ally/rog-ally-2023/helpdesk_download/",
+        _ => null
+    };
+
     public static HandheldVendor Vendor => Current?.Vendor ?? (AllyKnown ? HandheldVendor.Asus : HandheldVendor.Generic);
 
     public static bool Has(HandheldControl c) => ((Current?.Controls ?? (Vendor == HandheldVendor.Asus ? AllyControls : HandheldControl.None)) & c) != 0;

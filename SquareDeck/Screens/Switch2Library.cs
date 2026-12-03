@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -821,7 +821,7 @@ public sealed class Switch2LibraryScreen : Screen
         double minutes = Minutes(g);
         Tile("Time played", minutes >= 60 ? $"{minutes / 60:0.#} h" : minutes >= 1 ? $"{minutes:0} min" : "Not played");
         Tile("Last played", Played(g.RecentAt) ? Ui.Ago(g.RecentAt) : "Never");
-        Tile("Status", g.IsRunning ? "Running now" : g.HasUpdate ? "Update ready" : g.IsInstalled ? "Installed" : g.OnWishlist ? (g.Price.Length > 0 ? g.Price : "Wishlist") : "Not installed");
+        Tile("Status", g.IsRunning ? "Running now" : g.Actual.IsSuspended ? "Suspended" : g.HasUpdate ? "Update ready" : g.IsInstalled ? "Installed" : g.OnWishlist ? (g.Price.Length > 0 ? g.Price : "Wishlist") : "Not installed");
         TextBlock? year = null, dev = null, pub = null;
         if (g.IsSteam)
         {

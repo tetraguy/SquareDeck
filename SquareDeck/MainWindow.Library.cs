@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
 using System.Windows;
@@ -345,6 +345,7 @@ public partial class MainWindow
     private string ContinueSubtitle(Game target)
     {
         if (target.IsRunning) return "Running now";
+        if (QuickResume.IsSuspended(target.Key)) return "Suspended"; // 9.4.3
         var parts = new List<string> { "Last played " + Ui.Ago(target.RecentAt) };
         // The last session: how long it lasted.
         var last = Playtime.Sessions.LastOrDefault(x => x.Key == target.Key);

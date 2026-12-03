@@ -1,4 +1,4 @@
-<Window x:Class="SquareDeck.MainWindow"
+﻿<Window x:Class="SquareDeck.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:SquareDeck"
@@ -301,6 +301,16 @@
                                                             Visibility="Collapsed">
                                                         <TextBlock Text="RUNNING" FontSize="13" FontWeight="Bold" Foreground="White"/>
                                                     </Border>
+                                                    <!-- 9.4.3: Quick Resume -->
+                                                    <Border x:Name="SuspendBadge" Background="#B8000000" CornerRadius="12" Padding="9,4,11,4"
+                                                            Margin="10" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                            Visibility="Collapsed">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="&#xE769;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="White"
+                                                                       VerticalAlignment="Center" Margin="0,1,6,0"/>
+                                                            <TextBlock Text="Suspended" FontSize="14" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Border>
                                                     <!-- Xbox style: the name across the bottom of the selected tile -->
                                                     <Border x:Name="NameOverlay" VerticalAlignment="Bottom" Padding="16,10" Visibility="Collapsed"
                                                             Background="#B0000000" Opacity="{DynamicResource TileNameOpacity}">
@@ -335,6 +345,9 @@
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding IsRunning}" Value="True">
                                             <Setter TargetName="RunBadge" Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSuspended}" Value="True">
+                                            <Setter TargetName="SuspendBadge" Property="Visibility" Value="Visible"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding UsesIcon}" Value="True">
                                             <Setter TargetName="IconFace" Property="Visibility" Value="Visible"/>

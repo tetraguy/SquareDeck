@@ -1,4 +1,4 @@
-using SquareDeck.Services;
+﻿using SquareDeck.Services;
 
 namespace SquareDeck.Screens;
 
@@ -34,7 +34,7 @@ public sealed class StreamFilterScreen : ListScreen
                 subtitle: "PLAY ▶ for a few seconds, SP in the corner and the date and time at the bottom");
         AddRow("Music services too", StreamFilters.OnMusic ? "On" : "Off", "\uE8D6",
             click: () => { Labs.Put("streamfx.music", StreamFilters.OnMusic ? "0" : "1"); StreamFilters.Notify(); Rebuild(); },
-            subtitle: "YouTube Music and Apple Music (off: video services only)");
+            subtitle: "YouTube Music, Apple Music, Pocket Casts and Pandora (off: video services only)");
         // 9.3.0: each service can have its own look, or none.
         AddHeader("Each service");
         var services = new List<(string Id, string Name)> { ("decktube", "DeckTube") };

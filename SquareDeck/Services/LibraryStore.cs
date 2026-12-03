@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 
 namespace SquareDeck.Services;
@@ -68,6 +68,12 @@ public sealed class GameProfile
     public string? Eq { get; set; }
     public string? LightColor { get; set; }
     public string? LightColor2 { get; set; }
+    /// <summary>9.4.1, ROG Ally: the lights' brightness while this game runs (a percent from AllyControl.Brightness; null = Settings'). Put back when the game closes.</summary>
+    public int? LightPercent { get; set; }
+    /// <summary>9.4.1: the splash animation as this game starts (an id from LaunchSplashScreen.Styles, "random", or "none"; null = Settings').</summary>
+    public string? LaunchAnimation { get; set; }
+    /// <summary>9.4.1: the chime as this game starts (an id from UiSound.LaunchChimes; null = Settings').</summary>
+    public string? LaunchChime { get; set; }
 
     /// <summary>Adrenaline Hook: AMD Software's performance metrics overlay shows while this game runs.</summary>
     public bool AmdMetricsOverlay { get; set; }
@@ -90,7 +96,7 @@ public sealed class GameProfile
     public int? ShaderAmount { get; set; }
 
     public bool IsEmpty => Width == 0 && RefreshRate == 0 && Hdr == null && PowerPlanId == null && AudioDeviceId == null && !HasPower
-                           && Lights == null && LightColor == null && LightColor2 == null && !AmdMetricsOverlay
+                           && Lights == null && LightColor == null && LightColor2 == null && LightPercent == null && LaunchAnimation == null && LaunchChime == null && !AmdMetricsOverlay
                            && FanCurve == null && Vibration == null && XboxLightOff == null && ControllerMode == null && WidgetQuick == null
                            && VisualMode == null && VisualTemperature == null && Eq == null && Shader == null && ShaderAmount == null;
 }

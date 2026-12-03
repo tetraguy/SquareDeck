@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -104,6 +104,7 @@ public partial class MainWindow
             case "stylelights": AllyControl.ApplyLights(true); break;
             case SquareEq.Lab: UpdateEq(); break;
             case "coverstyle": ApplyCoverStyle(); break;
+            case QuickResume.Lab: if (!QuickResume.On) { QuickResume.ThawAll(); UpdateRunningBanner(); } break; // 9.4.3: frozen games carry on
             case "companion": SetCompanion(Labs.On("companion")); RefreshHomeButtons(); break; // 9.3.0: and its playground button
             case "discord":
                 if (Labs.On("discord") && Labs.Get("discord.presence", "1") == "1") { _discordTimer.Start(); _ = DiscordTickAsync(); }
@@ -413,7 +414,7 @@ public partial class MainWindow
         _labsLastIndex = index;
         if (CoverStyles.On) UpdateCoverPoses();
         OnUiLayoutSelection(); // 9.0.30: UI layout
-        if (UiLayouts.LogosOn(Settings)) _ = UpdateTileLogoAsync(); // 9.0.35: the logo in place of the name
+        if (UiLayouts.TileLogos) _ = UpdateTileLogoAsync(); // 9.0.35: the logo in place of the name
         if (!Labs.On("genresound")) return;
         _genreTimer.Stop();
         _genreTimer.Start(); // waits a moment, so scrolling past tiles doesn't flip the music each step

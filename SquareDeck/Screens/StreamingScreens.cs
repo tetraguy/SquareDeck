@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -43,7 +43,7 @@ public sealed record StreamingService(string Id, string Name, string Url, string
         // Experimental (8.0): Twitch. Signing in goes through its own id and passport pages.
         new("twitch", "Twitch", "https://www.twitch.tv/",
             new[] { "twitch.tv" }, Color.FromRgb(0x91, 0x46, 0xFF), Colors.White),
-        // Music (Experimental: YouTube Music and Apple Music): they keep playing in the background.
+        // Music (Experimental: YouTube Music, Apple Music, Pocket Casts and Pandora): they keep playing in the background.
         new("ytmusic", "YouTube Music", "https://music.youtube.com/",
             new[] { "music.youtube.com", "youtube.com", "accounts.google.com", "consent.google.com", "consent.youtube.com", "accounts.youtube.com" },
             Color.FromRgb(0xFF, 0x00, 0x00), Colors.White, Music: true),
@@ -51,6 +51,14 @@ public sealed record StreamingService(string Id, string Name, string Url, string
             // Signing in goes through Apple's ID pages.
             new[] { "music.apple.com", "apple.com", "idmsa.apple.com", "appleid.apple.com", "mzstatic.com", "itunes.apple.com" },
             Color.FromRgb(0xFA, 0x23, 0x3B), Colors.White, Music: true),
+        // 9.4.1: podcasts. Signing in can go through Google's or Apple's pages.
+        new("pocketcasts", "Pocket Casts", "https://pocketcasts.com/discover",
+            new[] { "pocketcasts.com", "accounts.google.com", "appleid.apple.com", "idmsa.apple.com" },
+            Color.FromRgb(0xF4, 0x3E, 0x37), Colors.White, Music: true),
+        // 9.4.1: Pandora (music and podcasts; US only, by Pandora's own rules).
+        new("pandora", "Pandora", "https://www.pandora.com/",
+            new[] { "pandora.com", "pandora.net", "p-cdn.us", "p-cdn.com" },
+            Color.FromRgb(0x00, 0xA0, 0xEE), Colors.White, Music: true),
     };
 
     /// <summary>The services to show: the music ones only with their experiment on.</summary>
@@ -792,7 +800,7 @@ public sealed class StreamingView : StackPanel
             FirstFocus = resume;
         }
 
-        // Music first (YouTube Music and Apple Music, with their experiment on), then video.
+        // Music first (YouTube Music, Apple Music, Pocket Casts and Pandora, with their experiment on), then video.
         var music = StreamingService.Shown.Where(x => x.Music).ToList();
         if (music.Count > 0)
         {

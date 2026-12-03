@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
@@ -28,7 +28,7 @@ public partial class MainWindow
     /// <summary>Every card the widget has, in its usual order (the editor's list).</summary>
     private static readonly string[] WidgetCardIds =
     {
-        "game", "media", "power", "live", "ally", "notes", "launch", "favorites", "quick",
+        "game", "media", "power", "live", "ally", "notes", "launch", "favorites", "resume", "quick",
     };
 
     private int _widgetCap;                    // the frame cap the widget set for this session (0: none)
@@ -44,6 +44,9 @@ public partial class MainWindow
         if (!sections.Contains("launch")) on.Remove("wapps");
         if (!sections.Contains("favorites")) on.Remove("wfavorites");
         state["labs"] = new JsonArray(on.Select(x => (JsonNode)x).ToArray());
+        // 9.4.3: the Quick Resume card, with the setting on and the card turned on in Widget cards (off to start with).
+        if (QuickResume.On && sections.Contains("resume"))
+            state["qrkey"] = string.Join("|", QuickResume.Games.Select(e => e.Key));
         if (on.Count == 0) return;
         if (Labs.On("ws2"))
         {
@@ -171,6 +174,12 @@ public partial class MainWindow
                 return true;
             case "favorites":
                 _ = SendWidgetFavoritesAsync();
+                return true;
+            case "quickresume":
+                _ = SendWidgetQuickResumeAsync();
+                return true;
+            case "qrresume" when Str("key") is { Length: > 0 } qrKey:
+                _ = ResumeFromWidgetAsync(qrKey, Bool("suspend") == true);
                 return true;
             case "favlaunch" when Str("key") is { Length: > 0 } favKey:
                 _ = LaunchFavoriteFromWidgetAsync(favKey, Bool("stop") == true);
@@ -331,6 +340,39 @@ public partial class MainWindow
     private List<Game> FavoriteGames() => AllGames.Select(g => g.Actual).Where(g => g.IsFavorite && !g.IsActionTile && !g.OnWishlist)
         .OrderByDescending(g => g.IsRunning).ThenByDescending(g => g.IsInstalled).ThenByDescending(g => g.RecentAt).ThenBy(g => g.Name)
         .DistinctBy(g => g.Key).Take(60).ToList(); // each game once (8.5.91)
+
+    /// <summary>9.4.3: the suspended games for the widget's Quick Resume card, newest first, with their covers.</summary>
+    private async Task SendWidgetQuickResumeAsync()
+    {
+        var list = new JsonArray();
+        foreach (var e in QuickResume.Games.OrderByDescending(x => x.At))
+        {
+            var g = AllGames.Select(x => x.Actual).FirstOrDefault(x => x.Key == e.Key);
+            string? cover = null;
+            try
+            {
+                BitmapSource? art = g?.Cover as BitmapSource;
+                if (art is { IsFrozen: false } && art.CanFreeze) art = (BitmapSource)art.GetAsFrozen();
+                if (art != null) cover = await Task.Run(() => Encode(art, 112, jpeg: g?.UsesIcon != true));
+            }
+            catch (Exception) { }
+            list.Add(new JsonObject { ["key"] = e.Key, ["name"] = g?.Name ?? e.Name, ["cover"] = cover });
+        }
+        WidgetBridge.Send(new JsonObject { ["type"] = "quickresume", ["games"] = list });
+    }
+
+    /// <summary>9.4.3: a game chosen on the widget's Quick Resume card. A game that's running is suspended first (asked in the widget).</summary>
+    private async Task ResumeFromWidgetAsync(string key, bool suspendRunning)
+    {
+        var game = AllGames.Select(x => x.Actual).FirstOrDefault(x => x.Key == key);
+        if (game == null || !QuickResume.IsSuspended(key)) { WidgetNote("That game isn't suspended any more"); return; }
+        var running = AllGames.FirstOrDefault(g => g.IsRunning);
+        if (running != null && !suspendRunning) { WidgetNote(running.Name + " is running: suspend it first"); return; }
+        WindowActivator.BringToFront(this);
+        await Task.Delay(400); // Game Bar steps aside first
+        if (running != null && !await SuspendToQuickResumeAsync(running)) { WidgetNote("Couldn't suspend " + running.Name); return; }
+        await ResumeFromQuickResumeAsync(game);
+    }
 
     private async Task SendWidgetFavoritesAsync()
     {

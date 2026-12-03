@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.IO.Compression;
 using System.Windows;
 using System.Windows.Controls;
@@ -492,8 +492,8 @@ public sealed class CapturesScreen : GridScreen
                     {
                         string name = f.Name;
                         for (int n = 2; !used.Add(name); n++) name = Path.GetFileNameWithoutExtension(f.Name) + $" ({n})" + f.Extension;
-                        var entry = zip.CreateEntryFromFile(f.FullName, name, System.IO.Compression.CompressionLevel.NoCompression);
-                        entry.LastWriteTime = f.LastWriteTime;
+                        // CreateEntryFromFile already stamps the file's own date; setting it afterwards throws in Create mode.
+                        zip.CreateEntryFromFile(f.FullName, name, System.IO.Compression.CompressionLevel.NoCompression);
                     }
                 }
                 File.Move(temp, target);

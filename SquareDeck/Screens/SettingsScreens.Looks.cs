@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -121,15 +121,32 @@ public sealed partial class SettingsScreen
         if (UiLayouts.Available) // every UI style (9.1.16)
             AddRow("UI layout", UiLayouts.CurrentLayout.Name, "\uE8A1", click: () => Host.Push(new UiLayoutScreen()),
                 subtitle: "How Home and the rest of SquareDeck are arranged, with any UI style; the style gives it its colors, fonts and sounds");
-        // 9.0.35
-        AddRow("Game logos instead of names", OnOff(UiLayouts.LogosOn(s)), "\uE8D2", click: () =>
+        // 9.4.2: from the old "Your looks": the color theme (the Switch style only; the others bring their own colors) and
+        // the tile corners (any style: the style's own, or yours over it).
+        if (UiStyles.Current.Id == "switch")
+            AddRow("Color theme", Theme.Palettes.TryGetValue(s.ThemePalette, out var pal) ? pal.Name : "Standard", "\uE790",
+                click: () => Host.Push(new ColorThemeScreen()), subtitle: "The background, text, button and tile colors");
         {
-            // 9.1.14: Cinema shows logos by default;
-            // while one of them is in use this switch is theirs.
-            if (UiLayouts.LogosByDefault) Toggle(() => UiLayouts.LayoutLogos = !UiLayouts.LayoutLogos);
-            else Toggle(() => s.GameLogos = !s.GameLogos);
-            Host.ApplyGameLogos();
-        }, subtitle: (UiLayouts.LogosByDefault ? "On by default with " + UiLayouts.CurrentLayout.Name + " (and Cinema). " : "") + "Each game's logo from SteamGridDB takes the place of its name on Home: over the highlighted game and in the big title. Games without one keep their name");
+            var style = UiStyles.Current;
+            bool styleHas = style.TileCorner != null;
+            bool followsStyle = styleHas && !s.TileCornerOwn;
+            string cornerName = followsStyle ? "Match the style" : Theme.CornerStyles.FirstOrDefault(c => c.Radius == s.TileCorner).Name ?? "Custom";
+            AddRow("Tile corners", cornerName, "\uE7F4", click: async () =>
+            {
+                var options = new List<(string Name, int? Radius)>();
+                if (styleHas) options.Add(("Match the style", null));
+                options.AddRange(Theme.CornerStyles.Select(c => (c.Name, (int?)c.Radius)));
+                int at = await Host.AskAsync("Tile corners", "The corners of the game tiles and the highlight around them.",
+                    options.Select(o => ((o.Radius == null ? followsStyle : !followsStyle && o.Radius == s.TileCorner) ? "\u2713 " : "") + o.Name).ToArray());
+                if (at < 0) return;
+                if (options[at].Radius is int radius) { s.TileCorner = radius; s.TileCornerOwn = styleHas; }
+                else s.TileCornerOwn = false;
+                s.Save();
+                Host.ApplyLook();
+                UiSound.Select();
+                Rebuild();
+            }, subtitle: styleHas ? style.Name + " has its own corners; choose yours to use them instead" : null);
+        }
         // 9.1.5: the styles only with the Classic layout; with any other, their options are hidden.
         if (UiLayouts.StylesLocked)
         {
@@ -465,16 +482,7 @@ public sealed partial class SettingsScreen
             if (!Theme.ReduceMotion)
                 spin.BeginAnimation(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(6)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
             frame.Children.Add(new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(3), BorderBrush = rim });
-            var gem = new StackPanel { Orientation = Orientation.Horizontal };
-            gem.Children.Add(new TextBlock { Text = "\u25C6", FontSize = 11, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-            gem.Children.Add(new TextBlock { Text = "MYTHICAL", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
-            var badgeBack = new LinearGradientBrush(colors.First(), colors[colors.Length / 2], 0);
-            frame.Children.Add(new Border
-            {
-                Child = gem, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 3, 10, 4), Margin = new Thickness(10, 10, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Background = badgeBack,
-                Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 0, Opacity = 0.6, Color = colors.First() }
-            });
+            // 9.4.1: no "Mythical" badge any more (the tiers aren't used); the moving frame stays.
         }
         if (inUse)
         {
@@ -738,13 +746,8 @@ public sealed partial class SettingsScreen
         AddRow("Tint the highlight with the game's colors", OnOff(s.GameAccent), "\uE790", click: () =>
             Toggle(() => s.GameAccent = !s.GameAccent));
 
-        // Your own themes, ready-made looks and wallpaper: only for the Switch style (the others bring their own).
-        if (UiStyles.Current.Id == "switch")
-        {
-            AddHeader("Your looks");
-            AddRow("My themes, looks and wallpaper", glyph: "\uE771", click: () => Host.Push(new ThemeScreen()));
-        }
-        else AddHeader("Profile"); // just your picture with the other styles
+        // 9.4.2: "Your looks" (My themes, looks and wallpaper) is gone; its color theme and tile corners are in Themes.
+        AddHeader("Profile");
         AddRow("Profile picture", glyph: "\uE77B", click: () => Host.Push(new AvatarScreen()));
 
         AddHeader("Artwork");

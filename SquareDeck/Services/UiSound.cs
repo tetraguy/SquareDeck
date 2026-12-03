@@ -1,4 +1,4 @@
-using System.Threading;
+﻿using System.Threading;
 using System.IO;
 using System.Media;
 
@@ -392,7 +392,11 @@ public static class UiSound
     {
         _chimeId = id;
         _chimeFile = customFile;
-        byte[]? wav = id switch
+        byte[]? wav = ChimeBytes(id, customFile);
+        lock (Gate) LaunchClip = wav == null ? null : new Clip(wav);
+    }
+
+    private static byte[]? ChimeBytes(string id, string customFile) => id switch
         {
             "off" => null,
             "pack" when _packLaunch != null => _packLaunch,
@@ -401,7 +405,11 @@ public static class UiSound
             "custom" => ReadFile(customFile),
             _ => Tone(new (double, double, int)[] { (392, 392, 120), (587.33, 587.33, 120), (783.99, 783.99, 520) }, 0.2, Wave.Triangle)
         };
-        lock (Gate) LaunchClip = wav == null ? null : new Clip(wav);
+
+    /// <summary>Plays a game-start chime once, to hear it (a game profile's choice).</summary>
+    public static void PreviewChime(string id)
+    {
+        if (ChimeBytes(id, _chimeFile) is { } wav) Play(new Clip(wav), force: true);
     }
 
     private static byte[]? ReadFile(string path)
@@ -422,8 +430,14 @@ public static class UiSound
     }
 
     /// <summary>Played as a game starts. Has its own setting, so it ignores <see cref="Enabled"/>.</summary>
-    public static void Launch()
+    public static void Launch(string? chime = null)
     {
+        // 9.4.1: a game's own profile can pick its chime (null = the one from Settings).
+        if (chime != null && chime != _chimeId)
+        {
+            if (ChimeBytes(chime, _chimeFile) is { } wav) Play(new Clip(wav), force: true);
+            return;
+        }
         if (LaunchClip != null) Play(LaunchClip, force: true);
     }
 

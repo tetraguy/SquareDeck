@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -412,6 +412,16 @@ public sealed partial class GameProfileScreen : ListScreen
                     AddRow(mode == "sticks" ? "Right stick color" : "Second color", AllyControlScreen.ColorName(two), "\uE790",
                         click: () => Host.Push(new LedColorScreen("Second light color – " + _game.Name, two, hex => { Profile.LightColor2 = hex; Saved(); })));
             }
+            // 9.4.1: the brightness while playing; Settings' comes back when the game closes.
+            AddRow("Light brightness while playing", p.LightPercent is int lp ? lp + "%" : "Default (" + AllyControl.BrightnessPercent(Host.Settings) + "%)", "\uE706", click: async () =>
+            {
+                int[] levels = new[] { -1 }.Concat(AllyControl.Brightness).ToArray();
+                int choice = await Host.AskAsync("Light brightness while playing", "Used while " + _game.Name + " runs. Back to " + AllyControl.BrightnessPercent(Host.Settings) + "% when it closes.",
+                    levels.Select(l => l < 0 ? "Default (Settings')" : l + "%").ToArray());
+                if (choice < 0) return;
+                Profile.LightPercent = levels[choice] < 0 ? null : levels[choice];
+                Saved();
+            });
         }
         // The sound while this game runs: where it plays, and SquareDeck EQ's preset.
         AddHeader("Sound");
@@ -508,6 +518,43 @@ public sealed partial class GameProfileScreen : ListScreen
         if (Host.Settings.ExperimentAdrenalineHook && AdrenalineHook.HasAmdGraphics) AddAmdSection(p);
 
         AddEightRows(); // Experimental (8.0): frame cap, launch options, scripts
+
+        // 9.4.1: how this game starts: its own splash animation and chime (at the end of the profile).
+        AddHeader("Game start");
+        string splashName = p.LaunchAnimation switch
+        {
+            null => "Default (" + (Host.Settings.LaunchSplash ? Host.Settings.LaunchAnimation == "random" ? "Surprise me" : LaunchSplashScreen.Styles.FirstOrDefault(x => x.Id == Host.Settings.LaunchAnimation).Name ?? "Classic" : "Off") + ")",
+            "none" => "No animation",
+            "random" => "Surprise me",
+            var id => LaunchSplashScreen.Styles.FirstOrDefault(x => x.Id == id).Name ?? id
+        };
+        AddRow("Startup animation", splashName, "\uE768", click: async () =>
+        {
+            var ids = new List<string?> { null, "none" };
+            ids.AddRange(LaunchSplashScreen.Styles.Select(x => (string?)x.Id));
+            ids.Add("random");
+            var names = new List<string> { "Default (Settings')", "No animation" };
+            names.AddRange(LaunchSplashScreen.Styles.Select(x => x.Name + "  —  " + x.About));
+            names.Add("Surprise me  —  a different one each time");
+            int choice = await Host.AskAsync("Startup animation", "Plays while " + _game.Name + " starts. Pick one to see it.", names.ToArray());
+            if (choice < 0) return;
+            Profile.LaunchAnimation = ids[choice];
+            Saved();
+            if (ids[choice] is { } style && style != "none") Host.Push(LaunchSplashScreen.Preview(style));
+        });
+        var chimes = UiSound.LaunchChimes.Where(c => c.Id != "custom" || Host.Settings.LaunchChimeFile.Length > 0).ToList();
+        string chimeName = p.LaunchChime == null ? "Default (" + (UiSound.LaunchChimes.FirstOrDefault(c => c.Id == Host.Settings.LaunchChime).Name ?? "Rise") + ")"
+                         : UiSound.LaunchChimes.FirstOrDefault(c => c.Id == p.LaunchChime).Name ?? p.LaunchChime;
+        AddRow("Startup sound", chimeName, "\uE767", click: async () =>
+        {
+            var names = new[] { "Default (Settings')" }.Concat(chimes.Select(c => c.Name)).ToArray();
+            int choice = await Host.AskAsync("Startup sound", "Plays as " + _game.Name + " starts.", names);
+            if (choice < 0) return;
+            Profile.LaunchChime = choice == 0 ? null : chimes[choice - 1].Id;
+            Saved();
+            if (Profile.LaunchChime is { } id && id != "off") UiSound.PreviewChime(id);
+        });
+
         if (!p.IsEmpty) AddRow("Clear this profile", glyph: "\uE74D", click: () => { Host.Library.For(_game.Key).Profile = null; Saved(); });
     }
 
