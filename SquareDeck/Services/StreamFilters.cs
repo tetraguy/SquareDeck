@@ -37,7 +37,16 @@ public static class StreamFilters
     /// <summary>Music services too (they're mostly not video, so off by default).</summary>
     public static bool OnMusic => Labs.Get("streamfx.music", "0") == "1";
 
-    public static bool AppliesTo(bool music) => On && (!music || OnMusic);
+    public static bool AppliesTo(bool music, string? service = null) => On && (!music || OnMusic) && LookFor(service) != "off";
+
+    /// <summary>
+    /// 9.3.0: a service's own choice: "" (the look above, as for the rest), "off" (no filter on it) or one of the looks.
+    /// </summary>
+    public static string ServiceChoice(string? service) => service == null ? "" : Labs.Get("streamfx.svc." + service, "");
+    public static void SetServiceChoice(string service, string choice) { Labs.Put("streamfx.svc." + service, choice); Notify(); }
+
+    /// <summary>The look a service uses: its own, else the one for every service.</summary>
+    public static string LookFor(string? service) => ServiceChoice(service) is { Length: > 0 } own ? own : Look;
 
     /// <summary>A setting changed: the open services take it at once.</summary>
     public static event Action? Changed;
@@ -52,10 +61,10 @@ public static class StreamFilters
     private static double D(double v) => Math.Round(v, 3);
 
     /// <summary>The look as settings for the page's drawing code, or "null" for none.</summary>
-    public static string Config(bool music)
+    public static string Config(bool music, string? service = null)
     {
-        if (!AppliesTo(music)) return "null";
-        string look = Look;
+        if (!AppliesTo(music, service)) return "null";
+        string look = LookFor(service);
         double k = Strength switch { "subtle" => 0.55, "strong" => 1.5, _ => 1.0 };
         string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
         string filter = look switch
@@ -91,13 +100,13 @@ public static class StreamFilters
     /// Sets a streaming page up for the filters: the drawing code for every page it opens, with the look in use, kept
     /// up to date while it's open. <paramref name="alive"/> says whether the page is still there.
     /// </summary>
-    public static async Task AttachAsync(CoreWebView2 core, bool music, Func<bool> alive)
+    public static async Task AttachAsync(CoreWebView2 core, bool music, Func<bool> alive, string? service = null)
     {
         string? id = null;
         async Task Register()
         {
             if (id != null) core.RemoveScriptToExecuteOnDocumentCreated(id);
-            id = await core.AddScriptToExecuteOnDocumentCreatedAsync(Engine + "\nwindow.__sdTvApply(" + Config(music) + ");");
+            id = await core.AddScriptToExecuteOnDocumentCreatedAsync(Engine + "\nwindow.__sdTvApply(" + Config(music, service) + ");");
         }
         await Register();
         Action? changed = null;
@@ -107,7 +116,7 @@ public static class StreamFilters
             try
             {
                 await Register();
-                await core.ExecuteScriptAsync(Engine + "\nwindow.__sdTvApply(" + Config(music) + ");"); // the page open now
+                await core.ExecuteScriptAsync(Engine + "\nwindow.__sdTvApply(" + Config(music, service) + ");"); // the page open now
             }
             catch (Exception) { Changed -= changed; }
         }));

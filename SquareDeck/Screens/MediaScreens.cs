@@ -66,7 +66,7 @@ public sealed class CapturesScreen : GridScreen
     private static readonly string[] VideoTypes = { ".mp4", ".mkv", ".avi", ".wmv", ".mov", ".webm" };
     private const int MaxItems = 300;
     // Three across at 280 wide is the original size; more per row share the same width (each tile also takes ~16 of margin).
-    private int PerRow => Math.Clamp(Host.Settings.CapturesPerRow, 3, 6);
+    private int PerRow => 4; // 9.3.0: always four across (the Size choice is gone)
     private double TileWidth => _s2
         ? Math.Floor(((_scroll?.ActualWidth ?? 0) > 300 ? _scroll!.ActualWidth - 42 : 860) / PerRow - 24) // the right pane shared out
         : Math.Floor(3 * (280 + 16) / (double)PerRow - 16);
@@ -393,17 +393,10 @@ public sealed class CapturesScreen : GridScreen
         _s2Title.Child = Switch2Pages.PageTitle(heading, _album != null ? null
             : _filter == "albums" ? (shown == 1 ? "1 album" : $"{shown:N0} albums") : shown == 1 ? "1 capture" : $"{shown:N0} captures");
 
-        Button? sizeRow = null;
-        sizeRow = Switch2Pages.SettingRow("Size", $"{PerRow} per row", () =>
-        {
-            Host.Settings.CapturesPerRow = PerRow >= 6 ? 3 : PerRow + 1;
-            Host.Settings.Save();
-            Reload();
-            FocusLater(_filters.FindDescendants<Button>().FirstOrDefault()); // stays on this row
-        });
+        // 9.3.0: no Size choice any more: four across.
         var folder = Switch2Pages.SettingRow("Open folder", null,
             () => ProcessUtil.Open(Directory.Exists(Folder) ? Folder : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)));
-        _filters.Children.Add(Switch2Pages.OptionLine(sizeRow, folder));
+        _filters.Children.Add(Switch2Pages.OptionLine(folder));
         if (_album is string album)
             _filters.Children.Add(Switch2Pages.OptionLine(
                 Switch2Pages.SettingRow("Export as ZIP", null, () => _ = ExportAlbumAsync(album)),
@@ -431,16 +424,7 @@ public sealed class CapturesScreen : GridScreen
         Filter("images", "Screenshots", images);
         Filter("videos", "Videos", videos);
         Filter("albums", "Albums", albums);
-        // Size: how many captures across, from 3 (big) to 6 (small). Each press steps to the next.
-        var size = new Button { Style = Ui.StyleOf("PillButton"), Content = IconText("\uE80A", $"{PerRow} per row", 16, null), Margin = new Thickness(10, 0, 0, 0) };
-        size.Click += (_, _) =>
-        {
-            Host.Settings.CapturesPerRow = PerRow >= 6 ? 3 : PerRow + 1;
-            Host.Settings.Save();
-            Reload();
-            FocusLater(_filters.Children.Count > 4 ? _filters.Children[4] : null); // stays on this button
-        };
-        _filters.Children.Add(size);
+        // 9.3.0: no Size choice any more: four across.
         var open = new Button { Style = Ui.StyleOf("PillButton"), Content = IconText("\uE8B7", "Open folder", 16, null), Margin = new Thickness(10, 0, 0, 0) };
         open.Click += (_, _) => ProcessUtil.Open(Directory.Exists(Folder) ? Folder : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
         _filters.Children.Add(open);
@@ -992,9 +976,27 @@ public sealed class MediaScreen : Screen
     private VacuumTubeView? _vacuumTube;
     private string _tab = "now";
 
+    /// <summary>
+    /// 9.3.0: the footer says what the buttons do in the tab that's open (they were the same line on every tab, which
+    /// promised things some tabs don't do).
+    /// </summary>
+    private void UpdateTabHints()
+    {
+        string tabs = _s2 ? "LT / RT  Section      " : "LT / RT  Tabs      ";
+        SetHints(tabs + _tab switch
+        {
+            "local" => "{Select}  Choose      {Details}  Play / pause      {Options}  Music folder      LB / RB  Previous / next      {Back}  Back",
+            "spotify" => "{Select}  Choose      {Details}  Search      {Options}  Play / pause      LB / RB  Previous / next      {Back}  Back",
+            "vacuumtube" => "{Select}  Choose      {Back}  Back",
+            "streaming" => "{Select}  Open      {Back}  Back",
+            _ => "{Select}  Choose      {Details}  Play / pause      LB / RB  Previous / next      {Back}  Back",
+        });
+    }
+
     private void ShowTab(string id, bool focus)
     {
         _tab = id;
+        UpdateTabHints();
         Host.Settings.MusicTab = id;
         Host.Settings.Save();
         _tabBar.Children.Clear();
@@ -1003,9 +1005,10 @@ public sealed class MediaScreen : Screen
             string t = tid;
             if (_s2)
             {
-                // A section on the left. Not a stop for the d-pad: each tab moves around itself, and LT / RT change tab.
+                // A section on the left. 9.3.5: a stop for the d-pad too: left from the edge of a tab reaches it (it
+                // couldn't be reached with the controller at all), up and down move between them, A or right opens one.
                 if (tid == "streaming" && _tabBar.Children.Count > 0) _tabBar.Children.Add(Switch2Pages.NavLine());
-                _tabBar.Children.Add(Switch2Pages.NavItem(name, null, tid == id, () => ShowTab(t, focus: true), focusable: false));
+                _tabBar.Children.Add(Switch2Pages.NavItem(name, null, tid == id, () => ShowTab(t, focus: true)));
                 continue;
             }
             var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -1080,6 +1083,21 @@ public sealed class MediaScreen : Screen
         if (action == NavAction.RT) { ShowTab(tabs[(index + 1) % tabs.Length].Id, focus: true); UiSound.Page(); Host.Rumble(); return true; }
         if (action == NavAction.LT) { ShowTab(tabs[(index + tabs.Length - 1) % tabs.Length].Id, focus: true); UiSound.Page(); Host.Rumble(); return true; }
         var before = System.Windows.Input.Keyboard.FocusedElement;
+        // 9.3.5: in the sections on the left: up and down move between them, right goes back into the open one.
+        if (_s2 && before is DependencyObject inNav && _tabBar.IsAncestorOf(inNav))
+        {
+            var items = _tabBar.Children.OfType<Button>().ToList();
+            int at = items.IndexOf(before as Button);
+            switch (action)
+            {
+                case NavAction.Up when at > 0: items[at - 1].Focus(); Host.Rumble(); return true;
+                case NavAction.Down when at >= 0 && at < items.Count - 1: items[at + 1].Focus(); Host.Rumble(); return true;
+                case NavAction.Up or NavAction.Down: return true;
+                case NavAction.Right: FocusDefault(); return true;
+                case NavAction.Left: return true;
+            }
+            return false; // A (opens it), B and the rest as usual
+        }
         bool handled = _tab switch
         {
             "local" when _local != null => _local.OnAction(action),
@@ -1089,6 +1107,19 @@ public sealed class MediaScreen : Screen
         };
         if (handled && action is NavAction.Up or NavAction.Down or NavAction.Left or NavAction.Right &&
             !ReferenceEquals(System.Windows.Input.Keyboard.FocusedElement, before)) Host.Rumble();
+        // Now playing and DeckTube move the highlight the usual way: try that first.
+        if (_s2 && action == NavAction.Left && !handled && _tab is not ("local" or "spotify" or "streaming") && before is UIElement from)
+            handled = from.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.Left))
+                      && !ReferenceEquals(System.Windows.Input.Keyboard.FocusedElement, before);
+        if (handled && action == NavAction.Left && _tab is not ("local" or "spotify" or "streaming")) { Host.Rumble(); return true; }
+        // 9.3.5: left from the left edge of a tab (the highlight didn't move) goes to its section on the left.
+        if (_s2 && action == NavAction.Left && ReferenceEquals(System.Windows.Input.Keyboard.FocusedElement, before)
+            && _tabBar.Children.OfType<Button>().ElementAtOrDefault(index) is { } section)
+        {
+            section.Focus();
+            Host.Rumble();
+            return true;
+        }
         if (_tab is "local" or "spotify" or "streaming") return handled;
         // Now playing: X play / pause, LB / RB previous / next (LT / RT change tab).
         switch (action)

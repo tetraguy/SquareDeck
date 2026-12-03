@@ -176,7 +176,7 @@ public static partial class Labs
     /// <summary>On for everyone once (when updating to 8.5.102), each with a switch in its new place in Settings:
     /// cover styles (Looks), the companion on the update screens (Looks, with the companion) and the streaming service
     /// filters (Pages and services). Lights match the UI style moved out of Experimental too, but stays off.</summary>
-    public static readonly HashSet<string> DefaultOn85102 = new() { "coverstyle", "updatecompanion", "streamfx" };
+    public static readonly HashSet<string> DefaultOn85102 = new() { "coverstyle", "updatecompanion" }; // 9.3.0: streamfx off by default
 
     /// <summary>On for everyone once (when updating to 8.1.19), with a switch in their new place in Settings.</summary>
     public static readonly HashSet<string> DefaultOn819 = new() { "charger", "wtheme", "wcompanion" };
@@ -289,6 +289,21 @@ public static partial class Labs
         {
             foreach (var id in DefaultOn9020) if (!settings.Labs.Contains(id)) settings.Labs.Add(id);
             settings.LabsGraduated9020 = true;
+            settings.Save();
+        }
+        // 9.3.0: Streaming service filters are off by default (off once; the switch stays in Settings, with a look for
+        // each service).
+        if (!settings.StreamFxOff930)
+        {
+            settings.Labs.Remove("streamfx");
+            settings.StreamFxOff930 = true;
+            settings.Save();
+        }
+        // 9.2.7: trailers play in SquareDeck by default (on once; its switch stays in Settings).
+        if (!settings.TrailersOn927)
+        {
+            if (!settings.Labs.Contains("trailers")) settings.Labs.Add("trailers");
+            settings.TrailersOn927 = true;
             settings.Save();
         }
         // 8.5.41: the Switch-style game boot is off by default: off once, then it's yours to turn on (Settings > Games).

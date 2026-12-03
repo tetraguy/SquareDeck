@@ -59,7 +59,7 @@ public sealed class CalibrationScreen : Screen
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(72) });
 
         var head = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(78, 26, 62, 0) };
-        var glyph = Ui.Glyph("\uE7C9", 32, "FgBrush");
+        var glyph = CalibrationArt.Icon(kind, 40); // 9.3.0: the part's own drawing
         glyph.VerticalAlignment = VerticalAlignment.Center;
         glyph.Margin = new Thickness(0, 2, 16, 0);
         head.Children.Add(glyph);
@@ -432,5 +432,88 @@ public sealed class CalibrationScreen : Screen
             _detail.Text = "Make sure nothing else holds the sensor, then try again.";
         }
         _phase = "done";
+    }
+}
+
+/// <summary>
+/// 9.3.0: a drawing of each part that can be calibrated, in the text color: a thumbstick seen from above with its grip
+/// ring and L or R, a trigger from the side with LT or RT, and the handheld with arrows turning round it for the gyro.
+/// Drawn on a 100 x 100 square and scaled to the size asked for.
+/// </summary>
+public static class CalibrationArt
+{
+    public static FrameworkElement Icon(CalibrationScreen.Kind kind, double size)
+    {
+        var c = new Canvas { Width = 100, Height = 100 };
+        Shape Stroke(Shape sh, double thick = 4)
+        {
+            sh.StrokeThickness = thick;
+            sh.SetResourceReference(Shape.StrokeProperty, "FgBrush");
+            sh.StrokeLineJoin = PenLineJoin.Round;
+            sh.StrokeStartLineCap = sh.StrokeEndLineCap = PenLineCap.Round;
+            return sh;
+        }
+        void At(UIElement e, double x, double y) { Canvas.SetLeft(e, x); Canvas.SetTop(e, y); c.Children.Add(e); }
+        void Label(string text, double x, double y, double w, double fontSize)
+        {
+            var t = new TextBlock { Text = text, FontSize = fontSize, FontWeight = FontWeights.Bold, Width = w, TextAlignment = TextAlignment.Center };
+            t.SetResourceReference(TextBlock.ForegroundProperty, "FgBrush");
+            At(t, x, y);
+        }
+
+        switch (kind)
+        {
+            case CalibrationScreen.Kind.LeftStick or CalibrationScreen.Kind.RightStick:
+            {
+                // The base, the cap, and the grip bumps round the cap's rim.
+                At(Stroke(new Ellipse { Width = 92, Height = 92 }, 3.5), 4, 4);
+                At(Stroke(new Ellipse { Width = 64, Height = 64 }, 4), 18, 18);
+                for (int i = 0; i < 16; i++)
+                {
+                    double a = i * Math.PI * 2 / 16, r = 26;
+                    var dot = new Ellipse { Width = 4, Height = 4 };
+                    dot.SetResourceReference(Shape.FillProperty, "FgBrush");
+                    dot.Opacity = 0.7;
+                    At(dot, 50 + Math.Cos(a) * r - 2, 50 + Math.Sin(a) * r - 2);
+                }
+                Label(kind == CalibrationScreen.Kind.LeftStick ? "L" : "R", 30, 32, 40, 26);
+                break;
+            }
+            case CalibrationScreen.Kind.LeftTrigger or CalibrationScreen.Kind.RightTrigger:
+            {
+                // A trigger from the side: a long rounded paddle that curves forward at the top, with its pivot.
+                bool left = kind == CalibrationScreen.Kind.LeftTrigger;
+                var paddle = Stroke(new Path { Data = Geometry.Parse("M 34,94 L 34,40 C 34,18 48,6 66,6 C 72,6 74,10 72,16 C 66,30 66,50 66,94 Z") }, 4);
+                if (left) paddle.RenderTransform = new ScaleTransform(-1, 1, 50, 50);
+                At(paddle, 0, 0);
+                var pivot = new Ellipse { Width = 8, Height = 8 };
+                pivot.SetResourceReference(Shape.FillProperty, "FgBrush");
+                At(pivot, left ? 52 : 40, 24);
+                Label(left ? "LT" : "RT", 25, 54, 50, 20);
+                break;
+            }
+            default:
+            {
+                // The handheld, tilted, with arrows turning round it: the gyro feels it move.
+                var body = new Canvas { Width = 100, Height = 100, RenderTransform = new RotateTransform(-14, 50, 50) };
+                var shell = new Rectangle { Width = 56, Height = 28, RadiusX = 9, RadiusY = 9 };
+                Stroke(shell, 4);
+                Canvas.SetLeft(shell, 22); Canvas.SetTop(shell, 36); body.Children.Add(shell);
+                var screen = new Rectangle { Width = 20, Height = 18, RadiusX = 2, RadiusY = 2 };
+                Stroke(screen, 2.5);
+                Canvas.SetLeft(screen, 40); Canvas.SetTop(screen, 41); body.Children.Add(screen);
+                foreach (var x in new[] { 27.5, 65.5 })
+                {
+                    var stick = new Ellipse { Width = 7, Height = 7 };
+                    stick.SetResourceReference(Shape.FillProperty, "FgBrush");
+                    Canvas.SetLeft(stick, x); Canvas.SetTop(stick, 46.5); body.Children.Add(stick);
+                }
+                At(body, 0, 0);
+                At(Stroke(new Path { Data = Geometry.Parse("M 16,34 A 40,40 0 0 1 80,22 M 80,22 L 70,19 M 80,22 L 77,32") }, 4), 0, 0);
+                At(Stroke(new Path { Data = Geometry.Parse("M 84,66 A 40,40 0 0 1 20,78 M 20,78 L 30,81 M 20,78 L 23,68") }, 4), 0, 0);
+                break;
+            }
+        }
+        return new Viewbox { Width = size, Height = size, Child = c, Stretch = Stretch.Uniform };
     }
 }

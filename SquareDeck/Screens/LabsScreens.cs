@@ -141,37 +141,128 @@ public sealed class MoveGameScreen : ListScreen
     }
 }
 
-/// <summary>Games not played in six months, biggest first, with the space they'd free.</summary>
+/// <summary>
+/// 9.2.7, reworked: every installed game with the room it takes, biggest first (sizes Steam doesn't report are measured
+/// from the game's folder, in the background), each with Uninstall and, for Steam games, Move to another drive. The
+/// drives at the top, and one press to uninstall the games not played in six months. Opened from Settings, or by
+/// selecting the storage gauge on the Game library page.
+/// </summary>
 public sealed class StorageAdvisorScreen : ListScreen
 {
+    // Sizes measured from folders, kept for the session (by game).
+    private static readonly Dictionary<string, long> Measured = new();
+    private bool _measuring;
+    private readonly CancellationTokenSource _cts = new();
+
     public StorageAdvisorScreen() : base("Storage advisor") { }
 
-    private List<Game> Stale() => Host.AllGames
-        .Where(g => g.IsSteam && g.IsInstalled && g.SizeOnDisk > 0 && (g.LastPlayed ?? g.RecentAt) < DateTime.Now.AddMonths(-6))
-        .OrderByDescending(g => g.SizeOnDisk).ToList();
+    public override void OnShown()
+    {
+        base.OnShown();
+        _ = MeasureAsync();
+    }
+
+    public override void OnClosed()
+    {
+        _cts.Cancel();
+        base.OnClosed();
+    }
+
+    private List<Game> Installed() => Host.AllGames
+        .Where(g => g.IsGame && g.IsInstalled && !g.IsActionTile && (g.IsSteam || g.IsExternal || g.IsCustom))
+        .GroupBy(g => g.Key).Select(x => x.First()).ToList();
+
+    private static long SizeOf(Game g) => g.SizeOnDisk > 0 ? g.SizeOnDisk : Measured.TryGetValue(g.Key, out var m) ? m : 0;
+
+    private static string? Folder(Game g)
+    {
+        if (!string.IsNullOrEmpty(g.InstallDir) && Directory.Exists(g.InstallDir)) return g.InstallDir;
+        try
+        {
+            if (g.IsCustom && Path.IsPathRooted(g.LaunchPath) && File.Exists(g.LaunchPath)) return Path.GetDirectoryName(g.LaunchPath);
+        }
+        catch (Exception) { }
+        return null;
+    }
+
+    /// <summary>Measures the games whose size isn't known yet, one at a time, refreshing the list every couple of seconds.</summary>
+    private async Task MeasureAsync()
+    {
+        var todo = Installed().Where(g => g.SizeOnDisk <= 0 && !Measured.ContainsKey(g.Key) && Folder(g) != null).ToList();
+        if (todo.Count == 0) return;
+        _measuring = true;
+        Rebuild();
+        var shown = DateTime.UtcNow;
+        foreach (var g in todo)
+        {
+            if (_cts.IsCancellationRequested) return;
+            string folder = Folder(g)!;
+            long size = await Task.Run(() => Labs.FolderSize(folder, TimeSpan.FromSeconds(8)));
+            Measured[g.Key] = size;
+            if (DateTime.UtcNow - shown > TimeSpan.FromSeconds(2) && Host.IsTop(this)) { shown = DateTime.UtcNow; Rebuild(); }
+        }
+        _measuring = false;
+        if (!_cts.IsCancellationRequested && Host.IsTop(this)) Rebuild();
+    }
+
+    private DateTime? LastPlayed(Game g) => g.LastPlayed ?? Host.Library.Find(g.Key)?.LastPlayed;
 
     protected override void Build()
     {
-        var stale = Stale();
-        foreach (var d in Labs.Drives())
+        var drives = Labs.Drives();
+        foreach (var d in drives)
             AddRow($"{d.Drive}  {(d.Removable ? "microSD / USB" : d.Label)}", Labs.Size(d.Free) + " free", d.Removable ? "\uE88E" : "\uEDA2",
                 subtitle: $"{Labs.Size(d.Total - d.Free)} used of {Labs.Size(d.Total)}");
-        if (stale.Count == 0) { AddNote("Every installed Steam game has been played in the last six months."); return; }
-        AddHeader($"{stale.Count} games not played in 6 months  ·  {Labs.Size(stale.Sum(g => g.SizeOnDisk))}");
-        AddNote("Uninstalled games stay in your library as not installed, and can be installed again any time.");
-        AddRow("Uninstall all of these", null, "\uE74D", click: () => _ = UninstallAsync(stale), subtitle: "Steam asks you to confirm each one");
-        foreach (var g in stale)
+
+        var games = Installed();
+        // Games not played in six months, all at once.
+        var stale = games.Where(g => g.IsSteam && SizeOf(g) > 0 && (LastPlayed(g) ?? DateTime.MinValue) < DateTime.Now.AddMonths(-6)).ToList();
+        if (stale.Count > 0)
+            AddRow($"Uninstall the {stale.Count} not played in 6 months", Labs.Size(stale.Sum(SizeOf)), "\uE74D", click: () => _ = UninstallSteamAsync(stale),
+                subtitle: "Steam games. Steam asks you to confirm each one; they stay in your library to install again any time");
+
+        long total = games.Sum(SizeOf);
+        AddHeader($"Installed games  ·  {games.Count}  ·  {Labs.Size(total)}" + (_measuring ? "  ·  measuring\u2026" : ""));
+        if (games.Count == 0) { AddNote("No installed games were found."); return; }
+        AddNote("Biggest first. Select a game to uninstall it or move it to another drive.");
+        foreach (var g in games.OrderByDescending(SizeOf).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var game = g;
-            var last = g.LastPlayed is DateTime lp ? "Last played " + Ui.Ago(lp) : "Never played";
-            AddRow(g.Name, Labs.Size(g.SizeOnDisk), "\uE7FC", click: () => _ = UninstallAsync(new List<Game> { game }), subtitle: last);
+            long size = SizeOf(g);
+            string value = size > 0 ? Labs.Size(size) : _measuring && Folder(g) != null ? "Measuring\u2026" : "Unknown size";
+            var facts = new List<string> { g.SourceName };
+            if (Folder(g) is string folder && Path.GetPathRoot(folder) is { Length: > 0 } root) facts.Add("Drive " + root.TrimEnd('\\'));
+            facts.Add(LastPlayed(g) is DateTime lp ? "Last played " + Ui.Ago(lp) : "Never played");
+            // The game's cover beside its name, so it's easy to spot (9.2.7).
+            var cover = new System.Windows.Controls.Image { Clip = new RectangleGeometry(new Rect(0, 0, 40, 40), 9, 9) }; // the row sizes it to 40
+            cover.SetBinding(System.Windows.Controls.Image.SourceProperty, new System.Windows.Data.Binding(nameof(Game.Cover)) { Source = game });
+            AddRow(g.Name, value, null, icon: cover, click: () => _ = ManageAsync(game), subtitle: string.Join("  \u00B7  ", facts.Where(f => f.Length > 0)));
         }
     }
 
-    private async Task UninstallAsync(List<Game> games)
+    /// <summary>What can be done with one game: uninstall it (the way its store does), or move a Steam game to another drive.</summary>
+    private async Task ManageAsync(Game g)
+    {
+        var options = new List<(string Label, Func<Task> Run)>();
+        if (g.IsSteam)
+        {
+            options.Add(("Uninstall", () => UninstallSteamAsync(new List<Game> { g })));
+            if (Labs.Drives().Count > 1) options.Add(("Move to another drive", () => { Host.Push(new MoveGameScreen(g)); return Task.CompletedTask; }));
+        }
+        else if (g.Source == "Epic") options.Add(("Uninstall in the Epic Games Launcher", () => { ProcessUtil.Open("com.epicgames.launcher://"); return Task.CompletedTask; }));
+        else if (g.IsExternal) options.Add(("Uninstall in Windows settings", () => { ProcessUtil.Open("ms-settings:appsfeatures"); return Task.CompletedTask; }));
+        if (Folder(g) is string folder) options.Add(("Show in folder", () => { Host.Push(new ExplorerScreen(folder)); return Task.CompletedTask; }));
+        options.Add(("Cancel", () => Task.CompletedTask));
+        long size = SizeOf(g);
+        int choice = await Host.AskAsync(g.Name, (size > 0 ? Labs.Size(size) + " on " : "On ") + (Folder(g) is string f2 ? f2 : "this PC") + ".",
+            options.Select(o => o.Label).ToArray());
+        if (choice >= 0 && choice < options.Count) await options[choice].Run();
+    }
+
+    private async Task UninstallSteamAsync(List<Game> games)
     {
         if (await Host.AskAsync(games.Count == 1 ? "Uninstall " + games[0].Name + "?" : $"Uninstall {games.Count} games?",
-                $"Frees about {Labs.Size(games.Sum(g => g.SizeOnDisk))}. Steam opens and asks you to confirm.", "Continue in Steam", "Cancel") != 0) return;
+                $"Frees about {Labs.Size(games.Sum(SizeOf))}. Steam opens and asks you to confirm.", "Continue in Steam", "Cancel") != 0) return;
         foreach (var g in games)
         {
             ProcessUtil.Open($"steam://uninstall/{g.AppId}");

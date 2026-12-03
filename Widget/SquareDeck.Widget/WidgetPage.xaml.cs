@@ -78,7 +78,10 @@ namespace SquareDeck.Widget
         private Image _gameHero, _gameIcon;
         private Image _backArt;            // the running game's art behind everything ("The game's art" background)
         private string _background = "";
-        private TextBlock _gameName, _gameDetail;
+        private TextBlock _gameName, _gameDetail, _gameInitial;
+        private Grid _gameNameBox;
+        private TranslateTransform _gameNameShift;
+        private Storyboard _gameNameScroll;
         private ToggleSwitch _gameProfile;
         private Button _closeGame;
         private TextBlock _closeLabel;
@@ -503,11 +506,29 @@ namespace SquareDeck.Widget
             var iconFrame = new Border { Width = 60, Height = 60, CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             Grid.SetRowSpan(iconFrame, 2);
             _gameIcon = new Image { Stretch = Stretch.UniformToFill };
-            iconFrame.Child = _gameIcon;
+            // 9.3.0: the game's first letter shows until its picture arrives, so the square is never just empty.
+            _gameInitial = new TextBlock { FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var iconStack = new Grid();
+            iconStack.Children.Add(_gameInitial);
+            iconStack.Children.Add(_gameIcon);
+            iconFrame.Child = iconStack;
             row.Children.Add(iconFrame);
             var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            _gameName = new TextBlock { FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White), TextTrimming = TextTrimming.CharacterEllipsis };
-            words.Children.Add(_gameName);
+            // 9.3.0: a long name scrolls across (pause, slide to its end, pause, back) instead of being cut off with "…".
+            // It sits on a Canvas so it can be wider than its room, inside a clipped box as wide as the column.
+            _gameName = new TextBlock { FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White), TextWrapping = TextWrapping.NoWrap };
+            _gameNameShift = new TranslateTransform();
+            _gameName.RenderTransform = _gameNameShift;
+            var nameCanvas = new Canvas();
+            nameCanvas.Children.Add(_gameName);
+            _gameNameBox = new Grid { Height = 24 };
+            _gameNameBox.Children.Add(nameCanvas);
+            _gameNameBox.SizeChanged += (s, e) =>
+            {
+                _gameNameBox.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
+                if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) UpdateNameScroll();
+            };
+            words.Children.Add(_gameNameBox);
             _gameDetail = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(0, 3, 0, 6), TextTrimming = TextTrimming.CharacterEllipsis };
             words.Children.Add(_gameDetail);
             _closeLabel = new TextBlock { Text = "Close game", FontSize = 12, FontWeight = FontWeights.SemiBold };
@@ -581,7 +602,14 @@ namespace SquareDeck.Widget
             _gameCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (game == null) { _gameKey = ""; return; }
             string key = Str(game, "key") ?? "";
-            _gameName.Text = Str(game, "name") ?? "";
+            string gameName = Str(game, "name") ?? "";
+            if (_gameName.Text != gameName)
+            {
+                _gameName.Text = gameName;
+                var first = gameName.FirstOrDefault(char.IsLetterOrDigit);
+                _gameInitial.Text = first == default(char) ? "" : char.ToUpperInvariant(first).ToString();
+                UpdateNameScroll();
+            }
             var parts = new List<string>();
             double? hours = Num(game, "hours"), minutes = Num(game, "minutes");
             if (hours != null && hours.Value > 0) parts.Add(hours.Value.ToString("0.#") + " h played");
@@ -603,6 +631,7 @@ namespace SquareDeck.Widget
                 _gameKey = key;
                 _gameHero.Source = null;
                 _gameIcon.Source = null;
+                _gameInitial.Visibility = Visibility.Visible;
                 _backArt.Source = null;
                 _closeLabel.Text = "Close game";
             }
@@ -613,14 +642,46 @@ namespace SquareDeck.Widget
                 _artTries = 1;
                 _link.Send("art", "key", key);
             }
-            // No picture yet (the answer was lost, or SquareDeck had put its art away to save memory): ask again, a few
-            // times, a few seconds apart.
-            else if (key.Length > 0 && _artGot != key && _artTries < 6 && (DateTime.Now - _artAskedAt).TotalSeconds > 4 * _artTries)
+            // No picture yet (the answer was lost, SquareDeck was busy starting the game, or it was offline): ask again,
+            // a few seconds apart at first, then every 20 seconds for as long as the game runs (9.3.0: it used to stop
+            // after six tries, which left the square empty for the rest of the session).
+            else if (key.Length > 0 && _artGot != key && (DateTime.Now - _artAskedAt).TotalSeconds > Math.Min(4 * _artTries, 20))
             {
                 _artAskedAt = DateTime.Now;
                 _artTries++;
                 _link.Send("art", "key", key);
             }
+        }
+
+        /// <summary>
+        /// Scrolls the game's name when it's wider than its room: waits 2 s, slides to the end at an easy reading pace,
+        /// waits 2 s, slides back, and repeats. A name that fits stays still.
+        /// </summary>
+        private void UpdateNameScroll()
+        {
+            if (_gameNameBox == null) return;
+            _gameNameScroll?.Stop();
+            _gameNameScroll = null;
+            _gameNameShift.X = 0;
+            double room = _gameNameBox.ActualWidth;
+            if (room <= 0 || string.IsNullOrEmpty(_gameName.Text)) return;
+            _gameName.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            double over = _gameName.DesiredSize.Width - room;
+            if (over <= 2) return;
+            over += 4; // a little past the last letter, so it isn't touching the edge
+            double travel = Math.Max(1.5, over / 32.0);
+            var slide = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+            double t = 0;
+            slide.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = 0 });
+            slide.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromSeconds(t += 2)), Value = 0 });
+            slide.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromSeconds(t += travel)), Value = -over });
+            slide.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromSeconds(t += 2)), Value = -over });
+            slide.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromSeconds(t += Math.Max(0.6, travel / 3))), Value = 0 });
+            Storyboard.SetTarget(slide, _gameNameShift);
+            Storyboard.SetTargetProperty(slide, "X");
+            _gameNameScroll = new Storyboard();
+            _gameNameScroll.Children.Add(slide);
+            _gameNameScroll.Begin();
         }
 
         // ---------------------------------------------------------------- Media (what SquareDeck is playing)
@@ -723,7 +784,7 @@ namespace SquareDeck.Widget
             var icon = await Decode(Str(art, "icon"));
             var hero = await Decode(Str(art, "hero"));
             if (key != _gameKey) return;
-            if (icon != null) { _gameIcon.Source = icon; _artGot = key; }
+            if (icon != null) { _gameIcon.Source = icon; _gameInitial.Visibility = Visibility.Collapsed; _artGot = key; }
             if (hero != null) _gameHero.Source = hero;
             if (hero != null && _background == "game") _backArt.Source = hero;
         }

@@ -426,6 +426,9 @@
                         ToolTip="Multimedia" Click="Music_Click"/>
                 <Button x:Name="FriendsBtn" Style="{StaticResource RoundButton}" Content="&#xE716;" Foreground="#7B5BD6"
                         ToolTip="Friends" Click="Friends_Click"/>
+                <!-- 9.3.0: the companion's playground (off by default; offered in Settings while the companion is on) -->
+                <Button x:Name="PlaygroundBtn" Style="{StaticResource RoundButton}" Content="&#xE76E;" Foreground="#E25FA8"
+                        ToolTip="Companion playground" Click="Playground_Click" Visibility="Collapsed"/>
                 <Button x:Name="NewsBtn" Style="{StaticResource RoundButton}" Content="&#xE789;" Foreground="#E0662E"
                         ToolTip="News" Click="News_Click"/>
                 <Button x:Name="BrowserBtn" Style="{StaticResource RoundButton}" Content="&#xE774;" Foreground="#3B82F6"

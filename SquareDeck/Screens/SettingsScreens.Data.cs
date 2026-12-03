@@ -104,6 +104,9 @@ public sealed partial class SettingsScreen
         AddRow("What's new after an update", OnOff(s.WhatsNewAfterUpdate), "\uE789", click: () =>
             Toggle(() => s.WhatsNewAfterUpdate = !s.WhatsNewAfterUpdate), subtitle: "The new version's changes, once, the first time SquareDeck starts after an update");
         AddFeature("autoupdate");
+        // 9.3.5: the developer's site, opened in SquareDeck's own browser.
+        AddRow("View developer's page", "squaredeck.net", "\uE774", click: () => Host.Push(new BrowserScreen("https://squaredeck.net")),
+            subtitle: "SquareDeck's website: what's new, what's coming and more about the launcher");
         if (s.SkippedVersion.Length > 0)
             AddRow("Stop ignoring " + s.SkippedVersion, glyph: "\uE7A7", click: () => Toggle(() => s.SkippedVersion = ""));
 

@@ -937,12 +937,45 @@ public sealed class S2MoodScreen : S2PlayScreen
 
     private static readonly (string Name, double Hours)[] Times = { ("Any time", 0), ("Under an hour", 1), ("An hour or two", 2), ("All evening", 5) };
     private readonly Dictionary<string, List<Game>> _picks = new();
+    private readonly Dictionary<string, List<Game>> _toInstall = new();
+    private bool _warming;
 
     public S2MoodScreen() : base("How are you feeling?", "\uE76E", "{Select}  Play      {Details}  Game page      {Options}  Pick again      LT / RT  Mood      {Back}  Back",
         Labs.Get("mood.last", "chill")) { }
 
     private double MaxHours => Times[Math.Clamp(int.TryParse(Labs.Get("mood.time", "0"), out var t) ? t : 0, 0, Times.Length - 1)].Hours;
-    private bool InstalledOnly => Labs.Get("mood.installed", "1") == "1";
+    private bool InstalledOnly => true; // 9.3.5: picks are always from installed games; games to install are shown apart
+
+    /// <summary>
+    /// 9.3.5: the genres the picker needs are looked up for the whole library as the page opens (kept afterwards), and
+    /// the picks are redone as they come in while a mood has few or none.
+    /// </summary>
+    public override void OnShown()
+    {
+        base.OnShown();
+        if (_warming) return;
+        _warming = true;
+        GenreCache.Updated += OnGenres;
+        Unloaded += (_, _) => GenreCache.Updated -= OnGenres;
+        var games = Host.AllGames.Where(g => g.IsGame).ToList();
+        _ = Task.Run(() => GenreCache.EnsureAsync(games));
+    }
+
+    private void OnGenres() => Dispatcher.BeginInvoke(new Action(() =>
+    {
+        if (!IsVisible || !Host.IsTop(this)) return;
+        bool few = !_picks.TryGetValue(Section, out var now) || now.Count < 3;
+        _picks.Clear();
+        _toInstall.Clear();
+        if (few) Rebuild(FocusTo.Keep);
+    }));
+
+    private List<Game> ToInstall()
+    {
+        if (!_toInstall.TryGetValue(Section, out var list))
+            _toInstall[Section] = list = Labs.PickForMoodPlus(Section, Host.AllGames, Host.Playtime, Host.Library, MaxHours, false, 6, notInstalled: true);
+        return list;
+    }
 
     protected override IEnumerable<(string Id, string Name, string? Count)> Sections()
     {
@@ -963,6 +996,7 @@ public sealed class S2MoodScreen : S2PlayScreen
     protected override bool OnY()
     {
         _picks.Remove(Section);
+        _toInstall.Remove(Section);
         UiSound.Page();
         Rebuild(FocusTo.Content);
         return true;
@@ -990,29 +1024,42 @@ public sealed class S2MoodScreen : S2PlayScreen
 
         int ti = Array.FindIndex(Times, t => t.Hours == MaxHours);
         Page.Children.Add(Switch2Pages.OptionLine(
-            Option("o:time", "Time I have", Times[ti].Name, () => { Labs.Put("mood.time", ((ti + 1) % Times.Length).ToString()); _picks.Clear(); Rebuild(FocusTo.Keep); }),
-            Option("o:inst", "Installed only", InstalledOnly ? "On" : "Off", () => { Labs.Put("mood.installed", InstalledOnly ? "0" : "1"); _picks.Clear(); Rebuild(FocusTo.Keep); })));
+            Option("o:time", "Time I have", Times[ti].Name, () => { Labs.Put("mood.time", ((ti + 1) % Times.Length).ToString()); _picks.Clear(); _toInstall.Clear(); Rebuild(FocusTo.Keep); })));
 
         var picks = Picks();
+        var install = ToInstall();
         if (picks.Count == 0)
+            Note(m.Genres.Length > 0 && GenreCache.EnsureBusy ? "Looking at your games' genres: picks will appear here in a moment."
+                 : "None of your installed games fits this one right now." + (install.Count > 0 ? " These are in your library, ready to install:" : " Try another mood."));
+        else
+            AddPicks(picks);
+        if (install.Count > 0)
         {
-            Note(m.Genres.Length > 0 ? "Nothing in your library fits this one yet: genres come from the store's details, so open a few game pages and try again."
-                                     : "Nothing fits this one right now. Try another mood, or turn off Installed only.");
-            return;
+            // 9.3.5: also yours, not installed: one press away.
+            Header("Also in your library, ready to install");
+            foreach (var g in install.Take(picks.Count == 0 ? 6 : 3))
+            {
+                var game = g;
+                Row("i:" + g.Key, g.Name, Why(g), "Install", () => _ = Host.ActivateAsync(game), g.Cover, tag: g);
+            }
         }
+        if (picks.Count > 0 || install.Count > 0) Note("Press Y to pick again. The picks change each time.");
+    }
+
+    private void AddPicks(List<Game> picks)
+    {
         Header("Top picks");
         var wrap = Tiles();
         foreach (var g in picks.Take(3)) wrap.Children.Add(PickTile(g));
         if (picks.Count > 3)
         {
             Header("More that fit");
-            foreach (var g in picks.Skip(3))
+            foreach (var g in picks.Skip(3).Take(5))
             {
                 var game = g;
                 Row("r:" + g.Key, g.Name, Why(g), Labs.HoursOf(g, Host.Playtime) is > 0.1 and var h ? H(h) + " played" : "New to you", () => _ = Host.ActivateAsync(game), g.Cover, tag: g);
             }
         }
-        Note("Press Y to pick again. The picks change each time.");
     }
 
     private Button PickTile(Game g)

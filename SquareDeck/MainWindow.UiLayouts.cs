@@ -148,6 +148,7 @@ public partial class MainWindow
         _sidebar!.CornerRadius = new CornerRadius(0);
         RestoreUiRes();
         _uiApplied = id;
+        PlaceSearchBar(id); // 9.3.0
         if (id == "classic") return;
 
         // ---- Shared by every other layout: the game's name in the details panel, not over the tile.

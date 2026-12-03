@@ -21,10 +21,11 @@ public sealed class ProfileScreen : Screen
     private string _steamState = "loading"; // loading | ready | failed | nokey
     private ImageSource? _banner, _steamAvatar;
     private string? _focusId;
+    private ScrollViewer _scroll = null!;
 
     public ProfileScreen()
     {
-        var scroll = new ScrollViewer
+        var scroll = _scroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -261,9 +262,13 @@ public sealed class ProfileScreen : Screen
         BuildWishlist();
         BuildRecords(games);
 
-        var target = _content.FindDescendants<Button>().FirstOrDefault(b => _focusId != null && b.DataContext as string == _focusId)
-                     ?? _content.FindDescendants<Button>().FirstOrDefault();
+        var first = _content.FindDescendants<Button>().FirstOrDefault();
+        var target = _content.FindDescendants<Button>().FirstOrDefault(b => _focusId != null && b.DataContext as string == _focusId) ?? first;
         FocusLater(target);
+        // 9.3.0: on the first button (as the page opens), the page starts at the top with your banner, not scrolled down
+        // to wherever that button sits.
+        if (ReferenceEquals(target, first))
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() => _scroll.ScrollToTop()));
     }
 
     private void BuildBanner()
@@ -318,13 +323,7 @@ public sealed class ProfileScreen : Screen
         open.Click += (_, _) => ProcessUtil.Open(steam?.ProfileUrl != null ? "steam://openurl/" + steam.ProfileUrl : "steam://open/main");
         Track(open);
         buttons.Children.Add(open);
-        // Your play time: the week, your streaks, when you play and the games you've played most.
-        var playtime = Ui.PanelButton("Your play time");
-        playtime.DataContext = "banner:playtime";
-        playtime.Margin = new Thickness(0, 10, 0, 0);
-        playtime.Click += (_, _) => Host.Push(new PlaytimeScreen());
-        Track(playtime);
-        buttons.Children.Add(playtime);
+        // (9.2.7: Your play time moved to the Game library, beside the leaderboard and the rest.)
         DockPanel.SetDock(buttons, Dock.Right);
         row.Children.Add(buttons);
 
@@ -427,11 +426,11 @@ public sealed class ProfileScreen : Screen
             button.Margin = new Thickness(0, 0, 10, 0);
             grid.Children.Add(button);
         }
-        Stat("stat:time", "", totalSeconds >= 3600 ? $"{totalSeconds / 3600:N0} h" : PlaytimeStore.Format(totalSeconds), "Time played", () => Host.Push(new PlaytimeScreen()));
-        Stat("stat:games", "", owned.ToString("N0"), $"Games  ·  {games.Count(g => g.IsGame && g.IsInstalled):N0} installed", () => Host.Push(Switch2LibraryScreen.Create()));
-        Stat("stat:achievements", "", total > 0 ? $"{100.0 * unlocked / total:0}%" : "–",
+        Stat("stat:time", "\uE823", totalSeconds >= 3600 ? $"{totalSeconds / 3600:N0} h" : PlaytimeStore.Format(totalSeconds), "Time played", () => Host.Push(new PlaytimeScreen()));
+        Stat("stat:games", "\uE7FC", owned.ToString("N0"), $"Games  ·  {games.Count(g => g.IsGame && g.IsInstalled):N0} installed", () => Host.Push(Switch2LibraryScreen.Create()));
+        Stat("stat:achievements", "\uE734", total > 0 ? $"{100.0 * unlocked / total:0}%" : "–",
             total > 0 ? $"Achievements  ·  {unlocked:N0} of {total:N0}" : "Achievements", () => Host.Push(new UnlocksScreen()));
-        Stat("stat:wishlist", "", Host.WishlistState == "ready" ? Host.WishlistGames.Count.ToString("N0") : "–",
+        Stat("stat:wishlist", "\uE7BF", Host.WishlistState == "ready" ? Host.WishlistGames.Count.ToString("N0") : "–",
             "On your wishlist", () => ProcessUtil.Open("steam://url/UserWishlist"));
         _content.Children.Add(grid);
     }
@@ -464,7 +463,7 @@ public sealed class ProfileScreen : Screen
         {
             var it = item;
             var stack = new StackPanel { Width = 150 };
-            stack.Children.Add(Picture(150, it.Game, it.Game == null ? it.Icon : null, ""));
+            stack.Children.Add(Picture(150, it.Game, it.Game == null ? it.Icon : null, "\uE7FC"));
             var title = Line(it.Name, 15, "FgBrush", bold: true);
             title.Margin = new Thickness(2, 8, 2, 0);
             stack.Children.Add(title);
@@ -534,7 +533,7 @@ public sealed class ProfileScreen : Screen
         foreach (var u in feed)
         {
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-            var icon = Picture(46, null, u.Icon, "", 6);
+            var icon = Picture(46, null, u.Icon, "\uE734", 6);
             icon.Margin = new Thickness(0, 0, 12, 0);
             DockPanel.SetDock(icon, Dock.Left);
             row.Children.Add(icon);
@@ -563,7 +562,7 @@ public sealed class ProfileScreen : Screen
         {
             string name = b.AppId > 0 ? (names.TryGetValue(b.AppId, out var n) ? n : "Game badge") : b.Name;
             var stack = new DockPanel { Margin = new Thickness(14, 12, 16, 12) };
-            var icon = Ui.Glyph(b.AppId > 0 ? "" : "", 24, "AccentBrush");
+            var icon = Ui.Glyph(b.AppId > 0 ? "\uE7FC" : "\uE734", 24, "AccentBrush");
             icon.Margin = new Thickness(0, 0, 12, 0);
             icon.VerticalAlignment = VerticalAlignment.Center;
             DockPanel.SetDock(icon, Dock.Left);
@@ -593,7 +592,7 @@ public sealed class ProfileScreen : Screen
         {
             var g = game;
             var stack = new StackPanel { Width = 150 };
-            stack.Children.Add(Picture(150, g, null, ""));
+            stack.Children.Add(Picture(150, g, null, "\uE7BF"));
             var title = Line(g.Name, 15, "FgBrush", bold: true);
             title.Margin = new Thickness(2, 8, 2, 4);
             stack.Children.Add(title);
@@ -615,19 +614,19 @@ public sealed class ProfileScreen : Screen
         var playtime = Host.Playtime;
         var cards = new List<(string Glyph, string Value, string Label)>();
         var today = DateTime.Today;
-        cards.Add(("", PlaytimeStore.Format(playtime.SecondsOn(today)), "Today"));
-        cards.Add(("", PlaytimeStore.Format(playtime.GamesInWeek(PlaytimeStore.WeekStart(today)).Sum(x => x.Seconds)), "This week"));
+        cards.Add(("\uE823", PlaytimeStore.Format(playtime.SecondsOn(today)), "Today"));
+        cards.Add(("\uE787", PlaytimeStore.Format(playtime.GamesInWeek(PlaytimeStore.WeekStart(today)).Sum(x => x.Seconds)), "This week"));
         var allTime = playtime.AllTime();
-        if (allTime.Count > 0) cards.Add(("", allTime[0].Name, "Most played here  ·  " + PlaytimeStore.Format(allTime[0].Seconds)));
-        if (playtime.LongestSession() is { } longest) cards.Add(("", PlaytimeStore.Format(longest.Seconds), $"Longest session  ·  {longest.Name}"));
+        if (allTime.Count > 0) cards.Add(("\uE7FC", allTime[0].Name, "Most played here  ·  " + PlaytimeStore.Format(allTime[0].Seconds)));
+        if (playtime.LongestSession() is { } longest) cards.Add(("\uE916", PlaytimeStore.Format(longest.Seconds), $"Longest session  ·  {longest.Name}"));
         var streak = playtime.LongestStreak();
-        if (streak.Days > 1) cards.Add(("", $"{streak.Days} days", "Longest streak"));
-        if (playtime.BestMonth() is { } month) cards.Add(("", month.Month, "Busiest month  ·  " + PlaytimeStore.Format(month.Seconds)));
+        if (streak.Days > 1) cards.Add(("\uE8C9", $"{streak.Days} days", "Longest streak"));
+        if (playtime.BestMonth() is { } month) cards.Add(("\uE787", month.Month, "Busiest month  ·  " + PlaytimeStore.Format(month.Seconds)));
         int played = games.Count(g => g.IsGame && g.RecentAt.Year > 2000);
         int gameCount = games.Count(g => g.IsGame);
-        if (gameCount > 0) cards.Add(("", $"{100.0 * played / gameCount:0}%", $"Of your games played  ·  {played} of {gameCount}"));
+        if (gameCount > 0) cards.Add(("\uE768", $"{100.0 * played / gameCount:0}%", $"Of your games played  ·  {played} of {gameCount}"));
         long bytes = games.Where(g => g.IsInstalled).Sum(g => g.SizeOnDisk);
-        if (bytes > 0) cards.Add(("", SystemStats.Bytes(bytes), "Space used by installed games"));
+        if (bytes > 0) cards.Add(("\uEDA2", SystemStats.Bytes(bytes), "Space used by installed games"));
 
         Section("Records and numbers");
         var grid = new UniformGrid { Columns = 4 };

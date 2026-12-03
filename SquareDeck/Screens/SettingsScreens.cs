@@ -710,14 +710,7 @@ public sealed partial class SettingsScreen : ListScreen
         playtime.Click += (_, _) => Host.Push(new PlaytimeScreen());
         playtime.Margin = new Thickness(0, 4, 0, 0);
         Rows.Children.Add(playtime);
-        // 9.0.12: My Device lives here now (its button under the home row is gone).
-        if (Handheld.IsHandheld)
-        {
-            var device = Ui.Row("My Device", null, Ui.HandheldGlyph, subtitle: "Your " + Handheld.DisplayName + ": temperatures, fans, battery health and power draw, live");
-            device.Click += (_, _) => Host.Push(new MyDeviceScreen());
-            device.Margin = new Thickness(0, 4, 0, 0);
-            Rows.Children.Add(device);
-        }
+        // 9.2.7: no My Device row here: it has its own section, listed just above Home.
         Rows.Children.Add(new Border { Height = 4 });
 
         // Every section, as a card (two panes list them on the left already).

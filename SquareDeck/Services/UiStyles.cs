@@ -245,6 +245,17 @@ public static class UiStyles
         },
         new()
         {
+            // 9.3.0: made around its own live wallpaper, a pixel-art sun going down over a crimson sea.
+            Id = "our-sunset", Name = "Our Sunset", Sounds = "marimba", NavSounds = "tick", Music = "track:Waves", Moving = "Our Sunset", Wallpaper = "",
+            Description = "The last few minutes of the day, just the two of us on the shore: a pixel sun sinking into a crimson sea, waves curling gold at your feet. Warm ember-dark cards, a sun-gold highlight that fades through orange to crimson, cream pixel type, pixel button pictures, the first stars blinking in the dusk above, soft marimba notes and the sound of the waves.",
+            Dark = new[] { "#1A0507", "#FFE9C7", "#D49A7E", "#2E0B0E", "#260A0C", "#FFC93C" }, Mode = "dark",
+            Font = "file:Jersey10-Regular.ttf#Jersey 10", TileCorner = 6, RowCorner = 8, RingThickness = 3, Buttons = "circle",
+            RingColors = new[] { "#FFE36B", "#FFC93C", "#FF8A2A", "#E8352B", "#FFC93C" },
+            HeroOpacity = 0, Glow = true, Footer = "line", Shadow = "hard", Glyphs = "pixel", Ambient = "pixelstars", Overlay = "vignette",
+            PageScrim = 0.45, TileAnimation = "glow"
+        },
+        new()
+        {
             Id = "pixel-woods", Mythical = true, /* moved from Legendary (8.5.101) */ Name = "Pixel Woods", Sounds = "retro", Music = "track:Ripples", Moving = "Pixel Forest", Wallpaper = "",
             Description = "Deep in a pixel forest: mossy greens and bark browns, a fern-green highlight, pixel lettering and button pictures, soft retro blips and gentle rippling music.",
             Dark = new[] { "#0C140C", "#EAF3E2", "#9DB28E", "#CC172416", "#CC121D12", "#8CD65A" },
@@ -371,6 +382,18 @@ public static class UiStyles
             Font = "file:Jersey10-Regular.ttf#Jersey 10", TileCorner = 4, RowCorner = 6, RingThickness = 2, Buttons = "circle",
             HeroOpacity = 0, Ambient = "leaves", Overlay = "vignette", Footer = "line", Backdrop = new[] { "#0F1C16", "#060B08" },
             Mythical = true, Skin = new AdvancedSkin("tropical"), TileAnimation = "steady"
+        },
+        new()
+        {
+            // 9.3.0: back, with Yaru's full-color app icons (ubuntu/yaru, CC BY-SA 4.0) on the Home buttons.
+            Id = "adv-ubuntu", Name = "Ubuntu", Sounds = "glass", NavSounds = "tick", Music = "track:Relaxing", Moving = "", Wallpaper = "image:Ubuntu.jpg",
+            Description = "In the spirit of Ubuntu's GNOME desktop with the Yaru theme: dark grey cards and buttons, pop-ups with a header bar and window buttons, orange switches and check boxes, Yaru's colorful app icons on the Home buttons (the Ubuntu logo for Home), the Ubuntu font, and an aubergine-to-orange wallpaper.",
+            Dark = new[] { "#1E1E1E", "#F7F7F7", "#B4B4B4", "#303030", "#2A2A2A", "#E95420" }, Mode = "dark",
+            Font = "file:Ubuntu-Regular.ttf#Ubuntu", TileCorner = 12, RowCorner = 12, RingThickness = 3, Buttons = "circle",
+            RingColors = new[] { "#E95420", "#F7A07A", "#77216F", "#F7A07A", "#E95420" },
+            HeroOpacity = 0, Glow = false, Footer = "bar", Shadow = "soft",
+            Backdrop = new[] { "#2C001E", "#5E2750" }, PageScrim = 0.4,
+            Mythical = true, Skin = new AdvancedSkin("ubuntu"), TileAnimation = "steady"
         },
         new()
         {

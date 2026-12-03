@@ -525,6 +525,8 @@ public partial class MainWindow
         if (AllGames.FirstOrDefault(g => g.Key == key) is not { } game) return;
         BitmapSource? cover = game.Cover as BitmapSource;
         if (cover is { IsFrozen: false } && cover.CanFreeze) cover = (BitmapSource)cover.GetAsFrozen();
+        // 9.3.0: a cover still downloading can't be frozen, and it can't be read off this thread either: read the file.
+        if (cover is { IsFrozen: false }) cover = null;
         // Behind a game, lean mode puts the covers away to save memory, so the cover can be missing just when the widget
         // asks: read it from its file instead (the one it was put away from, a cover of your own, or the saved one).
         string? coverFile = cover == null ? game.ParkedCoverFile ?? CustomCoverPath(game) ?? (game.IsSteam ? SteamGridDbClient.FindCachedCover(game.AppId) : null) : null;
@@ -542,6 +544,9 @@ public partial class MainWindow
                 if (await client.GetHeroAsync(game, cts.Token) is { } heroPath) hero = ImageLoader.FromFile(heroPath, 720) as BitmapSource;
             }
             catch (Exception) { }
+            // 9.3.0: nothing from SteamGridDB (offline, slow, or not listed) and no cover: the icon Steam keeps for the
+            // game, else the program's own icon, so the widget's game card is never left with an empty square.
+            if (icon == null && cover == null) icon = LocalWidgetIcon(game);
             return new JsonObject
             {
                 ["type"] = "art", ["key"] = key,
@@ -556,6 +561,34 @@ public partial class MainWindow
             _widgetArt[key] = art;
         }
         WidgetBridge.Send(art);
+    }
+
+    /// <summary>The game's icon from what's on this PC: Steam's own copies first, then the program's icon.</summary>
+    private static BitmapSource? LocalWidgetIcon(Game game)
+    {
+        try
+        {
+            if (game.IsSteam && SteamLibrary.FindSteamPath() is string steam)
+            {
+                string cache = System.IO.Path.Combine(steam, "appcache", "librarycache");
+                foreach (var name in new[] { game.AppId + "_icon.jpg", game.AppId + "_library_600x900.jpg", game.AppId + "_header.jpg" })
+                {
+                    string file = System.IO.Path.Combine(cache, name);
+                    if (System.IO.File.Exists(file) && ImageLoader.FromFile(file, 256) is BitmapSource found) return found;
+                }
+                // Newer Steam keeps them in a folder per game.
+                string folder = System.IO.Path.Combine(cache, game.AppId.ToString());
+                if (System.IO.Directory.Exists(folder))
+                    foreach (var pick in new[] { "library_600x900.jpg", "header.jpg" })
+                        foreach (var file in System.IO.Directory.EnumerateFiles(folder, pick, System.IO.SearchOption.AllDirectories))
+                            if (ImageLoader.FromFile(file, 256) is BitmapSource found) return found;
+            }
+            if ((game.LaunchPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(game.LaunchPath))
+                || game.LaunchPath.StartsWith(@"shell:AppsFolder\", StringComparison.OrdinalIgnoreCase))
+                return ShellThumb.Get(game.LaunchPath, 256);
+        }
+        catch (Exception) { }
+        return null;
     }
 
     /// <summary>Your profile picture, drawn as on Home (a preset, your own picture or your Steam one), for the widget's header.</summary>

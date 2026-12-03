@@ -326,6 +326,7 @@ public sealed class CloudGameScreen : Screen
     /// </summary>
     public void PollController(Gamepad pad)
     {
+        // 9.3.5: with the leave panel open the controller drives it (and nothing else).
         var raw = pad.GetRaw();
         _corner?.PanelInput(raw); // left / right, A and B while the leave panel is open
         bool combo = raw.Connected && LeaveHeld(raw, Host.Settings.CloudLeaveButtons);
@@ -347,6 +348,9 @@ public sealed class CloudGameScreen : Screen
     public override bool OnAction(NavAction action) => true;
 
     public void Reload() => _web.CoreWebView2?.Reload();
+
+    /// <summary>9.3.5: the leave panel (or its corner dot) is in front: the launcher still reads the controller for it.</summary>
+    public bool PanelInFront => _corner?.HasForeground() == true;
 
     public void Exit()
     {
@@ -443,6 +447,9 @@ public sealed class CloudCorner : Window
 
     /// <summary>The controller while the panel is open: left / right, A and B (others go to the game as usual).</summary>
     public void PanelInput(Gamepad.RawState raw) => _panel.Input(raw);
+
+    /// <summary>9.3.5: the corner dot or its leave panel is the window in front (it was tapped).</summary>
+    public bool HasForeground() => IsActive || _panel.IsActive || (_panel.IsOpen && _panel.IsVisible);
 
     /// <summary>0 to 1 while the leave buttons are held: the dot and the panel's bar fill up.</summary>
     public void Progress(double part)
@@ -681,12 +688,16 @@ public sealed class CloudLeavePanel : Window
         if (part > 0) KeepOpen();
     }
 
-    /// <summary>The controller while it's open: left / right moves, A presses, B closes.</summary>
+    /// <summary>The controller while it's open: left / right (d-pad or left stick) moves, A presses, B closes.</summary>
     public void Input(Gamepad.RawState raw)
     {
         const ushort Left = 0x0004, Right = 0x0008, A = 0x1000, B = 0x2000;
-        ushort pressed = (ushort)(raw.Buttons & ~_lastButtons);
-        _lastButtons = raw.Buttons;
+        // 9.3.5: the left stick moves too (pushed past halfway counts as the d-pad).
+        ushort buttons = raw.Buttons;
+        if (raw.LeftX < -16000) buttons |= Left;
+        else if (raw.LeftX > 16000) buttons |= Right;
+        ushort pressed = (ushort)(buttons & ~_lastButtons);
+        _lastButtons = buttons;
         if (!_open) return;
         if ((pressed & Left) != 0) { Select(_selected - 1); KeepOpen(); UiSound.Move(); }
         else if ((pressed & Right) != 0) { Select(_selected + 1); KeepOpen(); UiSound.Move(); }

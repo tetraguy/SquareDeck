@@ -25,7 +25,7 @@ public static class StyleLights
         ["adv-meridian"] = ("clockhands", "medium"), ["adv-axiom"] = ("plasma", "slow"), ["adv-tropical-night"] = ("firefly", "medium"),
         ["adv-retro-windows"] = ("rgbquad", "slow"), ["adv-luna"] = ("rgbquad", "medium"), ["adv-cozy-place"] = ("candle", "slow"),
         // Mythical styles
-        ["myth-amberglow"] = ("embers", "slow"), ["myth-sunset"] = ("sunset", "medium"), ["myth-tealsketch"] = ("drip", "slow"),
+        ["myth-amberglow"] = ("embers", "slow"), ["our-sunset"] = ("sunset", "slow"), ["adv-ubuntu"] = ("breathing", "slow"), ["myth-sunset"] = ("sunset", "medium"), ["myth-tealsketch"] = ("drip", "slow"),
     };
 
     public static bool On => Labs.On(Lab);

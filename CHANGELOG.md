@@ -1,8 +1,70 @@
 # Changelog
 
 
+## 9.4.0
+
+## 9.3.5
+
+- Settings > Updates and data > Updates: View developer's page, right under Download updates automatically, opens squaredeck.net in SquareDeck's browser.
+- Library: Tall covers no longer show the play time under the name (the card on the right shows it); only the size when sorted by size, or the discount for a wishlist game on sale.
+- Library: Tall covers is the default view (switched to once; Show as still changes it and your choice stays).
+- Cloud gaming: the leave panel (Leave, Reload, Keep playing) works with the controller again after it's opened by a tap: the tapped panel became the window in front, and SquareDeck stopped reading the controller. The left stick moves between its buttons too.
+- Library card: achievements are always there for a Steam game (fetched when SquareDeck hasn't seen them yet, with how many you've unlocked, the share and a bar), and HowLongToBeat's times sit under it in color (main story, main + extra, completionist), with the critic score on the right (colored by how good it is) and the genres below.
+- Library: Show as has just Square icons, Tall covers and Rows (Compact list, Banners and Spotlight are gone; a saved one becomes Rows). Rows no longer show the play time on the right, since the card shows it.
+- Library: an On sale section right after Wishlist, with the wishlist games on sale now and their discount and price on each row.
+- How are you feeling?: picks that actually fit. Each mood now scores games on all their store genres, words in the store's description and the game's name (Steam's genres alone have no horror or puzzle and call most games Action or Indie), with games that clash with a mood pushed down. The genres are looked up for your whole library as the page opens (and kept), and the picks fill in as they arrive. Picks come from installed games, with "Also in your library, ready to install" underneath.
+- Updating SquareDeck on a ROG Ally: the stick lights fill with the download, LED by LED from the left stick round to the right in your style's color (the one being filled breathes), turn green when it's done, then go back to your own light settings. Cancelling or a failed download puts them back too.
+- Multimedia: the sections on the left (Now playing, My music, Spotify, DeckTube, Streaming) can be reached with the controller: left from the edge of a tab goes to them, up and down move between them, A or right opens one. LT / RT still switch tabs.
+- Web browser: no ready-made favorites any more (the ones added before are taken off once). The bar under the address shows only the sites you pin with the star, and stays hidden until you pin one.
+- ROG Ally device page: the line under Configure (TDP, battery, light zones) wraps instead of being cut off, and the page tiles (Performance, Update Center, Power Management and the rest) show their whole names, on two lines when needed.
+- ROG Ally settings: fixed the device pages (Remap the OEM buttons and the rest) buzzing nonstop and not letting you choose anything. Every one of them was rebuilding itself each time the Ally's button device sent a code (on the X20 that never stops), so the highlight kept jumping back and the menu rumble fired again and again. Now only the Button test row updates its words, and only for real presses.
+## 9.3.0
+
+- New style: Our Sunset, made around its own live wallpaper of a pixel-art sun sinking into a crimson sea. Ember-dark cards, a sun-gold highlight ring that fades through orange to crimson, cream pixel type (Jersey 10), pixel button pictures, pixel stars blinking in the dusk, a soft vignette, warm marimba sounds and the Waves track. On a ROG Ally its lights play the sunset effect.
+- The Ubuntu style is back (Mythical): dark grey GNOME-style cards and buttons, pop-ups with a header bar and window buttons, orange switches and check boxes, the Ubuntu font and the aubergine-to-orange wallpaper. New: the Home buttons carry Yaru's full-color app icons (the Ubuntu logo for Home, the Settings gear, the Software store and the rest), from ubuntu/yaru under CC BY-SA 4.0, credited in Settings > Credits.
+- Wishlist alerts: selecting an "is out" or "on sale" notification (as it pops up, or later in the notification center) opens the game's Steam store page, ready to buy, instead of a box with OK.
+- Wallpapers: choosing a wallpaper (yourself, from a color theme, or with a UI style that brings one) turns the live wallpaper and the game artwork behind the home row off, so the wallpaper is what you see. Either can be turned back on in Settings. A style with its own live wallpaper still brings it.
+- Captures: the Size choice is gone; captures are always four across.
+- Home: a Companion playground button, off by default. While the companion is on, Settings > Home screen offers "Companion playground button" (and it can be moved or hidden in Reorder the buttons); turned on, it takes you straight to the playground. It goes away whenever the companion is off.
+- Your profile: opening it (from your picture on Home) starts at the top of the page with your banner, instead of partway down.
+- Calibration: each part has its own drawing instead of the same controller icon: the left and right sticks (with L and R), the left and right triggers (LT and RT) and the gyro (the handheld with arrows turning round it). The calibration page's title shows it too.
+- Gear Link: its request to reach the helper on this PC ("Access other apps and services on this device") is allowed up front, for gearlink.asus.com only, so it can see the controller without a prompt.
+- Game profiles (ROG Ally): Controller mode: start the game in gamepad mode or desktop mode (the sticks and buttons as a mouse and keyboard), or leave it as it is. Your usual mode comes back when the game closes.
+- Stores: Hide or uninstall shows in the footer only on a store app; on Free games, Buy Steam Keys, the wishlist, the release calendar, Recomp Zone, Retro Lounge and the cloud services it's gone (Y does nothing there).
+- Home: search in the top bar: a round magnifier beside your profile that opens out into a search bar while it's highlighted (or under the mouse), so the top stays tidy. It's a stop on the top bar (up from the games), opens the same search as Start / Menu, and can be turned off in Settings > Looks > Home touches.
+- Home: the footer follows the highlight. On a game it's Details, Options and Start as before; on an icon or button it just says what A does: Open profile, Search, Open notifications, Open quick settings, Wi-Fi options, Bluetooth options, Battery details, Go to Home, Power options, or Open and the button's name.
+- Multimedia: the footer changes with the tab: Now playing, My music (Music folder on Y), Spotify (Search on X, Play / pause on Y), DeckTube and Streaming each show only the buttons that do something there.
+- Streaming service filters are off by default (turned off once; the switch stays in Settings). Each service (DeckTube, Netflix, Pluto TV, Hulu, Prime Video, Crunchyroll, Disney+, Paramount+, Tubi, Twitch, and the music services with Music services too on) can follow the main look, have a look of its own, or be off.
+- ROG Ally device settings > Devices: Gear Link, ASUS's web app for setting up their controllers and other peripherals, opens in its own page.
+- ROG Ally lights: a 2% brightness level, for a barely-there glow (in Settings, and first in the LED brightness tile's cycle).
+- Library: the games fill the left, with a card for the highlighted game down the right: its wide art, the name, six tiles (time played, last played, status, and release year, developer and publisher from the store page; store, size and category for games not on Steam), achievements with a bar, and the critic score with its genres on one line. The card is a little more compact and shrinks to fit a short window, so the genres are never cut off. The banner over the games is gone.
+- Library: Play time, Leaderboard, Boss fight, Mood and Passport are slim chips with an icon, in a line from the left, so none get cut off.
+- Library: LB / RB no longer hide or show the sections blade (they switch pages, as everywhere else). The arrow at the top of the blade still folds it.
+- Widget: a long game name scrolls across the game card (waits, slides to the end, slides back) instead of stopping at "…".
+- Widget: the game card's icon no longer stays empty. The widget keeps asking for the picture while the game runs (it used to give up after six tries), shows the game's first letter until it arrives, and SquareDeck falls back to Steam's own copy of the icon or the program's icon when SteamGridDB has nothing or can't be reached.
+- On a ROG Ally, the corner icon is the ROG logo in the text color by default (until you pick something else in Settings).
+- Settings > In-game menu and widget > Widget card order: put the widget's cards in the order you like (Power, Live, ROG Ally, Launch, Favorites and the rest). Select a card to move it up, down, to the top or to the bottom; the widget follows straight away.
+- Widget: the Auto TDP label wraps in its own space instead of running under its switch.
+- Settings: the Home page no longer has a My Device row (My Device is its own section, just above Home).
+- Trailers play in SquareDeck by default (turned on once; Trailers in SquareDeck can still be switched off in Settings).
+- Shortcuts & Key Binding > Button Actions: every button setting is right on the page under the ROG Ally buttons switch (which Ally it is, the button test, set up by pressing, each button's action, the other keys, the defaults, the Game Bar widget button), instead of on a page of its own behind it. With the switch off they're grayed out; turning it on makes them usable.
+- Updates: What's new is taken only from CHANGELOG.md on GitHub (github.com/tetraguy/SquareDeck/blob/master/CHANGELOG.md), never from the release's own notes. Versions with nothing listed yet are skipped; if the newest have nothing, the latest section that does is shown. The changelog is fetched fresh, past GitHub's few-minute cache.
+
 ## 9.2.7
 
+- Game library: "View  Show as" is gone from the footer (the View button still changes how the games are shown, and Show as is at the top).
+- Storage advisor: each game shows its cover beside its name.
+- Game library: the line of buttons above the detail panel is shared out evenly across the width in a smaller size, so all five fit (Gamer Passport ran off the edge).
+- Storage advisor, reworked: every installed game with the room it takes, biggest first (sizes Steam doesn't report are measured from the game's folder in the background), with its store, drive and when it was last played. Select one to uninstall it (the way its store does) or move a Steam game to another drive; one row still uninstalls everything not played in six months. It used to list only Steam games unplayed for six months, and often showed nothing.
+- Game library: selecting the storage gauge under the sections (down past the last section, a click or a tap) opens the Storage advisor.
+- Your play time moved from Your profile to the Game library's line of buttons, first, beside Friends leaderboard.
+- Game library: the first section is called All games (it was All software).
+- Game library: with the sections folded away (the arrow at their top, or LB), B or Esc leaves the page instead of bringing them back. LB, the arrow, or moving left past the first cover still shows them.
+- Game library: the detail panel's and Spotlight's game name follows the look, white on dark UIs and black on light ones (it was black everywhere).
+- Game library: Friends leaderboard, Backlog Boss fight, Mood picker and Gamer Passport sit side by side in a line above the detail panel (each when it's turned on in Settings). Up from the top of the games reaches them, left and right move along, down goes back to the games.
+- Closing a game says "Closing game" (it said "Closing software"), and asks "Close the game you are currently playing?".
+- Game library: a detail panel across the top of the games follows the highlight: the game's banner art faded in, its cover and name, its store and size, and its play time, achievements (with a bar) and when it was last played. The section's name and count share one line with Show as and Sort by, now two chips. The Storage label and the space the games take have their own columns, so they no longer run into each other with wide fonts.
+- Fix: View (Quit game) on the Continue where you left off tile said "Couldn't stop" the game while it was running. The tile stands in for the game and has no folder of its own; the real game is closed now. If nothing is found in a game's folder, the program last seen showing its window is closed instead.
 - Opens where you left off: the same Home tab, highlighted game and page (a game's page, a Settings section, the Game library, Stores and so on) as when SquareDeck was closed. Not after a crash (crash recovery offers the way back then). Settings > Home screen > Starting and closing > Open where you left off turns it off.
 - Stores, deals, free games, the News feeds and Steam's specials open from what was saved last time and update in the background, like game pages. Refresh on a News feed still asks right away.
 - Offline: pages that show things from the web (a game's page, Stores, the wishlist and release calendar, free games, the friends leaderboard, game news) say "Offline · showing what was saved" in the footer while there's no internet.

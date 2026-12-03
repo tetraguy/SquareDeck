@@ -45,6 +45,7 @@ public sealed class ThemeScreen : ListScreen
                 s.TileCorner = p.Corner;
                 s.SoundSet = p.Sounds;
                 s.ThemePalette = p.Palette;
+                Host.WallpaperChosen(); // 9.3.0
                 Apply();
             });
         }
@@ -276,6 +277,7 @@ public sealed class WallpaperScreen : GridScreen
     {
         Host.Settings.Wallpaper = setting;
         Host.Settings.Save();
+        Host.WallpaperChosen(); // 9.3.0: the wallpaper is what you see: live wallpaper and game artwork off
         Host.ApplyLook();
         Host.Pop(this);
     }

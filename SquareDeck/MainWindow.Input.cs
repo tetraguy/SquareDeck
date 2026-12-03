@@ -71,7 +71,8 @@ public partial class MainWindow
         // A cloud game is in front: the controller belongs to the page, except the hold-to-exit combo.
         // A web page (streaming, browser, cloud) is its own window inside ours: while it has the keyboard focus WPF can
         // report the launcher as not active even though it's in front, so the foreground window decides too.
-        bool active = IsActive || WindowActivator.IsInFront(this);
+        // 9.3.5: a tapped leave panel is its own window in front, and still needs the controller.
+        bool active = IsActive || WindowActivator.IsInFront(this) || CloudGameScreen.Active?.PanelInFront == true;
         _gamepad.Fast = active;
         if (CloudGameScreen.Active is { } cloud && active)
         {
@@ -174,7 +175,7 @@ public partial class MainWindow
             // On Home, on the game that's running, it offers to quit that game; elsewhere it's the page's own.
             if (_screens.Count == 0)
             {
-                if (GameList.SelectedItem is Game { IsRunning: true } playing) _ = QuitFromHomeAsync(playing);
+                if (GameList.SelectedItem is Game { IsRunning: true } playing) _ = QuitFromHomeAsync(playing.Actual); // the real game, not the Continue tile
                 return;
             }
             // A full-screen web page (DeckTube, a streaming service): View + Menu together goes back to SquareDeck.
@@ -588,10 +589,10 @@ public partial class MainWindow
     }
 
     /// <summary>Top-bar buttons the thumbstick can reach, left to right (hidden ones are skipped).</summary>
-    private Button[] AllTopButtons => new[] { AvatarButton, BellButton, QuickButton, WifiButton, BluetoothButton, BatteryButton };
+    private Button[] AllTopButtons => new[] { AvatarButton, SearchBar, BellButton, QuickButton, WifiButton, BluetoothButton, BatteryButton };
 
     private List<Button> TopButtons() =>
-        new[] { AvatarButton, BellButton, QuickButton, WifiButton, BluetoothButton, BatteryButton }
+        new[] { AvatarButton, SearchBar, BellButton, QuickButton, WifiButton, BluetoothButton, BatteryButton }
             .Where(b => b.Visibility == Visibility.Visible).ToList();
 
     private void SetTopIndex(int index)
@@ -608,8 +609,9 @@ public partial class MainWindow
         if (index >= 0 && index < visible.Count)
         {
             visible[index].Tag = "selected";
-            Motion.Highlight(visible[index], true, 1.18);
+            Motion.Highlight(visible[index], true, visible[index] == _searchBar ? 1.03 : 1.18); // 9.3.0: the wide search bar grows only a little, so it keeps clear of your picture
             ButtonLabel.Text = visible[index] == AvatarButton ? "Your profile"
+                : visible[index] == SearchBar ? "Search"
                 : visible[index] == BellButton ? "Notifications"
                 : visible[index] == QuickButton ? "Quick settings"
                 : visible[index] == WifiButton ? "Wi-Fi"
@@ -617,6 +619,8 @@ public partial class MainWindow
         }
         else if (_buttonIndex < 0) ButtonLabel.Text = "";
         UpdateHomeRing();
+        UpdateHomeHints(); // 9.3.0: the hints say what A does on the icon
+        UpdateSearchBarOpen(); // 9.3.0: the search icon opens out into the bar while it's highlighted
     }
 
     private void SetButtonIndex(int index)
@@ -641,6 +645,7 @@ public partial class MainWindow
         }
         UpdateHomeRing();
         ButtonLabel.Text = _buttonIndex >= 0 && _buttonIndex < _buttons.Length ? _buttons[_buttonIndex].ToolTip as string ?? "" : "";
+        UpdateHomeHints(); // 9.3.0: the hints say what A does on the button
     }
 
     private void GameList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -852,6 +857,8 @@ public partial class MainWindow
     private void Music_Click(object sender, RoutedEventArgs e) => Push(new MediaScreen());
 
     private void Friends_Click(object sender, RoutedEventArgs e) => Push(new FriendsScreen());
+
+    private void Playground_Click(object sender, RoutedEventArgs e) => Push(new SquareDeck.Screens.CompanionPlayground()); // 9.3.0
 
     private void Settings_Click(object sender, RoutedEventArgs e) => Push(new SettingsScreen());
 

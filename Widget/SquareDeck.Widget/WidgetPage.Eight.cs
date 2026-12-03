@@ -224,8 +224,13 @@ namespace SquareDeck.Widget
             var head = new Grid();
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            head.Children.Add(Label("Auto TDP: the lowest power that holds"));
-            _autoSwitch = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, Margin = new Thickness(0, 0, -12, 0), FocusVisualPrimaryBrush = _accentBrush };
+            // 9.2.7: the label wraps in its own column with room before the switch (it ran under it).
+            var autoLabel = Label("Auto TDP: the lowest power that holds");
+            autoLabel.TextWrapping = TextWrapping.WrapWholeWords;
+            autoLabel.VerticalAlignment = VerticalAlignment.Center;
+            autoLabel.Margin = new Thickness(2, 8, 16, 6);
+            head.Children.Add(autoLabel);
+            _autoSwitch = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, Margin = new Thickness(0, 0, -12, 0), VerticalAlignment = VerticalAlignment.Center, FocusVisualPrimaryBrush = _accentBrush };
             _autoSwitch.Toggled += (s, e) =>
             {
                 if (_autoSyncing) return;

@@ -67,6 +67,20 @@ public partial class MainWindow
     /// Chooses a moving background ("" for none) and saves it. A moving background replaces the game artwork
     /// behind the home row, so that is switched off when one is chosen (it can be switched back on in Settings).
     /// </summary>
+    /// <summary>
+    /// 9.3.0: a wallpaper was chosen (by you, or a theme): it's what you see, so the live wallpaper and the game artwork
+    /// behind the home row go off (both can be turned back on in Settings afterwards).
+    /// </summary>
+    public void WallpaperChosen()
+    {
+        if (Settings.Wallpaper.Length == 0) return;
+        bool hero = Settings.HeroBackgrounds;
+        Settings.HeroBackgrounds = false;
+        if (Settings.DynamicBackground.Length > 0) UseDynamicBackground("");
+        Settings.Save();
+        if (hero) ApplySettings(); // clears the artwork now
+    }
+
     public void UseDynamicBackground(string name)
     {
         Settings.DynamicBackground = name;

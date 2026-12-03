@@ -110,18 +110,21 @@ public sealed class UpdateDownloadScreen : Screen
             Show(1, total);
             _amount.Text = _preview ? "Download complete. (This was a preview.)" : "Download complete. Installing…";
             _pal?.Done();
-            await Task.Delay(_pal != null ? 1800 : 400);
+            await Task.Delay(_pal != null ? 1800 : 900); // the lights show green for a moment
+            LightFx.EndProgress();
             Host.Pop(this);
             _done.TrySetResult(file);
         }
         catch (OperationCanceledException)
         {
+            LightFx.EndProgress();
             if (_pal != null && !_closed) { _pal.Cancelled(); await Task.Delay(1300); }
             Host.Pop(this);
             _done.TrySetResult(null);
         }
         catch (Exception ex)
         {
+            LightFx.EndProgress();
             Problem = ex.Message;
             if (_pal != null && !_closed) { _pal.Failed(); _amount.Text = "The download stopped."; await Task.Delay(2000); }
             Host.Pop(this);
@@ -150,6 +153,7 @@ public sealed class UpdateDownloadScreen : Screen
         _percent.Text = $"{Math.Floor(fraction * 100):0}%";
         _barFill?.Snap(fraction);
         _pal?.Progress(fraction, _preview ? (fraction is > 0.4 and < 0.65 ? 20e6 : 2e6) : _rate);
+        LightFx.ShowProgress(Host.Settings, fraction); // 9.3.5: the stick lights fill with the bar
         if (total <= 0) { _amount.Text = "Downloading…"; return; }
         long bytes = (long)(total * fraction);
         var now = DateTime.UtcNow;

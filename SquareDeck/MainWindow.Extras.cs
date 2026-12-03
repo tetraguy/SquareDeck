@@ -478,10 +478,10 @@ public partial class MainWindow
             }
             case "ledlevel" when AllyControl.IsAlly:
             {
-                // Off, 5, 30, 60, 100, off… (5% when they come back on).
+                // Off, 2, 5, 30, 60, 100, off… (2% when they come back on; 9.3.0 added 2%).
                 var s = Settings;
                 int now = s.AllyLights is "" or "off" ? 0 : AllyControl.BrightnessPercent(s);
-                int next = now switch { 0 => 5, < 30 => 30, < 60 => 60, < 100 => 100, _ => 0 };
+                int next = now switch { 0 => 2, < 5 => 5, < 30 => 30, < 60 => 60, < 100 => 100, _ => 0 };
                 if (next == 0) { s.AllyLightsLastOn = s.AllyLights; s.AllyLights = "off"; }
                 else
                 {

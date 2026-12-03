@@ -23,7 +23,7 @@ public partial class MainWindow
         foreach (var (button, name) in new (Button, string)[]
         {
             (HomeBtn, "home"), (FavBtn, "favorites"), (AppsBtn, "apps"), (CapturesBtn, "captures"), (MusicBtn, "music"),
-            (FriendsBtn, "friends"), (NewsBtn, "news"), (BrowserBtn, "browser"), (ExplorerBtn, "explorer"),
+            (FriendsBtn, "friends"), (PlaygroundBtn, "playground"), (NewsBtn, "news"), (BrowserBtn, "browser"), (ExplorerBtn, "explorer"),
             (MyDeviceBtn, "device"), (StoresBtn, "stores"), (SettingsBtn, "settings"), (PowerBtn, "power")
         })
         {
@@ -664,6 +664,13 @@ public partial class MainWindow
         }
         // Styles built around the game's artwork show it, unless a moving background has taken its place.
         else if (style.WantsHero && s.DynamicBackground.Length == 0) s.HeroBackgrounds = true;
+        // 9.3.0: a style that brings a wallpaper (and no live wallpaper of its own): the wallpaper is what you see, so the
+        // live wallpaper and the game artwork behind the home row go off.
+        if (s.Wallpaper.Length > 0 && style.Moving.Length == 0)
+        {
+            if (s.DynamicBackground.Length > 0) UseDynamicBackground("");
+            s.HeroBackgrounds = false;
+        }
         s.Save();
         ApplyLook();
         // Animations, button pictures and music the style may have changed take effect now, not at the next start.

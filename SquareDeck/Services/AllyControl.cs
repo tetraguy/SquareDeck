@@ -174,7 +174,7 @@ public static class AllyControl
     public static readonly (string Id, string Name)[] Speeds = { ("slow", "Slow"), ("medium", "Medium"), ("fast", "Fast") };
 
     /// <summary>The brightness levels, in percent.</summary>
-    public static readonly int[] Brightness = { 5, 10, 30, 60, 100 };
+    public static readonly int[] Brightness = { 2, 5, 10, 30, 60, 100 }; // 9.3.0: 2% for a barely-there glow
 
     /// <summary>The saved brightness, snapped to one of the four levels.</summary>
     public static int BrightnessPercent(Settings s) =>
@@ -390,6 +390,34 @@ public static class AllyControl
 
     private static bool _backKeysWereOn;
 
+    private static string? _runningMode;
+    private static bool? _modeBefore;
+
+    /// <summary>
+    /// 9.3.0: a game's profile can start it in gamepad mode or desktop (mouse) mode; when it closes (or the choice goes
+    /// back to "leave it"), the mode you had before comes back.
+    /// </summary>
+    private static void ApplyGameControllerMode(string? want)
+    {
+        if (want == _runningMode) return;
+        _runningMode = want;
+        try
+        {
+            if (want is "gamepad" or "desktop")
+            {
+                _modeBefore ??= _mouse;
+                bool mouse = want == "desktop";
+                if (mouse != _mouse && AllyHid.SetMouseMode(mouse)) _mouse = mouse;
+            }
+            else if (_modeBefore is bool before)
+            {
+                if (before != _mouse && AllyHid.SetMouseMode(before)) _mouse = before;
+                _modeBefore = null;
+            }
+        }
+        catch (Exception) { }
+    }
+
     public static bool ToggleMouseMode()
     {
         bool want = !_mouse;
@@ -498,6 +526,7 @@ public static class AllyControl
     {
         var s = _settings;
         if (s == null || !IsAlly) return Task.FromResult(false);
+        if (LightFx.ProgressHold) return Task.FromResult(true); // 9.3.5: an update is showing its progress on them
         // Not forced from here: re-sending the power mask (and the Xbox button) on every forced refresh could make the
         // controller show its own saved effect for a moment, a bright flash over SquareDeck's (8.5.62). They're sent
         // when they change, and forced by their own settings.
@@ -716,6 +745,7 @@ public static class AllyControl
         if (_settings == null || !IsAlly) return;
         string key = game == null ? "" : game.Key + "|" + profile?.Lights + "|" + profile?.LightColor + "|" + profile?.LightColor2 + "|" + profile?.VisualMode + "|" + profile?.VisualTemperature;
         bool playing = game != null;
+        ApplyGameControllerMode(playing ? profile?.ControllerMode : null);
         if (key == _runningKey && playing == _playing) return;
         bool newGame = game?.Key != _running?.Key;
         // The game's own fan curve, rumble or Xbox light (or back to Settings' when it closes): applied when they change.

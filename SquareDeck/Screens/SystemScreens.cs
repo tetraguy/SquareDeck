@@ -458,178 +458,201 @@ public sealed class AllyButtonsScreen : ListScreen
 {
     public AllyButtonsScreen() : base("ROG Ally buttons") { }
 
-    public override void OnShown()
-    {
-        AllyButtons.Heard -= OnHeard;
-        AllyButtons.Heard += OnHeard;
-        base.OnShown();
-    }
+    protected override void Build() => AllyButtonRows.Build(this, Host);
+}
 
-    public override void OnClosed()
-    {
-        AllyButtons.Heard -= OnHeard;
-        base.OnClosed();
-    }
+/// <summary>
+/// 9.2.7: the ROG Ally buttons' rows, shared by their own page and Settings > (your Ally) > Shortcuts & Key Binding >
+/// Button Actions, where they're all on the page under the switch: with it off, the rows are grayed out until it's on.
+/// </summary>
+internal static class AllyButtonRows
+{
+    // Pages showing the button test: each press refreshes them while they're on screen.
+    private static readonly HashSet<ListScreen> Listening = new();
 
-    // The button test row shows each press as it comes in.
-    private void OnHeard(byte code) => Dispatcher.BeginInvoke(new Action(Rebuild));
-
-    protected override void Build()
+    public static void Build(ListScreen page, MainWindow host)
     {
-        var s = Host.Settings;
+        Listen(page);
+        var s = host.Settings;
         bool supported = AllyButtons.IsSupported;
-        AddRow("Remap the buttons", s.AllyRemap ? "On" : "Off", "\uE765", click: () =>
+        bool on = s.AllyRemap;
+        page.RowFor("ROG Ally buttons", on ? "On" : "Off", "\uE765", () =>
         {
             s.AllyRemap = !s.AllyRemap;
             s.Save();
-            Host.ApplyAllyButtons();
-            Rebuild();
-        }, subtitle: (AllyButtons.Model.Length > 0 ? AllyButtons.Model : "ROG Ally") + (supported ? "" : " (button device not found)"));
+            host.ApplyAllyButtons();
+            page.Rebuild();
+        }, subtitle: (AllyButtons.Model.Length > 0 ? AllyButtons.Model : "ROG Ally") + (supported ? "" : " (button device not found)") +
+                     "  \u00B7  What Armoury Crate, Command Center, the Xbox Library button" + (s.AllyBackKeys ? ", M1 and M2" : "") + " do");
 
         AllyButtons.ModelOverride = s.AllyModel;
-        AddRow("Which Ally is this?", s.AllyModel.Length > 0 ? s.AllyModel : (AllyButtons.DetectedModel.Length > 0 ? AllyButtons.DetectedModel + " (found)" : "Not found"), "\uE7F8",
-            click: async () =>
+        page.RowFor("Which Ally is this?", s.AllyModel.Length > 0 ? s.AllyModel : (AllyButtons.DetectedModel.Length > 0 ? AllyButtons.DetectedModel + " (found)" : "Not found"), "\uE7F8",
+            async () =>
             {
-                int pick = await Host.AskAsync("Which Ally is this?", "The Xbox Allys have the Xbox Library button, and their buttons send different codes, so this decides which button is which.",
+                int pick = await host.AskAsync("Which Ally is this?", "The Xbox Allys have the Xbox Library button, and their buttons send different codes, so this decides which button is which.",
                     AllyButtons.Models.Select(m => m.Name).Append("Cancel").ToArray());
                 if (pick < 0 || pick >= AllyButtons.Models.Length) return;
                 s.AllyModel = AllyButtons.Models[pick].Id;
                 AllyButtons.ModelOverride = s.AllyModel;
                 s.Save();
-                Rebuild();
-            }, subtitle: "Choose it if the Xbox Library button or Armoury Crate button is mixed up");
+                page.Rebuild();
+            }, subtitle: "Choose it if the Xbox Library button or Armoury Crate button is mixed up", enabled: on);
 
-        if (s.AllyRemap || s.ExperimentAllyQuickMenu.Length > 0)
+        var code = AllyButtons.LastCode;
+        bool heard = AllyButtons.LastCodeAt != default;
+        string testValue = heard ? $"{AllyButtons.NameOf(code)} (code {code})" : "Press an Ally button";
+        string testSub = heard ? "The last button SquareDeck heard, at " + AllyButtons.LastCodeAt.ToString("T") : "Shows what SquareDeck hears when you press one";
+        var test = page.RowFor("Button test", testValue, "\uE7FC", null, subtitle: testSub, enabled: on || s.ExperimentAllyQuickMenu.Length > 0);
+        // 9.3.5: the row updates its own words when a button is heard (the page used to rebuild on every code the Ally
+        // sent, which on the X20 never stopped: focus kept jumping, the menu rumble buzzed nonstop and nothing could be chosen).
+        var texts = test.FindDescendants<TextBlock>().ToList();
+        TestRows.AddOrUpdate(page, (texts.FirstOrDefault(t => t.Text == testValue), texts.FirstOrDefault(t => t.Text == testSub)));
+
+        // Set up by pressing it: the binding goes to the exact code the button sends, so it works on any model.
+        page.HeaderFor("Set up by pressing the button");
+        page.RowFor("Press a button to set it up", null, "\uE7C8", () => _ = LearnAsync(page, host),
+            subtitle: "Press the Library, Command Center or Armoury Crate button (or Mode + one), then choose what it does. The surest way on the ROG Xbox Ally X20", enabled: on);
+        foreach (var (key, act) in (s.AllyCodeBindings ??= new()).OrderBy(k => k.Key))
         {
-            var code = AllyButtons.LastCode;
-            bool heard = AllyButtons.LastCodeAt != default;
-            AddRow("Button test", heard ? $"{AllyButtons.NameOf(code)} (code {code})" : "Press an Ally button", "\uE7FC",
-                subtitle: heard ? "The last button SquareDeck heard, at " + AllyButtons.LastCodeAt.ToString("T") : "Shows what SquareDeck hears when you press one");
+            string k = key;
+            page.RowFor(AllyButtons.DescribeKey(k), AllyButtons.Actions.FirstOrDefault(a => a.Id == act).Name ?? "Nothing", "\uE765",
+                () => _ = ChooseLearnedAsync(page, host, k), enabled: on);
         }
-
-        if (s.AllyRemap)
+        page.HeaderFor("Buttons");
+        foreach (var (id, name) in AllyButtons.Buttons)
         {
-            // Set up by pressing it: the binding goes to the exact code the button sends, so it works on any model.
-            AddHeader("Set up by pressing the button");
-            AddRow("Press a button to set it up", null, "\uE7C8", click: () => _ = LearnAsync(),
-                subtitle: "Press the Library, Command Center or Armoury Crate button (or Mode + one), then choose what it does. The surest way on the ROG Xbox Ally X20");
-            foreach (var (key, act) in (s.AllyCodeBindings ??= new()).OrderBy(k => k.Key))
-            {
-                string k = key;
-                AddRow(AllyButtons.DescribeKey(k), AllyButtons.Actions.FirstOrDefault(a => a.Id == act).Name ?? "Nothing", "\uE765",
-                    click: () => _ = ChooseLearnedAsync(k));
-            }
-            AddHeader("Buttons");
-            foreach (var (id, name) in AllyButtons.Buttons)
-            {
-                // Every button is listed whatever the model: the Xbox Allys (the X20 too) have Command Center on the right and
-                // the Library button on the left (HandheldCompanion reads the same codes on every Ally). The Armoury Crate
-                // button is only on the first two Allys.
-                if (id is "ac" or "mode-ac" && AllyButtons.IsXboxAlly && !AllyButtons.SwapsCodes) continue;
-                // M1 / M2 only send something once they're turned on in ROG Ally controls.
-                if (id is "m1" or "m2" && !s.AllyBackKeys) continue;
-                string button = id;
-                s.AllyBindings.TryGetValue(id, out var action);
-                AddRow(name, AllyButtons.Actions.FirstOrDefault(a => a.Id == (action ?? "")).Name ?? "Nothing", id.EndsWith("library") ? "\uE8F1" : "\uE7FC",
-                    click: () => _ = ChooseAsync(button, name),
-                    subtitle: id.EndsWith("library") && !AllyButtons.IsXboxAlly ? "On the ROG Xbox Ally, Xbox Ally X and Xbox Ally X20" : null);
-            }
-            AddRow("The Ally's other keys", s.AllyExtraKeys ? "On" : "Off", "\uE765", click: () =>
-            {
-                s.AllyExtraKeys = !s.AllyExtraKeys;
-                s.Save();
-                Rebuild();
-            }, subtitle: "Microphone, screenshot, keyboard and record keys");
-            if (!s.AllyBackKeys)
-                AddRow("M1 and M2 back buttons", "Off", "\uE7FC", click: () => Host.Push(SettingsScreen.AllyPage("shortcuts", "back")),
-                    subtitle: "Turn them on in Settings > " + Handheld.DisplayName + " to give them actions here");
-            AddRow("Back to the defaults", glyph: "\uE777", click: () =>
-            {
-                s.AllyBindings = AllyButtons.DefaultBindings();
-                s.Save();
-                Rebuild();
-            });
+            // Every button is listed whatever the model: the Xbox Allys (the X20 too) have Command Center on the right and
+            // the Library button on the left (HandheldCompanion reads the same codes on every Ally). The Armoury Crate
+            // button is only on the first two Allys.
+            if (id is "ac" or "mode-ac" && AllyButtons.IsXboxAlly && !AllyButtons.SwapsCodes) continue;
+            // M1 / M2 only send something once they're turned on in ROG Ally controls.
+            if (id is "m1" or "m2" && !s.AllyBackKeys) continue;
+            string button = id, label = name;
+            s.AllyBindings.TryGetValue(id, out var action);
+            page.RowFor(name, AllyButtons.Actions.FirstOrDefault(a => a.Id == (action ?? "")).Name ?? "Nothing", id.EndsWith("library") ? "\uE8F1" : "\uE7FC",
+                () => _ = ChooseAsync(page, host, button, label),
+                subtitle: id.EndsWith("library") && !AllyButtons.IsXboxAlly ? "On the ROG Xbox Ally, Xbox Ally X and Xbox Ally X20" : null, enabled: on);
         }
+        page.RowFor("The Ally's other keys", s.AllyExtraKeys ? "On" : "Off", "\uE765", () =>
+        {
+            s.AllyExtraKeys = !s.AllyExtraKeys;
+            s.Save();
+            page.Rebuild();
+        }, subtitle: "Microphone, screenshot, keyboard and record keys", enabled: on);
+        if (!s.AllyBackKeys)
+            page.RowFor("M1 and M2 back buttons", "Off", "\uE7FC", () => host.Push(SettingsScreen.AllyPage("shortcuts", "back")),
+                subtitle: "Turn them on in Settings > " + Handheld.DisplayName + " to give them actions here", enabled: on);
+        page.RowFor("Back to the defaults", null, "\uE777", () =>
+        {
+            s.AllyBindings = AllyButtons.DefaultBindings();
+            s.Save();
+            page.Rebuild();
+        }, enabled: on);
 
-        AddHeader("SquareDeck widget in Game Bar");
+        page.HeaderFor("SquareDeck widget in Game Bar");
         string quick = s.ExperimentAllyQuickMenu;
-        AddRow("Open the Game Bar widget with", quick.Length == 0 ? "Off" : AllyButtons.Buttons.FirstOrDefault(b => b.Id == quick).Name ?? quick, "\uE7FC",
-            click: async () =>
+        page.RowFor("Open the Game Bar widget with", quick.Length == 0 ? "Off" : AllyButtons.Buttons.FirstOrDefault(b => b.Id == quick).Name ?? quick, "\uE7FC",
+            async () =>
             {
                 var options = AllyButtons.Buttons.Where(b => b.Id is not ("m1" or "m2") || s.AllyBackKeys).Prepend(("", "Off")).ToArray();
-                int pick = await Host.AskAsync("Open the Game Bar widget with", null, options.Select(o => o.Item2).ToArray());
+                int pick = await host.AskAsync("Open the Game Bar widget with", null, options.Select(o => o.Item2).ToArray());
                 if (pick < 0) return;
                 s.ExperimentAllyQuickMenu = options[pick].Item1;
                 s.Save();
-                Host.ApplyAllyButtons();
-                Rebuild();
+                host.ApplyAllyButtons();
+                page.Rebuild();
             },
             subtitle: "While a game is in front, this button opens SquareDeck's widget in Xbox Game Bar. Every button can also be set to it below (SquareDeck widget). " +
                       "Holding the Armoury Crate button works well. With no game in front, the button keeps its usual job");
 
-        AddHeader("Armoury Crate SE");
-        AddNote("Armoury Crate SE and ASUS Optimization react to these buttons too, so both may respond to a press. Set the buttons to " +
+        page.HeaderFor("Armoury Crate SE");
+        page.NoteFor("Armoury Crate SE and ASUS Optimization react to these buttons too, so both may respond to a press. Set the buttons to " +
                 "do nothing in Armoury Crate SE (or uninstall it). AnyFSE solves this by filtering ASUS's own service; SquareDeck " +
                 "doesn't, because that needs code injected into another program.");
-        AddNote("Remapping works while SquareDeck is running. Hold Mode (the back button) and press another button for the Mode + actions. " +
+        page.NoteFor("Remapping works while SquareDeck is running. Hold Mode (the back button) and press another button for the Mode + actions. " +
                 "This part of SquareDeck is based on AnyFSE by Artem Shpynov (MIT licence).");
     }
 
-    /// <summary>Waits for the next Ally button press, then asks what it should do.</summary>
-    private async Task LearnAsync()
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ListScreen, Tuple<TextBlock?, TextBlock?>> TestRowsTable = new();
+    private static class TestRows
     {
-        var s = Host.Settings;
-        Host.ApplyAllyButtons(); // make sure SquareDeck is listening
+        public static void AddOrUpdate(ListScreen page, (TextBlock? Value, TextBlock? Sub) row) => TestRowsTable.AddOrUpdate(page, Tuple.Create(row.Value, row.Sub));
+    }
+
+    /// <summary>
+    /// The button test row shows each press as it comes in, while the page is on screen: just its words change (9.3.5:
+    /// never the whole page), and only for presses.
+    /// </summary>
+    private static void Listen(ListScreen page)
+    {
+        if (!Listening.Add(page)) return;
+        void OnHeard(byte code)
+        {
+            if (!AllyButtons.IsPressCode(code)) return;
+            page.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!page.IsVisible || !TestRowsTable.TryGetValue(page, out var row)) return;
+                if (row.Item1 != null) row.Item1.Text = $"{AllyButtons.NameOf(code)} (code {code})";
+                if (row.Item2 != null) row.Item2.Text = "The last button SquareDeck heard, at " + DateTime.Now.ToString("T");
+            }));
+        }
+        AllyButtons.Heard += OnHeard;
+        page.Unloaded += (_, _) => { AllyButtons.Heard -= OnHeard; Listening.Remove(page); };
+    }
+
+    /// <summary>Waits for the next Ally button press, then asks what it should do.</summary>
+    private static async Task LearnAsync(ListScreen page, MainWindow host)
+    {
+        host.ApplyAllyButtons(); // make sure SquareDeck is listening
         var heard = new TaskCompletionSource<string?>();
-        BusyScreen? wait = null;
         void OnCode(byte code)
         {
             if (!AllyButtons.IsPressCode(code) || AllyButtons.LastPressKey is not { } key) return;
             heard.TrySetResult(key);
         }
         AllyButtons.Heard += OnCode;
-        wait = new BusyScreen("Press the Ally button you want to set up.\nHold Mode (the back button) first for a Mode + combination.", cancel: () => heard.TrySetResult(null));
-        Host.Push(wait);
+        var wait = new BusyScreen("Press the Ally button you want to set up.\nHold Mode (the back button) first for a Mode + combination.", cancel: () => heard.TrySetResult(null));
+        host.Push(wait);
         var timeout = Task.Delay(TimeSpan.FromSeconds(20));
         var done = await Task.WhenAny(heard.Task, timeout);
         AllyButtons.Heard -= OnCode;
-        if (Host.IsTop(wait)) Host.Pop(wait);
+        if (host.IsTop(wait)) host.Pop(wait);
         string? learnedKey = done == heard.Task ? heard.Task.Result : null;
         if (learnedKey == null)
         {
             if (done == timeout)
-                await Host.AskAsync("No button heard", AllyButtons.IsSupported
+                await host.AskAsync("No button heard", AllyButtons.IsSupported
                     ? "SquareDeck didn't hear an Ally button. Try again, and check the button test on this page shows a code when you press it."
                     : "SquareDeck couldn't find the Ally's button device.", "OK");
-            Rebuild();
+            page.Rebuild();
             return;
         }
-        await ChooseLearnedAsync(learnedKey);
+        await ChooseLearnedAsync(page, host, learnedKey);
     }
 
-    private async Task ChooseLearnedAsync(string key)
+    private static async Task ChooseLearnedAsync(ListScreen page, MainWindow host, string key)
     {
-        var s = Host.Settings;
+        var s = host.Settings;
         s.AllyCodeBindings ??= new();
         bool known = s.AllyCodeBindings.ContainsKey(key);
         var labels = AllyButtons.Actions.Select(a => a.Name).ToList();
         if (known) labels.Add("Forget this button");
-        int choice = await Host.AskAsync(AllyButtons.DescribeKey(key), "What should this button do?", labels.ToArray());
-        if (choice < 0) { Rebuild(); return; }
+        int choice = await host.AskAsync(AllyButtons.DescribeKey(key), "What should this button do?", labels.ToArray());
+        if (choice < 0) { page.Rebuild(); return; }
         if (choice >= AllyButtons.Actions.Length) s.AllyCodeBindings.Remove(key);
         else s.AllyCodeBindings[key] = AllyButtons.Actions[choice].Id;
         s.Save();
-        Host.ApplyAllyButtons();
-        Rebuild();
+        host.ApplyAllyButtons();
+        page.Rebuild();
     }
 
-    private async Task ChooseAsync(string button, string name)
+    private static async Task ChooseAsync(ListScreen page, MainWindow host, string button, string name)
     {
-        int choice = await Host.AskAsync(name, null, AllyButtons.Actions.Select(a => a.Name).ToArray());
+        int choice = await host.AskAsync(name, null, AllyButtons.Actions.Select(a => a.Name).ToArray());
         if (choice < 0) return;
-        Host.Settings.AllyBindings[button] = AllyButtons.Actions[choice].Id;
-        Host.Settings.Save();
-        Host.ApplyAllyButtons(); // M1 / M2 are only taken from other apps while they have an action
-        Rebuild();
+        host.Settings.AllyBindings[button] = AllyButtons.Actions[choice].Id;
+        host.Settings.Save();
+        host.ApplyAllyButtons(); // M1 / M2 are only taken from other apps while they have an action
+        page.Rebuild();
     }
 }

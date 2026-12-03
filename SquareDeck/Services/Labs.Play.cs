@@ -386,12 +386,47 @@ public static partial class Labs
     /// (with <paramref name="maxHours"/> &gt; 0, games that don't fit the time you have score lower). Recent picks are
     /// moved down so the list changes.
     /// </summary>
-    public static List<Game> PickForMoodPlus(string mood, IEnumerable<Game> library, PlaytimeStore playtime, LibraryStore notes, double maxHours, bool installedOnly, int count = 12)
+    // 9.3.5: how well a game fits a mood, from all its store genres, words in its store blurb and its name (Steam's
+    // genres alone are too broad: "Action" or "Indie" for most games, and no horror or puzzle at all).
+    private static readonly Dictionary<string, (string Word, double Weight)[]> MoodWords = new()
+    {
+        ["chill"] = new[] { ("simulation", 5.0), ("casual", 6), ("relax", 7), ("cozy", 8), ("cosy", 8), ("farm", 7), ("garden", 6), ("fishing", 6), ("peaceful", 7),
+            ("calm", 5), ("puzzle", 4), ("building", 3), ("life sim", 6), ("wholesome", 7), ("stardew", 9), ("animal crossing", 9), ("unpacking", 9), ("indie", 1.5),
+            ("horror", -9), ("zombie", -6), ("shooter", -5), ("gore", -6), ("competitive", -4), ("souls", -5), ("racing", -2) },
+        ["adrenaline"] = new[] { ("action", 5.0), ("racing", 7), ("sports", 5), ("shooter", 7), ("fps", 6), ("fighting", 7), ("fast-paced", 7), ("combat", 4),
+            ("hack and slash", 6), ("arcade", 3), ("battle", 3), ("speed", 4), ("doom", 9), ("forza", 9), ("need for speed", 9), ("tekken", 9), ("street fighter", 9),
+            ("call of duty", 9), ("battlefield", 8), ("rocket league", 8), ("devil may cry", 8), ("casual", -3), ("puzzle", -4), ("relax", -5), ("cozy", -6) },
+        ["story"] = new[] { ("rpg", 7.0), ("role-playing", 7), ("adventure", 5), ("story", 6), ("narrative", 7), ("choices", 5), ("open world", 4), ("quest", 4),
+            ("characters", 3), ("epic", 2), ("final fantasy", 9), ("witcher", 9), ("mass effect", 9), ("persona", 8), ("dragon age", 9), ("life is strange", 9),
+            ("sports", -5), ("racing", -5), ("multiplayer", -2), ("puzzle", -2) },
+        ["laugh"] = new[] { ("casual", 5.0), ("funny", 8), ("comedy", 8), ("humor", 7), ("humour", 7), ("silly", 8), ("party", 7), ("platformer", 4), ("co-op", 3),
+            ("physics", 4), ("chaos", 5), ("goat", 7), ("goose", 8), ("overcooked", 9), ("fall guys", 9), ("human fall flat", 9), ("gang beasts", 9), ("mario", 5), ("indie", 1.5),
+            ("horror", -8), ("strategy", -3), ("grand strategy", -6), ("souls", -5) },
+        ["brain"] = new[] { ("strategy", 7.0), ("puzzle", 7), ("tactic", 6), ("turn-based", 5), ("logic", 7), ("management", 5), ("city builder", 6), ("4x", 7),
+            ("deck", 4), ("card", 3), ("chess", 8), ("portal", 7), ("baba is you", 9), ("the witness", 9), ("civilization", 9), ("simulation", 3), ("action", -2), ("racing", -3) },
+        ["spooky"] = new[] { ("horror", 10.0), ("scary", 8), ("terror", 8), ("zombie", 7), ("survival", 4), ("dark", 2), ("haunted", 8), ("ghost", 6), ("creepy", 8),
+            ("nightmare", 7), ("psychological", 5), ("monster", 3), ("resident evil", 10), ("evil within", 10), ("silent hill", 10), ("outlast", 10), ("dead space", 10),
+            ("amnesia", 9), ("phasmophobia", 10), ("five nights", 10), ("little nightmares", 10), ("layers of fear", 10), ("alien: isolation", 10), ("evil dead", 9),
+            ("dead by daylight", 9), ("cozy", -8), ("wholesome", -8), ("casual", -4), ("sports", -6), ("racing", -6) },
+    };
+
+    /// <summary>9.3.5: a game's score for a genre mood: its store genres and blurb, else just its name (still looked up).</summary>
+    public static double MoodFit(string mood, Game g)
+    {
+        if (!MoodWords.TryGetValue(mood, out var words)) return 0;
+        string text = (GenreCache.ProfileOf(g) ?? GenreCache.Of(g) ?? "").ToLowerInvariant() + " | " + g.Name.ToLowerInvariant();
+        double score = 0;
+        foreach (var (word, weight) in words)
+            if (text.Contains(word)) score += weight;
+        return Math.Min(score, 20);
+    }
+
+    public static List<Game> PickForMoodPlus(string mood, IEnumerable<Game> library, PlaytimeStore playtime, LibraryStore notes, double maxHours, bool installedOnly, int count = 12, bool notInstalled = false)
     {
         var m = MoodsPlus.FirstOrDefault(x => x.Id == mood) ?? MoodsPlus[0];
         var rand = new Random();
         var recent = Get("mood.recent").Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
-        var picks = library.Where(g => g.IsGame && (!installedOnly || g.IsInstalled) && notes.Find(g.Key)?.Status != "Dropped")
+        var picks = library.Where(g => g.IsGame && (notInstalled ? !g.IsInstalled : !installedOnly || g.IsInstalled) && notes.Find(g.Key)?.Status != "Dropped")
             .Select(g =>
             {
                 var genre = (GenreCache.Of(g) ?? "").ToLowerInvariant();
@@ -407,7 +442,7 @@ public static partial class Labs
                     "nostalgia" => g.ReleaseYear is int y && y > 1970 ? Math.Clamp((2018 - y) / 2.0, -10, 14) : -10,
                     "new" => played < 1 ? 10 : played < 3 ? 4 : -10,
                     "surprise" => 6,
-                    _ => (m.Genres.Any(genre.Contains) ? 10 : 0) - (status == "Finished" ? 3 : 0),
+                    _ => MoodFit(m.Id, g) - (status == "Finished" ? 3 : 0),
                 };
                 if (maxHours > 0 && times is { Main: > 0 } t)
                 {
@@ -418,7 +453,7 @@ public static partial class Labs
                 return (g, score: score + rand.NextDouble() * (mood == "surprise" ? 10 : 4));
             })
             .Where(x => x.score >= 4).OrderByDescending(x => x.score).Take(count).Select(x => x.g).ToList();
-        Put("mood.recent", string.Join("|", picks.Take(3).Select(g => g.Key).Concat(recent).Take(9)));
+        if (!notInstalled) Put("mood.recent", string.Join("|", picks.Take(3).Select(g => g.Key).Concat(recent).Take(9)));
         return picks;
     }
 }

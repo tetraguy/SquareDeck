@@ -104,7 +104,7 @@ public partial class MainWindow
             case "stylelights": AllyControl.ApplyLights(true); break;
             case SquareEq.Lab: UpdateEq(); break;
             case "coverstyle": ApplyCoverStyle(); break;
-            case "companion": SetCompanion(Labs.On("companion")); break;
+            case "companion": SetCompanion(Labs.On("companion")); RefreshHomeButtons(); break; // 9.3.0: and its playground button
             case "discord":
                 if (Labs.On("discord") && Labs.Get("discord.presence", "1") == "1") { _discordTimer.Start(); _ = DiscordTickAsync(); }
                 else { _discordTimer.Stop(); _ = DiscordPresence.ClearAsync(); }

@@ -43,9 +43,9 @@ public partial class MainWindow
                 if (alert.Kind == "sale" && Settings.SaleAlerts)
                     ShowToast("On sale", $"{g.Name} is {g.Discount}% off",
                         $"{g.Price}" + (g.RegularPrice.Length > 0 && g.RegularPrice != g.Price ? $" (was {g.RegularPrice})" : "") +
-                        (g.LowestCents > 0 && g.PriceCents <= g.LowestCents ? "  ·  the lowest price seen" : ""), g.HeaderUrl, "info");
+                        (g.LowestCents > 0 && g.PriceCents <= g.LowestCents ? "  ·  the lowest price seen" : ""), g.HeaderUrl, "store:" + g.AppId); // 9.3.0: select it for its store page
                 else if (alert.Kind == "released" && Settings.ReleaseAlerts)
-                    ShowToast("Out now", g.Name + " is out", "It's on your wishlist." + (g.Price.Length > 0 ? " " + g.Price + "." : ""), g.HeaderUrl, "info");
+                    ShowToast("Out now", g.Name + " is out", "It's on your wishlist." + (g.Price.Length > 0 ? " " + g.Price + "." : ""), g.HeaderUrl, "store:" + g.AppId);
             }
             if (alerts.Count > 4 && Settings.SaleAlerts)
                 ShowToast("On sale", $"{alerts.Count - 4} more on your wishlist", "See them in Stores > Wishlist and sales.", "", "info");

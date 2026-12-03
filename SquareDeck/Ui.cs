@@ -46,12 +46,18 @@ public static class Ui
     /// </summary>
     /// <summary>
     /// ROG Ally family: the ROG logo in the bottom-left corner instead of the controller icon (Settings > Handheld
-    /// Specific Settings). "off" (the default), "auto" (in the text color, so it suits light and dark styles), "white"
+    /// Specific Settings). "off", "auto" (the default on an Ally) (in the text color, so it suits light and dark styles), "white"
     /// or "black" (for a white background or footer).
     /// </summary>
     public static string RogFooter
     {
-        get => Services.Labs.Get("ally.roglogo") is ("auto" or "white" or "black") and var v ? v : "off";
+        // 9.3.0: never chosen on a ROG Ally: the ROG logo in the text color by default. Choosing Off keeps it off.
+        get => Services.Labs.Get("ally.roglogo") switch
+        {
+            ("auto" or "white" or "black") and var v => v,
+            null or "" => Services.AllyControl.IsAlly ? "auto" : "off",
+            _ => "off",
+        };
         set => Services.Labs.Put("ally.roglogo", value);
     }
 

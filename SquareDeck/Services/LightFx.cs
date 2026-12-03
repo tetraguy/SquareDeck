@@ -39,6 +39,7 @@ public static partial class LightFx
     /// <summary>The effects drawn LED by LED for eight zones (Frame8); on four-zone Allys each has its own version (Frame4, 9.0.12).</summary>
     public static readonly HashSet<string> Native8 = new(StringComparer.Ordinal)
     {
+        "progress", // 9.3.5: update progress (not a choice in Settings; played while SquareDeck downloads an update)
         "orbit", "twin", "rainbowring", "radar", "pinwheel", "fillup", "batteryring", "cpuring", "snake", "fireworks",
         "rain", "fire", "matrix", "candy", "lightbar", "vortex", "gradientring", "confetti", "pulsering", "yinyang",
         "eyes", "metronome", "dualspin", "figure8",
@@ -84,6 +85,8 @@ public static partial class LightFx
     /// <summary>What the lights should show for an effect, at <paramref name="t"/> seconds.</summary>
     public sealed record Inputs(Color One, Color Two, double Speed, Color Accent, Color Game, int Battery, bool Plugged, int? Temperature)
     {
+        /// <summary>9.3.5: how far a download has got, 0 to 1 (the "progress" effect, while SquareDeck updates).</summary>
+        public double Progress { get; init; }
         /// <summary>How busy the processor is, 0 to 100 (read while the CPU meter plays).</summary>
         public double? Cpu { get; init; }
         /// <summary>The screen's colors near each zone (read while Ambilight plays): left outer, left inner, right inner, right outer.</summary>
@@ -369,6 +372,20 @@ public static partial class LightFx
                 double cycle = 3.2 / s, x = (t % cycle) / cycle;
                 double level = x < 0.45 ? x / 0.45 * 4 : x < 0.6 ? 4 : Math.Max(0, (1 - (x - 0.6) / 0.4) * 4);
                 for (int k = 0; k < 4; k++) c[k] = c[4 + k] = Scale(i.One, Math.Clamp(level - k, 0.04, 1));
+                return c;
+            }
+            case "progress":
+            {
+                // 9.3.5: a download as a loading bar across both sticks, LED by LED from the left stick round to the right,
+                // in the style's color; the LED being filled breathes. Full: everything green.
+                if (i.Progress >= 1) { for (int z = 0; z < 8; z++) c[z] = Color.FromRgb(0x20, 0xE0, 0x60); return c; }
+                double level = Math.Clamp(i.Progress, 0, 1) * 8;
+                for (int z = 0; z < 8; z++)
+                {
+                    double v = Math.Clamp(level - z, 0, 1);
+                    if (z == (int)Math.Floor(level)) v = Math.Max(v, 0.25 + 0.5 * Wave(t, 1.2));
+                    c[z] = Scale(i.Accent, Math.Max(0.04, v));
+                }
                 return c;
             }
             case "batteryring":
@@ -1592,6 +1609,32 @@ public static partial class LightFx
     }
 
     public static bool Playing => _timer != null;
+
+    // ---------------------------------------------------------------- 9.3.5: update progress on the lights
+
+    /// <summary>While true, SquareDeck's own light settings leave the lights alone (an update is showing its progress).</summary>
+    public static bool ProgressHold { get; private set; }
+
+    /// <summary>Shows a download's progress on the stick lights (ROG Ally only): a loading bar round the sticks.</summary>
+    public static void ShowProgress(Settings s, double fraction)
+    {
+        if (!AllyControl.IsAlly) return;
+        try
+        {
+            if (!ProgressHold) { ProgressHold = true; AllyHid.SetBrightness(3); }
+            Play("progress", AllyControl.FxInputs(s) with { Progress = Math.Clamp(fraction, 0, 1) }, 100);
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>The download's over: the lights go back to what you'd set.</summary>
+    public static void EndProgress()
+    {
+        if (!ProgressHold) return;
+        ProgressHold = false;
+        Stop();
+        AllyControl.ApplyLights(force: true);
+    }
 
     // ---------------------------------------------------------------- Interactive: the sticks (9.0.3)
 

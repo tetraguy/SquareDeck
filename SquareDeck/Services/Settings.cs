@@ -137,6 +137,9 @@ public sealed class Settings
     public bool LabsGraduated85102 { get; set; }
     /// <summary>9.0.20: the companion playground left Experimental (on once, with a switch).</summary>
     public bool LabsGraduated9020 { get; set; }
+    /// <summary>9.2.7: "Trailers in SquareDeck" has been turned on once (it's the default now).</summary>
+    public bool TrailersOn927 { get; set; }
+    public bool StreamFxOff930 { get; set; }
     public bool NavSwitch2_903 { get; set; }
     public bool PlayerStats913 { get; set; }  // 9.0.13: Player stats on game details is on by default
     /// <summary>Explorer's sidebar is open (L1 or F1 folds it away).</summary>
@@ -412,6 +415,8 @@ public sealed class Settings
 
     /// <summary>The News button on the home screen (off by default since 9.0.24; on in Settings > Home screen).</summary>
     public bool ShowNewsButton { get; set; }
+    /// <summary>9.3.0: the Companion playground button on Home (off by default; shown only while the companion is on).</summary>
+    public bool ShowPlaygroundButton { get; set; }
     public bool HomeButtons913 { get; set; } // 9.0.13: every home button on (My Device moved to Settings)
     public bool HomeButtons924 { get; set; } // 9.0.24: Friends and News off by default
 
@@ -443,6 +448,7 @@ public sealed class Settings
 
     /// <summary>The starter favorites (YouTube, Twitch...) have been added once.</summary>
     public bool BrowserFavoritesSeeded { get; set; }
+    public bool BrowserStartersRemoved935 { get; set; }
 
     /// <summary>A notification when the battery runs low (and again when it's nearly empty).</summary>
     public bool LowBatteryAlert { get; set; } = true;
@@ -494,7 +500,7 @@ public sealed class Settings
     public string AllyLightColor2 { get; set; } = "#00A0FF";
     /// <summary>slow, medium or fast.</summary>
     public string AllyLightSpeed { get; set; } = "medium";
-    /// <summary>5, 10, 30, 60 or 100 (percent).</summary>
+    /// <summary>2, 5, 10, 30, 60 or 100 (percent).</summary>
     public int AllyLightPercent { get; set; } = 100;
     /// <summary>The lights pulse red when the battery is low (whatever they're set to).</summary>
     public bool AllyLowBatteryFlash { get; set; } = true;

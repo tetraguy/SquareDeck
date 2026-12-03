@@ -425,14 +425,17 @@ public sealed class BrowserScreen : Screen
         ("IsThereAnyDeal", "https://isthereanydeal.com/"), ("Nexus Mods", "https://www.nexusmods.com/"), ("IGN", "https://www.ign.com/")
     };
 
+    /// <summary>
+    /// 9.3.5: no starter favorites any more: the bar starts empty and holds only what you pin with the star. The
+    /// starters added by older versions are taken off once (anything you pinned yourself stays).
+    /// </summary>
     private void SeedFavorites()
     {
         var s = Host.Settings;
-        if (s.BrowserFavoritesSeeded) return;
-        foreach (var (title, url) in StarterFavorites)
-            if (!s.BrowserFavorites.Any(f => string.Equals(f.Url.TrimEnd('/'), url.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)))
-                s.BrowserFavorites.Add(new BrowserFavorite { Title = title, Url = url });
+        if (s.BrowserStartersRemoved935) return;
+        s.BrowserFavorites.RemoveAll(f => StarterFavorites.Any(st => string.Equals(f.Url.TrimEnd('/'), st.Url.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)));
         s.BrowserFavoritesSeeded = true;
+        s.BrowserStartersRemoved935 = true;
         s.Save();
     }
 
@@ -1587,6 +1590,7 @@ public sealed class NotificationsScreen : Screen
 
                 var row = new Button { Style = Ui.StyleOf("RowButton"), Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch };
                 if (entry.Kind == "drive") row.Click += (_, _) => Host.OpenNotification("drive", entry.Title, entry.Text, null); // opens the drive
+                else if (entry.Kind.StartsWith("store:", StringComparison.Ordinal)) row.Click += (_, _) => Host.OpenNotification(entry.Kind, entry.Title, entry.Text, null); // 9.3.0: its store page
                 else row.Click += (_, _) => _ = Host.AskAsync(entry.Title, entry.Text + "\n\n" + entry.When.ToString("f"), "OK");
                 _rows.Children.Add(row);
             }

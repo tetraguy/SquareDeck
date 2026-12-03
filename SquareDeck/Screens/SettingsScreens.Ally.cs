@@ -205,8 +205,11 @@ public sealed partial class SettingsScreen
         if (IsAlly) now.Add(AllyHid.ZoneCount == 8 ? "8 light zones" : "4 light zones");
         if (now.Count > 0)
         {
-            var line = Ui.Text(string.Join("   ·   ", now), 14, "SubtleBrush");
+            var line = Ui.Text(string.Join("  ·  ", now), 14, "SubtleBrush");
             line.Margin = new Thickness(0, 18, 0, 0);
+            // 9.3.5: wraps onto a second line instead of being cut off with "…".
+            line.TextTrimming = TextTrimming.None;
+            line.TextWrapping = TextWrapping.Wrap;
             words.Children.Add(line);
         }
         Grid.SetColumn(words, 1);
@@ -229,22 +232,26 @@ public sealed partial class SettingsScreen
             var row = new DockPanel { LastChildFill = true };
             var glyph = Ui.Glyph(page.Glyph, 24, "FgBrush");
             glyph.VerticalAlignment = VerticalAlignment.Center;
-            glyph.Margin = new Thickness(0, 0, 16, 0);
+            glyph.Margin = new Thickness(0, 0, 12, 0);
             DockPanel.SetDock(glyph, Dock.Left);
             row.Children.Add(glyph);
             // 9.0.22: a chevron on the right, so each tile reads as a button that opens a page.
             var chevron = Ui.Glyph("\uE76C", 16, "SubtleBrush");
             chevron.VerticalAlignment = VerticalAlignment.Center;
-            chevron.Margin = new Thickness(10, 0, 0, 0);
+            chevron.Margin = new Thickness(6, 0, 0, 0);
             DockPanel.SetDock(chevron, Dock.Right);
             row.Children.Add(chevron);
-            var name = Ui.Text(page.Name, 20, "FgBrush");
+            // 9.3.5: a little smaller, and a long name goes onto two lines instead of "Performan…".
+            var name = Ui.Text(page.Name, 18, "FgBrush");
             name.VerticalAlignment = VerticalAlignment.Center;
+            name.TextWrapping = TextWrapping.Wrap;
             name.TextTrimming = TextTrimming.CharacterEllipsis;
+            name.MaxHeight = 52;
+            name.LineHeight = 22;
             row.Children.Add(name);
             var tile = new Button
             {
-                Style = AllyTileStyle, Content = row, Height = 78, Margin = new Thickness(0, 0, 12, 12), Padding = new Thickness(20, 0, 16, 0),
+                Style = AllyTileStyle, Content = row, Height = 78, Margin = new Thickness(0, 0, 12, 12), Padding = new Thickness(16, 0, 12, 0),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, ToolTip = page.About, DataContext = "allypage:" + id,
                 Background = new SolidColorBrush(Color.FromArgb(0x1C, fg.R, fg.G, fg.B)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, fg.R, fg.G, fg.B)),
@@ -538,7 +545,7 @@ public sealed partial class SettingsScreen
                 break;
 
             // ---- Shortcuts and Key Binding
-            case "shortcuts/actions": NotAlly(); Keep(hardware, "Button actions"); break;
+            case "shortcuts/actions": NotAlly(); Keep(hardware, "Button actions", "Set up by pressing the button", "Buttons", "SquareDeck widget in Game Bar", "Armoury Crate SE"); break; // 9.2.7: all of the button settings, on the page
             case "shortcuts/back": NotAlly(); Keep(hardware, "Back buttons"); break;
             case "shortcuts/claw": BuildClawButtons(s); break;
 
@@ -547,6 +554,10 @@ public sealed partial class SettingsScreen
                 Keep(hardware, "External controller");
                 AddHeader("Devices");
                 AddRow("Bluetooth devices", glyph: "\uE702", click: () => Host.Push(new BluetoothScreen()), subtitle: "Controllers, headphones and keyboards");
+                // 9.3.0: ASUS's own page for setting up their peripherals (controllers, mice, headsets), in its own page.
+                AddRow("Gear Link", "gearlink.asus.com", "\uE7FC",
+                    click: () => Host.Push(StoreWebScreen.Open(new StoreWebScreen.KeyStore("Gear Link", "https://gearlink.asus.com/en", "\uE7FC"))),
+                    subtitle: "ASUS's web app for setting up their controllers and other peripherals: buttons, lighting and updates");
                 AddRow("Game Bar widget", null, "\uE7FC", click: () => Host.Push(new SettingsScreen("ingame") { FocusLabel = "Install the widget" }),
                     subtitle: "SquareDeck in Game Bar, over your games (in In-game menu and widget)");
                 break;
@@ -601,15 +612,12 @@ public sealed partial class SettingsScreen
         {
             var k = kind;
             var face = new Grid { Height = 250 };
-            var art = new System.Windows.Shapes.Ellipse { Width = 92, Height = 92, StrokeThickness = 3, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 40) };
-            art.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "FgBrush");
-            if (k is CalibrationScreen.Kind.LeftTrigger or CalibrationScreen.Kind.RightTrigger) { art.Width = 60; art.Height = 110; }
-            face.Children.Add(art);
-            var glyph = Ui.Glyph(k == CalibrationScreen.Kind.Gyro ? "\uE7C9" : "\uE7FC", 30, "FgBrush");
-            glyph.HorizontalAlignment = HorizontalAlignment.Center;
-            glyph.VerticalAlignment = VerticalAlignment.Center;
-            glyph.Margin = new Thickness(0, 0, 0, 40);
-            face.Children.Add(glyph);
+            // 9.3.0: a drawing of the part itself (a stick, a trigger, the gyro) instead of the same controller icon on each.
+            var icon = CalibrationArt.Icon(k, 108);
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            icon.Margin = new Thickness(0, 0, 0, 40);
+            face.Children.Add(icon);
             var name = Ui.Text(CalibrationScreen.NameOf(k), 17, "FgBrush");
             name.HorizontalAlignment = HorizontalAlignment.Center;
             name.VerticalAlignment = VerticalAlignment.Bottom;

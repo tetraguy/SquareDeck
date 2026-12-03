@@ -409,12 +409,12 @@ public partial class MainWindow
 
     /// <summary>Shows or hides the optional round buttons and rebuilds the list the thumbstick moves through.</summary>
     /// <summary>The round buttons under the games, by id, in the order they come (Settings > Home screen > Reorder the buttons).</summary>
-    public static readonly string[] HomeButtonIds = { "home", "favorites", "apps", "captures", "music", "friends", "news", "browser", "explorer", "stores", "settings", "power" };
+    public static readonly string[] HomeButtonIds = { "home", "favorites", "apps", "captures", "music", "friends", "playground", "news", "browser", "explorer", "stores", "settings", "power" };
 
     /// <summary>The button for an id (My Device is no longer on the row).</summary>
     public Button? HomeButtonFor(string id) => id switch
     {
-        "home" => HomeBtn, "favorites" => FavBtn, "apps" => AppsBtn, "captures" => CapturesBtn, "music" => MusicBtn, "friends" => FriendsBtn,
+        "home" => HomeBtn, "favorites" => FavBtn, "apps" => AppsBtn, "captures" => CapturesBtn, "music" => MusicBtn, "friends" => FriendsBtn, "playground" => PlaygroundBtn,
         "news" => NewsBtn, "browser" => BrowserBtn, "explorer" => ExplorerBtn, "stores" => StoresBtn, "settings" => SettingsBtn, "power" => PowerBtn, _ => null
     };
 
@@ -456,6 +456,8 @@ public partial class MainWindow
         FriendsBtn.Visibility = Shown(Settings.ShowFriendsButton);
         ExplorerBtn.Visibility = Shown(Settings.ShowExplorerButton);
         NewsBtn.Visibility = Shown(Settings.ShowNewsButton);
+        // 9.3.0: the companion playground: only when you've turned its button on, and while the companion is on.
+        PlaygroundBtn.Visibility = Shown(Settings.ShowPlaygroundButton && Labs.On("companion"));
         MyDeviceBtn.Visibility = Visibility.Collapsed; // 9.0.12: gone from Home; My Device is in Settings, under Your play time
         DrawMyDeviceIcon();
 
@@ -587,8 +589,14 @@ public partial class MainWindow
         // 9.2.6: no Details on Apps (apps have no details page); it comes back on Home and Favorites. On the running
         // game's own tile, View quits it.
         bool onRunning = GameList.SelectedItem is Game { IsRunning: true };
-        string template = (running ? "{Back}  Back to game      " : "") + (onRunning ? "{View}  Quit game      " : "") +
-                          (_mode == HomeView.Apps ? "" : "{Details}  Details      ") + "{Options}  Options      {Select}  " + (onRunning ? "Resume" : "Start");
+        UpdateSearchBarText(); // 9.3.0: the count in the search bar follows the library
+        string template;
+        if (HomeHintFor() is string action)
+            // 9.3.0: on an icon or a button (not a game) there's nothing to see details of or options for: just what A does.
+            template = (running ? "{Back}  Back to game      " : "") + "{Select}  " + action;
+        else
+            template = (running ? "{Back}  Back to game      " : "") + (onRunning ? "{View}  Quit game      " : "") +
+                       (_mode == HomeView.Apps ? "" : "{Details}  Details      ") + "{Options}  Options      {Select}  " + (onRunning ? "Resume" : "Start");
         // Checked every second or two with the running game: only redone (and the footer refitted) when it changed.
         if (HomeHints.Content is HintBar bar)
         {
@@ -597,6 +605,28 @@ public partial class MainWindow
         }
         else HomeHints.Content = new HintBar(template);
         QueueFitFooter();
+    }
+
+    /// <summary>
+    /// 9.3.0: what A does on the highlighted top-bar icon or home button ("Wi-Fi options", "Open quick settings"…), or
+    /// null on the games, where the usual Details / Options / Start hints show.
+    /// </summary>
+    private string? HomeHintFor()
+    {
+        Button? on = null;
+        if (_topIndex >= 0 && TopButtons() is { } top && _topIndex < top.Count) on = top[_topIndex];
+        else if (_buttonIndex >= 0 && _buttonIndex < _buttons.Length) on = _buttons[_buttonIndex];
+        if (on == null) return null;
+        if (on == AvatarButton) return "Open profile";
+        if (on == _searchBar) return "Search";
+        if (on == BellButton) return "Open notifications";
+        if (on == QuickButton) return "Open quick settings";
+        if (on == WifiButton) return "Wi-Fi options";
+        if (on == BluetoothButton) return "Bluetooth options";
+        if (on == BatteryButton) return "Battery details";
+        if (on == HomeBtn) return "Go to Home";
+        if (on == PowerBtn) return "Power options";
+        return on.ToolTip is string name && name.Length > 0 ? "Open " + name : "Open";
     }
 
     // ================================================================ screen shape

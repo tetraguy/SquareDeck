@@ -90,6 +90,19 @@ public static partial class LightFx
                 for (int z = 0; z < 4; z++) c[z] = Scale(i.One, Math.Clamp(level - z, 0.04, 1));
                 return c;
             }
+            case "progress":
+            {
+                // 9.3.5: a download as a loading bar across the four zones, left to right; full is green.
+                if (i.Progress >= 1) { for (int z = 0; z < 4; z++) c[z] = Color.FromRgb(0x20, 0xE0, 0x60); return c; }
+                double level = Math.Clamp(i.Progress, 0, 1) * 4;
+                for (int z = 0; z < 4; z++)
+                {
+                    double v = Math.Clamp(level - z, 0, 1);
+                    if (z == (int)Math.Floor(level)) v = Math.Max(v, 0.25 + 0.5 * Wave(t, 1.2));
+                    c[z] = Scale(i.Accent, Math.Max(0.04, v));
+                }
+                return c;
+            }
             case "batteryring":
             {
                 // The charge across the four zones (each a quarter); the next one breathes while charging.

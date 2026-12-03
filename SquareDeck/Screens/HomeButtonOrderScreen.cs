@@ -29,7 +29,7 @@ public sealed class HomeButtonOrderScreen : Screen
     private static readonly Dictionary<string, string> Names = new()
     {
         ["home"] = "Home", ["favorites"] = "Favorites", ["apps"] = "Apps", ["captures"] = "Captures", ["music"] = "Multimedia",
-        ["friends"] = "Friends", ["news"] = "News", ["browser"] = "Web browser", ["explorer"] = "Explorer", ["stores"] = "Stores",
+        ["friends"] = "Friends", ["playground"] = "Companion playground", ["news"] = "News", ["browser"] = "Web browser", ["explorer"] = "Explorer", ["stores"] = "Stores",
         ["settings"] = "Settings", ["power"] = "Power",
     };
 
@@ -91,7 +91,7 @@ public sealed class HomeButtonOrderScreen : Screen
 
     public override void OnShown()
     {
-        _order = Host.HomeButtonOrder();
+        _order = Host.HomeButtonOrder().Where(id => id != "playground" || Labs.On("companion")).ToList(); // 9.3.0: only with the companion on
         _at = 0;
         Draw();
     }
@@ -112,7 +112,7 @@ public sealed class HomeButtonOrderScreen : Screen
                 ToggleShown(_order[_at]);
                 return true;
             case NavAction.X when !holding:
-                _order = MainWindow.HomeButtonIds.ToList();
+                _order = MainWindow.HomeButtonIds.Where(id => id != "playground" || Labs.On("companion")).ToList();
                 Save();
                 UiSound.Select();
                 Draw();
@@ -172,7 +172,7 @@ public sealed class HomeButtonOrderScreen : Screen
         Host.RefreshHomeButtonsPublic();
     }
 
-    private static bool CanHide(string id) => id is "music" or "friends" or "news" or "browser" or "explorer";
+    private static bool CanHide(string id) => id is "music" or "friends" or "news" or "browser" or "explorer" or "playground";
 
     private bool Shown(string id)
     {
@@ -180,7 +180,7 @@ public sealed class HomeButtonOrderScreen : Screen
         return id switch
         {
             "music" => s.ShowMusicButton, "friends" => s.ShowFriendsButton, "news" => s.ShowNewsButton,
-            "browser" => s.ShowBrowserButton, "explorer" => s.ShowExplorerButton, _ => true
+            "browser" => s.ShowBrowserButton, "explorer" => s.ShowExplorerButton, "playground" => s.ShowPlaygroundButton, _ => true
         };
     }
 
@@ -195,6 +195,7 @@ public sealed class HomeButtonOrderScreen : Screen
             case "news": s.ShowNewsButton = !s.ShowNewsButton; break;
             case "browser": s.ShowBrowserButton = !s.ShowBrowserButton; break;
             case "explorer": s.ShowExplorerButton = !s.ShowExplorerButton; break;
+            case "playground": s.ShowPlaygroundButton = !s.ShowPlaygroundButton; break;
         }
         UiSound.Select();
         Save();

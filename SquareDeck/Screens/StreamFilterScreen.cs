@@ -35,6 +35,27 @@ public sealed class StreamFilterScreen : ListScreen
         AddRow("Music services too", StreamFilters.OnMusic ? "On" : "Off", "\uE8D6",
             click: () => { Labs.Put("streamfx.music", StreamFilters.OnMusic ? "0" : "1"); StreamFilters.Notify(); Rebuild(); },
             subtitle: "YouTube Music and Apple Music (off: video services only)");
+        // 9.3.0: each service can have its own look, or none.
+        AddHeader("Each service");
+        var services = new List<(string Id, string Name)> { ("decktube", "DeckTube") };
+        services.AddRange(StreamingService.All.Where(x => !x.Music || StreamFilters.OnMusic).Select(x => (x.Id, x.Name)));
+        foreach (var (id, name) in services)
+        {
+            string own = StreamFilters.ServiceChoice(id);
+            string shown = own == "" ? "Same as the rest" : own == "off" ? "Off" : StreamFilters.Looks.FirstOrDefault(l => l.Id == own).Name ?? "Same as the rest";
+            AddRow(name, shown, "\uE714", click: async () =>
+            {
+                var choices = new List<(string Id, string Name)> { ("", "Same as the rest (" + (StreamFilters.Looks.FirstOrDefault(l => l.Id == StreamFilters.Look).Name ?? "CRT television") + ")"), ("off", "Off for " + name) };
+                choices.AddRange(StreamFilters.Looks.Select(l => (l.Id, l.Name)));
+                string now = StreamFilters.ServiceChoice(id);
+                int pick = await Host.AskAsync(name, "The filter on " + name + ": the look above, none, or a look of its own.",
+                    choices.Select(c => (c.Id == now ? "\u2713 " : "") + c.Name).ToArray());
+                if (pick < 0) return;
+                StreamFilters.SetServiceChoice(id, choices[pick].Id);
+                Rebuild();
+            });
+        }
+
         AddNote("A service that's open in the background changes at once. It's drawn inside the page, so it covers the video in full screen too. " +
                 "Strong looks blur a little more, which costs a little battery.");
     }

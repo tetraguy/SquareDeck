@@ -324,9 +324,9 @@ public sealed partial class SettingsScreen
         }, subtitle: "When another controller is player one");
 
         // ---- Buttons
+        // 9.2.7: every button setting right here, under the switch (grayed out while it's off), not on a page of its own.
         AddHeader("Button actions");
-        AddRow("ROG Ally buttons", s.AllyRemap ? "On" : "Off", "\uE765", click: () => Host.Push(new AllyButtonsScreen()),
-            subtitle: "What Armoury Crate, Command Center, the Xbox Library button" + (s.AllyBackKeys ? ", M1 and M2" : "") + " do; a button test");
+        AllyButtonRows.Build(this, Host);
         AddHeader("Back buttons");
         AddRow("M1 and M2 back buttons", s.AllyBackKeys ? "Usable" : "As ASUS set them", "\uE765", click: async () =>
         {

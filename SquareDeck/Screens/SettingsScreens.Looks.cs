@@ -817,6 +817,13 @@ public sealed partial class SettingsScreen
                 Rebuild();
             }, subtitle: ally ? "The controller icon, a drawing of your handheld, or the ROG logo (white, black, or following your style)" : "The controller icon, or a drawing of your handheld");
         }
+        // 9.3.0: the search bar in the top bar.
+        AddRow("Search bar", OnOff(MainWindow.HomeSearchBar), "\uE721", click: () =>
+        {
+            MainWindow.HomeSearchBar = !MainWindow.HomeSearchBar;
+            Host.ApplySearchBar();
+            Rebuild();
+        }, subtitle: "A search icon beside your profile on Home that opens out into a search bar when highlighted. Start / Menu opens search either way");
         AddFeature("plxcontinue");
         if (Labs.On("plxcontinue"))
             AddRow("Pause the parallax while a game runs", OnOff(MainWindow.ParallaxPausesInGames), "\uE769",
@@ -868,6 +875,10 @@ public sealed partial class SettingsScreen
         AddRow("Explorer (files) button", OnOff(s.ShowExplorerButton), "\uEC50", click: () => Toggle(() => s.ShowExplorerButton = !s.ShowExplorerButton));
         AddRow("News button", OnOff(s.ShowNewsButton), "\uE789", click: () => Toggle(() => s.ShowNewsButton = !s.ShowNewsButton),
             subtitle: "Game news, patches, announcements and sales");
+        // 9.3.0: offered only while the companion is on; off until you turn it on.
+        if (Labs.On("companion"))
+            AddRow("Companion playground button", OnOff(s.ShowPlaygroundButton), "\uE76E", click: () => Toggle(() => s.ShowPlaygroundButton = !s.ShowPlaygroundButton),
+                subtitle: "A button on Home that takes you to your companion's playground");
         AddNote("Home, Favorites, Apps, Captures, Stores, Settings and Power are always shown. The others are all on to start with, and each can be hidden here. " +
                 "Hidden pages can still be opened from Settings, and My Device is at the top of Settings, under Your play time.");
 

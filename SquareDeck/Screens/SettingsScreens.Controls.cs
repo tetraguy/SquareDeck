@@ -186,6 +186,8 @@ public sealed partial class SettingsScreen
             subtitle: "Which tiles the widget's Quick card shows. The Edit button on the card changes them too");
         AddRow("Widget cards", WidgetCardsLabel(s), "\uE8A9", click: () => _ = ChooseWidgetCardsAsync(),
             subtitle: "Which cards the widget shows below Power: the game, live stats, the ROG Ally and quick toggles");
+        AddRow("Widget card order", null, "\uE8CB", click: () => Host.Push(new WidgetOrderScreen()),
+            subtitle: "Put the cards in the order you like: Power, Live, ROG Ally, Launch, Favorites and the rest");
         AddRow("Close game in the widget", OnOff(s.WidgetCloseGame), "\uE711", click: () => Toggle(() => s.WidgetCloseGame = !s.WidgetCloseGame),
             subtitle: "A Close game button on the widget's game card (press twice)");
         AddRow("Open the widget now", null, "\uE8A7", click: () => Host.OpenGameBarWidget(),

@@ -230,10 +230,13 @@ public partial class MainWindow
 
     public async Task<bool> StopGameAsync(Game game, bool confirm, int settleMs = 0)
     {
+        // 9.2.7: the "Continue where you left off" tile stands in for the game; it has no folder of its own, so closing
+        // it found nothing to stop. It's always the real game that's closed.
+        game = game.Actual;
         if (confirm)
         {
             // Asked like the Switch does: "Close the software you are currently using?", Cancel | Close.
-            var ask = new GameConfirmScreen(game, "Close the software you are currently using?",
+            var ask = new GameConfirmScreen(game, "Close the game you are currently playing?",
                 "Any unsaved progress in " + game.Name + " will be lost.", "Close");
             Push(ask);
             if (!await ask.Result) return false;
@@ -242,7 +245,7 @@ public partial class MainWindow
         // Like a console: a "Closing software" pop-up, with the game's picture, that stays until the game has really
         // gone. Shown in front of the game, even when it's closed from the in-game menu.
         ResumeGame(); // a paused game closes cleanly (and can save) only once it's running again
-        var busy = new GameBusyScreen(game, "Closing software");
+        var busy = new GameBusyScreen(game, "Closing game"); // 9.2.7: "game", not "software"
         HoldVisible(true);
         Push(busy);
         int killed = 0;
@@ -257,6 +260,12 @@ public partial class MainWindow
 
             if (exe != null) killed = await Task.Run(() => ProcessUtil.KillByPath(exe));
             else if (dir != null) killed = await Task.Run(() => ProcessUtil.KillProcessesUnder(dir));
+            // Nothing in its folder: the program seen showing the game's window last time (some games run from elsewhere).
+            if (killed == 0 && Library.Find(game.Key)?.SteamExeSeen is { Length: > 0 } seen && File.Exists(seen))
+            {
+                killed = await Task.Run(() => ProcessUtil.KillByPath(seen));
+                if (killed > 0) exe = seen;
+            }
 
             if (killed > 0)
             {
@@ -666,6 +675,12 @@ public partial class MainWindow
         UiSound.Select();
         // A session summary opens Your play time.
         if (kind == "session") { Push(new PlaytimeScreen()); return; }
+        // 9.3.0: a wishlist game out now or on sale: its Steam store page, to buy it.
+        if (kind.StartsWith("store:", StringComparison.Ordinal) && int.TryParse(kind[6..], out var storeId) && storeId > 0)
+        {
+            SquareDeck.Screens.WishTabs.OpenStore(storeId);
+            return;
+        }
         if (game != null && game.IsGame) { Push(new DetailsScreen(game)); return; }
         switch (kind)
         {

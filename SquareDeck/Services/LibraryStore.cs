@@ -77,6 +77,8 @@ public sealed class GameProfile
     public string? FanCurve { get; set; }
     public int? Vibration { get; set; }
     public bool? XboxLightOff { get; set; }
+    /// <summary>9.3.0, ROG Ally: start the game with the controller in gamepad mode or desktop (mouse) mode (null = leave it as it is). Put back when the game closes.</summary>
+    public string? ControllerMode { get; set; }
     // The ROG Ally's screen while this game runs: an ASUS GameVisual mode (VisualModes.Modes' id; null = your usual
     // one) and its color temperature (null = your usual one). Put back when the game closes.
     public int? VisualMode { get; set; }
@@ -89,7 +91,7 @@ public sealed class GameProfile
 
     public bool IsEmpty => Width == 0 && RefreshRate == 0 && Hdr == null && PowerPlanId == null && AudioDeviceId == null && !HasPower
                            && Lights == null && LightColor == null && LightColor2 == null && !AmdMetricsOverlay
-                           && FanCurve == null && Vibration == null && XboxLightOff == null && WidgetQuick == null
+                           && FanCurve == null && Vibration == null && XboxLightOff == null && ControllerMode == null && WidgetQuick == null
                            && VisualMode == null && VisualTemperature == null && Eq == null && Shader == null && ShaderAmount == null;
 }
 

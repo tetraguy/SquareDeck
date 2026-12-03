@@ -389,7 +389,7 @@ public sealed class StreamingScreen : Screen, IPagePad
             await core.AddScriptToExecuteOnDocumentCreatedAsync(StreamingPad.For(accent));
             // Experimental "Streaming service filters": the old TV look, drawn in the page over the video.
             // Kept up to date while the service stays open (a new look shows at once).
-            await StreamFilters.AttachAsync(core, Service.Music, () => !_disposed);
+            await StreamFilters.AttachAsync(core, Service.Music, () => !_disposed, Service.Id); // 9.3.0: its own look, if it has one
             core.WebMessageReceived += (_, e) =>
             {
                 string message;

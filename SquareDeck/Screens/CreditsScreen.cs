@@ -29,6 +29,7 @@ public sealed class CreditsScreen : ListScreen
         ("At Rest, Daybreak and Thinking of You", "Kevin MacLeod (incompetech.com)", "Scholar's music, and in the music list", "Licensed under Creative Commons: By Attribution 4.0", "https://incompetech.com/"),
         ("Windows 2000 sounds", "Microsoft", "Windows 2000 sounds (Retro Windows)", "From Sample Focus", null),
         ("Ubuntu font", "Dalton Maag for Canonical", "The Ubuntu style's font", "Ubuntu Font Licence 1.0", "https://design.ubuntu.com/font"),
+        ("Yaru icons", "The Ubuntu Yaru team", "The Ubuntu style's Home button icons", "CC BY-SA 4.0", "https://github.com/ubuntu/yaru"),
         ("Marcellus font", "Brian J. Bonislawsky (Astigmatic)", "The Meridian style's font", "SIL Open Font License 1.1", "https://fonts.google.com/specimen/Marcellus"),
         ("Philosopher font", "Jovanny Lemonad", "The Atelier style's font", "SIL Open Font License 1.1", "https://fonts.google.com/specimen/Philosopher"),
         ("Play font", "Jonas Hecksher", "The Abyss style's font", "SIL Open Font License 1.1", "https://fonts.google.com/specimen/Play"),

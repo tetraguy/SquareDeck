@@ -373,6 +373,15 @@ public abstract class Screen : UserControl
         Content = root;
     }
 
+    /// <summary>
+    /// 9.3.0: new hints in the footer, for a page whose buttons do different things in different parts of it (the
+    /// Multimedia tabs). Nothing is redone when they're the same.
+    /// </summary>
+    protected void SetHints(string hints)
+    {
+        if (_footer?.Children.OfType<HintBar>().FirstOrDefault() is { } bar && bar.Template != hints) bar.Template = hints;
+    }
+
     private Grid? _bodyHost;
     private Grid? _footer;
     private FrameworkElement? _offlineNote;
@@ -833,6 +842,16 @@ public abstract class ListScreen : Screen
     }
 
     protected void AddHeader(string text) => Rows.Children.Add(Ui.Header(text));
+
+    // 9.2.7: for rows shared between pages (the ROG Ally buttons, on their own page and in Settings).
+    internal Button RowFor(string label, string? value, string? glyph, Action? click, string? subtitle = null, bool enabled = true)
+    {
+        var row = AddRow(label, value, glyph, click: click, subtitle: subtitle);
+        if (!enabled) { row.IsEnabled = false; row.Opacity = 0.45; } // grayed out
+        return row;
+    }
+    internal void HeaderFor(string text) => AddHeader(text);
+    internal void NoteFor(string text) => AddNote(text);
 
     protected void AddNote(string text)
     {

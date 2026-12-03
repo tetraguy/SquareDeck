@@ -210,16 +210,18 @@ public static class Updater
         var release = Parse(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
         if (release == null) return null;
 
-        // What's new comes from the project's CHANGELOG.md (every version since the one installed), not the release
-        // page. The release's own description is kept if the changelog can't be read or has nothing for it.
+        // What's new comes only from the project's CHANGELOG.md on GitHub (ChangelogPage): every version since the one
+        // installed. 9.2.7: never the release's own description. When the newest versions have nothing listed yet, the
+        // latest section that does is shown; when the changelog can't be read, nothing is (the page offers View changelogs).
+        string notes = "";
         try
         {
-            var log = await http.GetStringAsync(ChangelogRaw, ct).ConfigureAwait(false);
-            var notes = ChangelogSince(log, Current, release.Version);
-            if (notes.Length > 0) release = release with { Notes = notes };
+            var log = await http.GetStringAsync(ChangelogRaw + "?t=" + DateTime.UtcNow.Ticks, ct).ConfigureAwait(false); // past GitHub's few-minute cache
+            notes = ChangelogSince(log, Current, release.Version);
+            if (notes.Length == 0) notes = LatestSection(log, release.Version);
         }
         catch (Exception) when (!ct.IsCancellationRequested) { }
-        return release;
+        return release with { Notes = notes };
     }
 
     /// <summary>The whole changelog as written (markdown), from GitHub. Null when it can't be loaded.</summary>
@@ -234,7 +236,42 @@ public static class Updater
         catch (Exception) { return null; }
     }
 
+    /// <summary>The changelog on GitHub, as people read it (the update's What's new is taken from this file).</summary>
+    public const string ChangelogPage = "https://github.com/" + Repo + "/blob/master/CHANGELOG.md";
+
+    /// <summary>The same file, as plain text.</summary>
     private const string ChangelogRaw = "https://raw.githubusercontent.com/" + Repo + "/master/CHANGELOG.md";
+
+    /// <summary>The newest section with something in it, at or below <paramref name="latest"/> (heading kept).</summary>
+    public static string LatestSection(string markdown, Version? latest)
+    {
+        foreach (var (version, text) in Sections(markdown))
+            if ((latest == null || version <= latest) && text.Length > 0) return text;
+        return "";
+    }
+
+    /// <summary>Each "## x.y.z" section of the changelog, newest first, with its lines (empty sections give "").</summary>
+    private static IEnumerable<(Version Version, string Text)> Sections(string markdown)
+    {
+        Version? current = null;
+        var lines = new System.Text.StringBuilder();
+        string? heading = null;
+        foreach (var raw in markdown.Replace("\r\n", "\n").Split('\n'))
+        {
+            string line = raw.TrimEnd();
+            bool top = line.StartsWith("# ");
+            if (line.StartsWith("## ") || top)
+            {
+                if (current != null) yield return (current, lines.ToString().Trim().Length == 0 ? "" : heading + "\n" + lines.ToString().Trim());
+                current = top ? null : ParseVersion(line[3..]);
+                heading = line;
+                lines.Clear();
+                continue;
+            }
+            if (current != null) lines.Append(line).Append('\n');
+        }
+        if (current != null) yield return (current, lines.ToString().Trim().Length == 0 ? "" : heading + "\n" + lines.ToString().Trim());
+    }
 
     /// <summary>
     /// The sections of CHANGELOG.md for versions newer than <paramref name="installed"/>, up to
@@ -243,20 +280,9 @@ public static class Updater
     /// </summary>
     public static string ChangelogSince(string markdown, Version installed, Version? latest)
     {
-        var picked = new System.Text.StringBuilder();
-        bool taking = false;
-        foreach (var raw in markdown.Replace("\r\n", "\n").Split('\n'))
-        {
-            string line = raw.TrimEnd();
-            if (line.StartsWith("## "))
-            {
-                var v = ParseVersion(line[3..]);
-                taking = v != null && v > installed && (latest == null || v <= latest);
-            }
-            else if (line.StartsWith("# ")) taking = false;
-            if (taking) picked.Append(line).Append('\n');
-        }
-        return picked.ToString().Trim();
+        // 9.2.7: versions with nothing listed (a heading made ready for the next version) are left out.
+        var picked = Sections(markdown).Where(x => x.Text.Length > 0 && x.Version > installed && (latest == null || x.Version <= latest)).Select(x => x.Text);
+        return string.Join("\n\n", picked).Trim();
     }
 
     public static ReleaseInfo? Parse(string json)

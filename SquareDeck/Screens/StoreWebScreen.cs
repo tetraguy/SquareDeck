@@ -224,6 +224,17 @@ public sealed class StoreWebScreen : Screen
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false;
+            // 9.3.0: Gear Link talks to the controller through a helper on this PC (Edge asks to "access other apps and
+            // services on this device"): allowed up front for ASUS's own Gear Link site only, so it just works.
+            core.PermissionRequested += (_, e) =>
+            {
+                if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Scheme == "https"
+                    && u.Host.Equals("gearlink.asus.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    e.State = CoreWebView2PermissionState.Allow;
+                    e.Handled = true;
+                }
+            };
             // Pop-ups (PayPal, card checks, "sign in with Steam") open in this same page: no second window to get lost in.
             core.NewWindowRequested += (_, e) =>
             {

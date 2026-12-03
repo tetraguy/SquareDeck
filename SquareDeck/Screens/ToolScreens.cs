@@ -474,6 +474,16 @@ public sealed partial class GameProfileScreen : ListScreen
                 Profile.Vibration = levels[choice] < 0 ? null : levels[choice];
                 Saved();
             });
+            // 9.3.0: some games play better with the controller as a mouse (desktop mode).
+            AddRow("Controller mode", p.ControllerMode switch { "gamepad" => "Gamepad mode", "desktop" => "Desktop mode", _ => "Leave as it is" }, "\uE7FC", click: async () =>
+            {
+                int choice = await Host.AskAsync("Controller mode for this game",
+                    "Gamepad mode: the controller works as a controller. Desktop mode: the sticks and buttons work as a mouse and keyboard, for games made for them. Your usual mode comes back when the game closes.",
+                    (p.ControllerMode == null ? "\u2713 " : "") + "Leave as it is", (p.ControllerMode == "gamepad" ? "\u2713 " : "") + "Gamepad mode", (p.ControllerMode == "desktop" ? "\u2713 " : "") + "Desktop mode");
+                if (choice < 0) return;
+                Profile.ControllerMode = choice switch { 1 => "gamepad", 2 => "desktop", _ => null };
+                Saved();
+            }, subtitle: "Start this game with the controller as a controller, or as a mouse and keyboard");
             if (AllyControl.HasXboxLight)
                 AddRow("Xbox button light", p.XboxLightOff switch { true => "Off while playing", false => "On while playing", _ => "Default" }, "\uE7FC", click: async () =>
                 {
@@ -1095,8 +1105,12 @@ public sealed class StoresScreen : GridScreen
     private readonly TextBlock _heroName = Ui.Text("", 44, "FgBrush");
     private readonly TextBlock _heroAbout = Ui.Text("", 17, "SubtleBrush");
 
-    public StoresScreen() : base("Stores", "{Select}  Open      {Options}  Hide or uninstall      {Back}  Back")
+    public StoresScreen() : base("Stores", "{Select}  Open      {Back}  Back")
     {
+        // 9.3.0: Hide or uninstall shows only on a store app (not Free games, Buy Steam Keys, the wishlist, Recomp Zone,
+        // Retro Lounge, the cloud services and the rest, where Y does nothing).
+        AddHandler(UIElement.GotKeyboardFocusEvent, new System.Windows.Input.KeyboardFocusChangedEventHandler((_, e) =>
+            SetHints(e.NewFocus is Button { Tag: StoreApp } ? "{Select}  Open      {Options}  Hide or uninstall      {Back}  Back" : "{Select}  Open      {Back}  Back")));
         if (!_s2) return;
         _s2Scroll.Content = _s2Rows;
         ReplaceBody(Switch2Pages.Shell(_s2Nav, _s2Scroll, drawer: false, keepNav: true)); // 9.2.6: its sections stay open (no fold-away blade)
