@@ -15,6 +15,10 @@ namespace SquareDeck.Services;
 /// (https://github.com/ashpynov/AnyFSE, MIT licence, src/Ally/Ally.cpp). AnyFSE also injects a filter into
 /// ASUS's AsusOptimization.exe so Armoury Crate SE stops reacting to the same presses; that part is
 /// deliberately not copied here (it needs code injection into another company's process).
+///
+/// 10.0.0: checked against hhd (protocol facts: 0xA6 the left button, 0x38 / 0x93 / 0xA0 the right one, 0xA7 / 0xA4 its
+/// hold, 0xA8 the hold let go) and Scarlett (MIT; the Xbox Allys' Library button as 147, or 56 on some firmware).
+/// The X20's own background code, 236, is filtered out (IsNoise).
 /// </summary>
 public static class AllyButtons
 {
@@ -62,6 +66,32 @@ public static class AllyButtons
     /// </summary>
     public static bool IsKnownCode(byte code) => code is Release or ACPress or ToggleMicrophone or LibraryPress or ScreenShot
         or ShowKeyboard or ToggleRecord or ModePress or CCPress or ACHold or ACHoldRelease;
+
+    /// <summary>
+    /// 10.0.0: codes the device sends on its own, not presses. The X20 repeats 236 (0xEC) over and over on the button
+    /// collection, with the button report id, so it can't be told apart by the id: it's never a press.
+    /// </summary>
+    public const byte X20Status = 236;
+
+    private static readonly Dictionary<byte, Queue<DateTime>> _arrivals = new();
+
+    /// <summary>
+    /// 10.0.0: background chatter, not a press: 236, or a code no button is known to send that keeps arriving (three
+    /// times or more within three seconds). Known button codes are never chatter, however fast they're pressed.
+    /// </summary>
+    public static bool IsNoise(byte code)
+    {
+        if (code == X20Status) return true;
+        if (IsKnownCode(code)) return false;
+        lock (_arrivals)
+        {
+            var now = DateTime.UtcNow;
+            if (!_arrivals.TryGetValue(code, out var times)) _arrivals[code] = times = new Queue<DateTime>();
+            times.Enqueue(now);
+            while (times.Count > 0 && now - times.Peek() > TimeSpan.FromSeconds(3)) times.Dequeue();
+            return times.Count >= 3;
+        }
+    }
 
     /// <summary>9.4.0: the X20 sends its Xbox Library button as 164 (the Record key's code on the first Allys).</summary>
     public static bool IsX20 => Model == "ROG Xbox Ally X20";
@@ -167,7 +197,7 @@ public static class AllyButtons
     {
         Release => "Button let go",
         ACPress => SwapsCodes ? "Xbox Library button" : "Armoury Crate button",
-        CCPress => SwapsCodes ? "Armoury Crate button" : "Command Center button",
+        CCPress => SwapsCodes || IsXboxAlly ? "Armoury Crate button" : "Command Center button", // 10.0.0: what the Xbox Allys call it
         ACHold => SwapsCodes ? "Xbox Library button (hold)" : "Armoury Crate button (hold)",
         ACHoldRelease => "Hold let go",
         LibraryPress => "Xbox Library button",
@@ -384,6 +414,9 @@ public static class AllyButtons
                 byte code = Marshal.ReadByte(buffer, headerSize + 8 + 1);
                 // 9.4.0: not a button report and not a button's code: something else the device reports, never a press.
                 if (reportId != InputReportId && !IsKnownCode(code)) return null;
+                // 10.0.0: the device's own chatter (the X20's 236) is never a press, isn't shown in the button test and can't
+                // be caught by "Press a button to set it up".
+                if (IsNoise(code)) return null;
                 LastCode = code;
                 LastCodeAt = DateTime.Now;
                 // Before Interpret, which tracks Mode: the raw code of a press, for buttons set up by pressing them.

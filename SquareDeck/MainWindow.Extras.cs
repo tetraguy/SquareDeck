@@ -1068,10 +1068,13 @@ public partial class MainWindow
             Playtime.AddSession(key, name, started, seconds);
             Playtime.Save();
             SessionLog.Finish(key, name, started, seconds); // battery and performance for this game
-            if (game != null && Labs.On("closelaunchers")) _ = CloseLauncherAfterAsync(game);
+            // 10.0.1: suspended in Quick Resume, not quit: its play time is kept, but no summary, and its launcher stays open.
+            bool suspended = QuickResume.IsSuspended(key);
+            if (game != null && Labs.On("closelaunchers") && !suspended) _ = CloseLauncherAfterAsync(game);
             OnGameEndedEight(key, game); // Experimental 8.0: frame cap back, script after
             if (_activeLaunch != null && _activeLaunch.Game.Key == key) _ = RestoreLaunchAsync();
 
+            if (suspended) continue;
             // Steam games wait a moment so the summary can include achievements; the rest report straight away.
             if (game is { IsSteam: true } && Settings.AchievementToasts)
             {

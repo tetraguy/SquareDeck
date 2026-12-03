@@ -1,4 +1,4 @@
-using SquareDeck.Services;
+﻿using SquareDeck.Services;
 
 namespace SquareDeck;
 
@@ -60,8 +60,7 @@ public partial class MainWindow
         string? log = null;
         try
         {
-            string local = System.IO.Path.Combine(AppContext.BaseDirectory, "CHANGELOG.md");
-            log = System.IO.File.Exists(local) ? await System.IO.File.ReadAllTextAsync(local) : await Updater.ChangelogAsync(CancellationToken.None);
+            log = await Updater.ChangelogAsync(CancellationToken.None); // 10.0.1: the GitHub release notes
         }
         catch (Exception) { }
         if (log == null) return;

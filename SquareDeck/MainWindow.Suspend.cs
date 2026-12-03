@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using SquareDeck.Screens;
 using SquareDeck.Services;
@@ -47,7 +47,7 @@ public partial class MainWindow
         if (!Settings.SuspendGames || !IsActive || _suspended.Count > 0 || _holdVisible > 0) return;
         // Not while SquareDeck is launching or closing something.
         if (_screens.LastOrDefault() is GameBusyScreen or LaunchSplashScreen) return;
-        var game = AllGames.FirstOrDefault(g => g.IsRunning);
+        var game = AllGames.FirstOrDefault(g => g.IsRunning && !QuickResume.IsSuspended(g.Key)); // 10.0.1: never one in Quick Resume
         if (game == null) return;
         string? exe = ExactProgram(game);
         string? dir = exe == null && !string.IsNullOrEmpty(game.InstallDir) && System.IO.Directory.Exists(game.InstallDir) ? game.InstallDir : null;

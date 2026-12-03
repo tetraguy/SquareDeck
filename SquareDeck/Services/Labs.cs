@@ -218,7 +218,7 @@ public static partial class Labs
         "coverstyle", "updatecompanion", "streamfx", "stylelights",
         // 9.0.20
         "companionplay",
-        // 9.4.3: Quick Resume lives in Settings > Gaming > While playing (off until turned on).
+        // 9.4.3: Quick Resume lives in Settings > Gaming > While playing (10.0.1: on by default).
         "quickresume",
     }));
 
@@ -292,6 +292,14 @@ public static partial class Labs
         {
             foreach (var id in DefaultOn9020) if (!settings.Labs.Contains(id)) settings.Labs.Add(id);
             settings.LabsGraduated9020 = true;
+            settings.Save();
+        }
+        // 10.0.1: Quick Resume (Allow suspend and resume) is on by default: switched on once; its switch stays in
+        // Settings > Gaming > While playing.
+        if (!settings.QuickResumeOn1001)
+        {
+            if (!settings.Labs.Contains("quickresume")) settings.Labs.Add("quickresume");
+            settings.QuickResumeOn1001 = true;
             settings.Save();
         }
         // 9.3.0: Streaming service filters are off by default (off once; the switch stays in Settings, with a look for

@@ -137,6 +137,7 @@ public sealed class Settings
     public bool LabsGraduated85102 { get; set; }
     /// <summary>9.0.20: the companion playground left Experimental (on once, with a switch).</summary>
     public bool LabsGraduated9020 { get; set; }
+    public bool QuickResumeOn1001 { get; set; }
     /// <summary>9.2.7: "Trailers in SquareDeck" has been turned on once (it's the default now).</summary>
     public bool TrailersOn927 { get; set; }
     public bool StreamFxOff930 { get; set; }

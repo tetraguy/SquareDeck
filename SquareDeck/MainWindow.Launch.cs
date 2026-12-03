@@ -75,13 +75,6 @@ public partial class MainWindow
             return;
         }
 
-        // 9.4.3, Experimental Quick Resume: a suspended game picks up where it was instead of starting again.
-        if (QuickResume.IsSuspended(item.Actual.Key))
-        {
-            await ResumeFromQuickResumeAsync(item);
-            return;
-        }
-
         // Already running: go back to it rather than starting it again.
         if (item.IsRunning)
         {
@@ -114,7 +107,11 @@ public partial class MainWindow
             if (!await StopGameAsync(running, confirm: false, settleMs: 1500)) return;
         }
 
-        if (QuickResume.On) MakeRoomForGame(); // 9.4.3: memory for the new game
+        // Quick Resume: a suspended game picks up where it was instead of starting again (10.0.1: after whatever else was
+        // running has been suspended or closed, as for any game). If its processes have gone meanwhile, it starts afresh.
+        if (QuickResume.IsSuspended(item.Actual.Key) && await ResumeFromQuickResumeAsync(item)) return;
+
+        if (QuickResume.On && !await MakeRoomForGameAsync(item)) return; // memory for the new game (asks first)
 
         // An update waiting in Steam: update first, or play the version that's here?
         if (Settings.AskAboutUpdates && item.IsSteam && item.HasUpdate)
@@ -449,7 +446,7 @@ public partial class MainWindow
                 }
             }
             // 9.4.3: a game suspended in Quick Resume isn't running, whatever its processes and Steam say.
-            if (QuickResume.Games.Count > 0)
+            if (QuickResume.Count > 0)
                 foreach (var g in _steam.Concat(others))
                     if (g.IsRunning && QuickResume.IsSuspended(g.Key)) g.IsRunning = false;
             if (_continueTile?.Target is { } continuing && _continueTile.IsRunning != continuing.IsRunning)

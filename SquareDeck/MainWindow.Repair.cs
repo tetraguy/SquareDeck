@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -105,6 +105,7 @@ public partial class MainWindow
         try { if (Startup.ReplacesDesktop) Startup.ReplacesDesktop = false; } catch (Exception) { }
         try { if (Startup.RunAtSignIn) Startup.RunAtSignIn = false; } catch (Exception) { }
         try { if (Settings.ToastsSuppressed) DoNotDisturb.Set(false); } catch (Exception) { }
+        try { QuickResume.ThawAll(); } catch (Exception) { } // 10.0.1: suspended games carry on; nothing could resume them after
         UnregisterSummonKey();
         if (!removeData) SaveEverything();
 

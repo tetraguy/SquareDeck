@@ -40,6 +40,7 @@ Ally X and Xbox Ally X20.
 
 | | |
 |---|---|
+| ⏸️ **Quick Resume** | Suspend a game, play another, then pick the first one up exactly where you left off, without starting it again. |
 | 🎮 **Every store, one library** | Steam, Epic, GOG, Xbox / Game Pass, Battle.net, Ubisoft Connect, the EA app, emulated classics, PC recompilations, cloud games and your own programs, side by side. |
 | ✨ **A style for every mood** | Mythical and Legendary styles, each with its own artwork, type, sounds, music and light effects. Try them live on your home screen with the **style gallery**. |
 | ⚡ **Made for the Ally** | Power limits per game, fan curves, stick lights, button remapping, charge limits and a Game Bar widget, without needing Armoury Crate open. |
@@ -74,6 +75,12 @@ Ally X and Xbox Ally X20.
   screen, Steam games started straight from their own program to skip Steam's pop-up, and a prompt to update first
   or play anyway when a Steam update is waiting.
 - **Stopping a game** from the launcher with a console-style closing screen, and session summaries afterwards.
+- **Quick Resume**: suspend a game instead of closing it, start another, and come back to the first one exactly where
+  you left off. Suspended games wait on Home with a Suspended badge (A resumes, View quits), and you can suspend from
+  a game's options, the Game Bar widget or when starting another game. Their memory moves to the page file, so the
+  next game gets the RAM; the oldest are asked to close if it needs more. Lasts through sleep, not a restart, and isn't
+  offered for games with anti-cheat. On by default (Settings > Gaming > While playing turns it off). Inspired by
+  [Scarlett](https://github.com/Eltarras/scarlett) (MIT).
 - **Wishlist and sales**: your Steam wishlist and watched games with prices, discounts and the lowest price seen, a
   notification when one goes on sale, and a month-view release calendar.
 - **Library care**: move games between drives, a storage advisor, install-time estimates, overnight downloads, a
@@ -135,7 +142,7 @@ Ally X and Xbox Ally X20.
 - **In-game quick menu** over any game, Xbox mode included: live readouts, screenshot and record, volume, brightness,
   power and exit.
 - **Game Bar widget**: a companion panel inside Xbox Game Bar with cards for the running game, now playing, power (in
-  several wattage looks), live stats, ROG Ally controls, game notes, apps to launch, favorites and quick settings.
+  several wattage looks), live stats, ROG Ally controls, game notes, apps to launch, favorites, Quick Resume and quick settings.
   Reorder or hide cards, keep a layout and presets per game, and match it to your style.
 - **Performance Boost** frees memory before a game starts, **lean mode** lets go of covers and caches while you play,
   and SquareDeck **rests** in the background so music, moving backgrounds and animations never cost you frames.

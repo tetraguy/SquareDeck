@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
@@ -210,37 +210,57 @@ public static class Updater
         var release = Parse(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
         if (release == null) return null;
 
-        // What's new comes only from the project's CHANGELOG.md on GitHub (ChangelogPage): every version since the one
-        // installed. 9.2.7: never the release's own description. When the newest versions have nothing listed yet, the
-        // latest section that does is shown; when the changelog can't be read, nothing is (the page offers View changelogs).
-        string notes = "";
+        // 10.0.1: What's new comes from the GitHub release pages (each release's description), every version since the one
+        // installed, newest first. There's no CHANGELOG.md any more. When the newer releases say nothing, the latest one
+        // that does is shown; when the releases can't be read, the latest release's own description is used.
+        string notes = release.Notes;
         try
         {
-            var log = await http.GetStringAsync(ChangelogRaw + "?t=" + DateTime.UtcNow.Ticks, ct).ConfigureAwait(false); // past GitHub's few-minute cache
-            notes = ChangelogSince(log, Current, release.Version);
-            if (notes.Length == 0) notes = LatestSection(log, release.Version);
+            var log = await ChangelogAsync(ct).ConfigureAwait(false);
+            if (log != null)
+            {
+                var since = ChangelogSince(log, Current, release.Version);
+                notes = since.Length > 0 ? since : LatestSection(log, release.Version) is { Length: > 0 } last ? last : notes;
+            }
         }
         catch (Exception) when (!ct.IsCancellationRequested) { }
         return release with { Notes = notes };
     }
 
-    /// <summary>The whole changelog as written (markdown), from GitHub. Null when it can't be loaded.</summary>
+    /// <summary>
+    /// 10.0.1: every published release's notes, as one markdown text with a "## x.y.z" heading per release, newest first
+    /// (what the What's new and Changelogs pages read). Headings inside a release's own description are turned into
+    /// "###" so they don't start a new version. Null when GitHub can't be reached.
+    /// </summary>
     public static async Task<string?> ChangelogAsync(CancellationToken ct)
     {
         try
         {
             using var http = Net.Client(TimeSpan.FromSeconds(20));
             http.DefaultRequestHeaders.UserAgent.ParseAdd("SquareDeck/" + Current);
-            return await http.GetStringAsync(ChangelogRaw, ct).ConfigureAwait(false);
+            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+            var json = await http.GetStringAsync("https://api.github.com/repos/" + Repo + "/releases?per_page=60", ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+            var parts = new List<(Version Version, string Text)>();
+            foreach (var r in doc.RootElement.EnumerateArray())
+            {
+                if (r.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) continue;
+                string tag = r.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
+                if (ParseVersion(tag) is not { } version) continue;
+                string body = r.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() ?? "" : "";
+                var lines = body.Replace("\r\n", "\n").Split('\n')
+                    .Select(l => l.TrimStart().StartsWith("#") ? "### " + l.TrimStart().TrimStart('#').Trim() : l.TrimEnd());
+                parts.Add((version, "## " + version + "\n\n" + string.Join("\n", lines).Trim()));
+            }
+            if (parts.Count == 0) return null;
+            return "# Changelog\n\n" + string.Join("\n\n", parts.OrderByDescending(p => p.Version).Select(p => p.Text));
         }
         catch (Exception) { return null; }
     }
 
-    /// <summary>The changelog on GitHub, as people read it (the update's What's new is taken from this file).</summary>
-    public const string ChangelogPage = "https://github.com/" + Repo + "/blob/master/CHANGELOG.md";
-
-    /// <summary>The same file, as plain text.</summary>
-    private const string ChangelogRaw = "https://raw.githubusercontent.com/" + Repo + "/master/CHANGELOG.md";
+    /// <summary>Where people read every version's notes: the GitHub release pages.</summary>
+    public const string ChangelogPage = ReleasesPage;
 
     /// <summary>The newest section with something in it, at or below <paramref name="latest"/> (heading kept).</summary>
     public static string LatestSection(string markdown, Version? latest)

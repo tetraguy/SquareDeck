@@ -70,7 +70,7 @@ public sealed partial class SettingsScreen
             Toggle(() => { s.SuspendGames = !s.SuspendGames; if (!s.SuspendGames) Host.ResumeGame(); }),
             subtitle: "Freezes the game a few seconds after you open SquareDeck over it, so it stops using power. It carries on when you go back");
         if (s.SuspendGames) AddNote("Online games and games with anti-cheat can disconnect or refuse to be paused. Those just keep running.");
-        // 9.4.3: Quick Resume, out of Experimental (off until you turn it on).
+        // 9.4.3: Quick Resume, out of Experimental (10.0.1: on by default, can be turned off).
         AddFeature(QuickResume.Lab, "Allow suspend and resume (Quick Resume)");
         AddRow("Free graphics memory for the game", OnOff(s.FreeGpuDuringGames), "\uE7F4", click: () =>
             Toggle(() => s.FreeGpuDuringGames = !s.FreeGpuDuringGames));
