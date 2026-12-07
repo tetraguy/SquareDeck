@@ -9,7 +9,7 @@
 One controller-first home for every game, every store and everything else you do on your handheld:
 designed to be picked up, pressed once, and played.
 
-[Download](https://github.com/tetraguy/SquareDeck/releases) · [Changelog](CHANGELOG.md) · [Report a problem](https://github.com/tetraguy/SquareDeck/issues)
+[Download](https://github.com/tetraguy/SquareDeck/releases) · [Report a problem](https://github.com/tetraguy/SquareDeck/issues)
 
 </div>
 
