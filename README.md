@@ -13,7 +13,7 @@ designed to be picked up, pressed once, and played.
 
 </div>
 
-<img width="1992" height="1152" alt="image" src="https://github.com/user-attachments/assets/ec711bb3-7f86-4dc6-b9a3-95b5ca2da4e8" />
+<img width="1600" height="900" alt="image" src="https://github.com/user-attachments/assets/4bf71380-ae6b-4002-bd11-e88bcdaf8705" />
 
 ---
 
