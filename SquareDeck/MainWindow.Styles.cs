@@ -506,6 +506,56 @@ public partial class MainWindow
                 StartPortraits();
                 break;
         }
+        ArtChanged(item.Actual);
+    }
+
+    /// <summary>
+    /// One of a game's pictures was changed in its options: everything that keeps a copy of the old one drops it and
+    /// shows the new one now (the artwork behind Home in every layout, the "continue where you left off" banner, the
+    /// library's pictures, the Game Bar widget's game card), instead of at the next start.
+    /// </summary>
+    /// <summary>The banner's pictures again, after one that's still being looked for has finished (it would be the old one).</summary>
+    private async Task ReloadContinueArtAsync(Game tile)
+    {
+        for (int i = 0; i < 40 && tile.ContinueArtLoading; i++) await Task.Delay(250);
+        if (!ReferenceEquals(tile, _continueTile)) return;
+        tile.ContinueHasHero = false;
+        tile.ContinueHeroTried = false;
+        await LoadContinueArtAsync(tile);
+    }
+
+    private void ArtChanged(Game game)
+    {
+        string key = game.Key;
+        _uiArtCache.Remove(key);
+        _logoCache.Remove(key);
+        _widgetArt.Remove(key);
+        Screens.LibraryScreen.ForgetArt();
+        foreach (var g in _view.Where(g => g.Actual.Key == key).Append(game).Distinct().ToList())
+        {
+            if (ReferenceEquals(g, _continueTile)) continue;
+            g.HeaderCover = null; g.HeaderTried = false;
+            g.PortraitCover = null; g.PortraitTried = false;
+        }
+        StartPortraits();
+        // The banner: the game's new cover stands in, and its wide picture is looked for again.
+        if (_continueTile is { Target: { } target } tile && target.Key == key)
+        {
+            tile.Cover = target.Cover;
+            tile.ContinueHasHero = false;
+            tile.ContinueHeroTried = false;
+            tile.ContinueLogo = null; // a new logo is looked for too (the old one used to stay once it was there)
+            if (!_lean) _ = ReloadContinueArtAsync(tile);
+        }
+        if (GameList.SelectedItem is Game selected && selected.Actual.Key == key)
+        {
+            _heroKey = null;
+            if (Settings.HeroBackgrounds) _ = ShowHeroAsync(selected.Actual);
+            _uiArtKey = null;
+            RefreshUiArt();
+            _logoKey = null;
+            _ = ShowStyleLogoAsync(selected);
+        }
     }
 
     /// <summary>Cinema: the game's logo (from SteamGridDB) in place of its name. The name shows until it arrives, or if there is none.</summary>

@@ -527,44 +527,95 @@ public partial class MainWindow
             return;
         }
         if (AllGames.FirstOrDefault(g => g.Key == key) is not { } game) return;
-        BitmapSource? cover = game.Cover as BitmapSource;
+        // One answer at a time for a game: the widget asks again every few seconds until a picture arrives, and each
+        // ask used to start its own download of the same files while SquareDeck is slowed down behind the game. Those
+        // ran into each other (a file read while another ask was still writing it), which left the card without art.
+        if (!_widgetArtBusy.Add(key)) return;
+        try { await SendGameArtAsync(game, key); }
+        finally { _widgetArtBusy.Remove(key); }
+    }
+
+    private readonly HashSet<string> _widgetArtBusy = new();
+
+    /// <summary>A picture file read off the interface thread; a file still being written is tried once more.</summary>
+    private static BitmapSource? ReadArt(string? file, int width)
+    {
+        if (string.IsNullOrEmpty(file) || !System.IO.File.Exists(file)) return null;
+        var image = ImageLoader.FromFile(file, width) as BitmapSource;
+        if (image == null) { Thread.Sleep(400); image = ImageLoader.FromFile(file, width) as BitmapSource; }
+        return image;
+    }
+
+    private async Task SendGameArtAsync(Game game, string key)
+    {
+        BitmapSource? cover = game.Cover as BitmapSource ?? game.PortraitCover as BitmapSource;
         if (cover is { IsFrozen: false } && cover.CanFreeze) cover = (BitmapSource)cover.GetAsFrozen();
         // 9.3.0: a cover still downloading can't be frozen, and it can't be read off this thread either: read the file.
         if (cover is { IsFrozen: false }) cover = null;
         // Behind a game, lean mode puts the covers away to save memory, so the cover can be missing just when the widget
         // asks: read it from its file instead (the one it was put away from, a cover of your own, or the saved one).
-        string? coverFile = cover == null ? game.ParkedCoverFile ?? CustomCoverPath(game) ?? (game.IsSteam ? SteamGridDbClient.FindCachedCover(game.AppId) : null) : null;
-        if (coverFile != null && SteamGridDbClient.IsIconFile(coverFile)) coverFile = null;
-        string apiKey = Settings.SteamGridDbApiKey;
-        var art = await Task.Run(async () =>
+        // Every file the cover could be in, in turn: the one it was put away from (square, then tall: with tall covers in
+        // the library that's the only one there is), a cover of your own, then the saved one (Steam's, or by name for
+        // a game from anywhere else, which used to be missed).
+        var coverFiles = cover != null ? new List<string?>() : new List<string?>
         {
-            BitmapSource? icon = null, hero = null;
-            if (cover == null && coverFile != null) cover = ImageLoader.FromFile(coverFile, 640) as BitmapSource;
-            try
-            {
-                using var client = new SteamGridDbClient(apiKey);
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                if (await client.GetIconAsync(game, cts.Token) is { } iconPath) icon = ImageLoader.FromFile(iconPath, 128) as BitmapSource;
-                if (await client.GetHeroAsync(game, cts.Token) is { } heroPath) hero = ImageLoader.FromFile(heroPath, 720) as BitmapSource;
-            }
-            catch (Exception) { }
-            // 9.3.0: nothing from SteamGridDB (offline, slow, or not listed) and no cover: the icon Steam keeps for the
-            // game, else the program's own icon, so the widget's game card is never left with an empty square.
-            if (icon == null && cover == null) icon = LocalWidgetIcon(game);
+            game.ParkedCoverFile, game.ParkedPortraitFile, CustomCoverPath(game),
+            game.IsSteam ? SteamGridDbClient.FindCachedCover(game.AppId) : null, SteamGridDbClient.FindCachedCoverByName(game.Key),
+        };
+        coverFiles.RemoveAll(f => string.IsNullOrEmpty(f) || SteamGridDbClient.IsIconFile(f!));
+        string apiKey = Settings.SteamGridDbApiKey;
+
+        // First what's on this PC already, sent straight away: behind a game SquareDeck runs at low priority, and the
+        // look-up online below can take a long while (or never finish), which used to hold back the whole answer.
+        BitmapSource? localIcon = null;
+        var first = await Task.Run(() =>
+        {
+            foreach (var file in coverFiles) { cover ??= ReadArt(file, 640); if (cover != null) break; }
+            if (cover == null) localIcon = LocalWidgetIcon(game); // Steam's own icon for the game, else the program's
             return new JsonObject
             {
                 ["type"] = "art", ["key"] = key,
-                ["icon"] = Encode(icon ?? cover, 128, jpeg: false),
+                ["icon"] = Encode(cover ?? localIcon, 128, jpeg: false),
+                ["hero"] = Encode(cover, 640, jpeg: true),
+            };
+        });
+        bool sentFirst = first["icon"] != null || first["hero"] != null;
+        if (sentFirst) WidgetBridge.Send(first);
+
+        // Then the game's own icon and wide picture (saved ones are read from disk; new ones are looked up), each with
+        // its own time limit so a slow icon doesn't cost the wide picture.
+        var art = await Task.Run(async () =>
+        {
+            BitmapSource? icon = null, hero = null;
+            using var client = new SteamGridDbClient(apiKey);
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                if (await client.GetIconAsync(game, cts.Token) is { } iconPath) icon = ReadArt(iconPath, 128);
+            }
+            catch (Exception) { }
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                if (await client.GetHeroAsync(game, cts.Token) is { } heroPath) hero = ReadArt(heroPath, 720);
+            }
+            catch (Exception) { }
+            if (icon == null && hero == null) return null;
+            return new JsonObject
+            {
+                ["type"] = "art", ["key"] = key,
+                ["icon"] = Encode(icon ?? cover ?? localIcon, 128, jpeg: false),
                 ["hero"] = Encode(hero ?? cover, 640, jpeg: true),
             };
         });
+        var best = art ?? first;
         // Kept for next time only when it has a picture: an empty answer (offline, nothing found yet) is asked for again.
-        if (art["icon"] != null || art["hero"] != null)
+        if (best["icon"] != null || best["hero"] != null)
         {
             if (_widgetArt.Count > 20) _widgetArt.Clear();
-            _widgetArt[key] = art;
+            _widgetArt[key] = best;
         }
-        WidgetBridge.Send(art);
+        if (art != null || !sentFirst) WidgetBridge.Send(best);
     }
 
     /// <summary>The game's icon from what's on this PC: Steam's own copies first, then the program's icon.</summary>

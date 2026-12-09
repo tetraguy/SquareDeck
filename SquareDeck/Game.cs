@@ -196,6 +196,8 @@ public sealed class Game : INotifyPropertyChanged
 
     /// <summary>The file the square cover was read from while it's put away (lean mode), to borrow it without bringing it back.</summary>
     public string? ParkedCoverFile => _parkedCover?.Path;
+    /// <summary>The same for the tall cover: all a game has when the library shows tall covers.</summary>
+    public string? ParkedPortraitFile => _parkedPortrait?.Path;
 
     /// <summary>Reads the parked pictures back in (off the interface thread) and puts them back on the tile.</summary>
     /// A picture that can't be read back (its file was replaced or deleted meanwhile) is left empty; the caller then

@@ -652,6 +652,21 @@ public partial class MainWindow
         {
             try { File.Delete(old); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
-        _ = RefreshCoverAsync(item);
+        _ = ApplyNewCoverAsync(item);
+    }
+
+    /// <summary>
+    /// A cover was changed: every copy of the game gets it now (the tile on Home and the one the options were opened
+    /// from aren't always the same object), then everything else that had the old picture lets go of it. It used to
+    /// reach one tile only, so Home could keep the old picture until SquareDeck was started again.
+    /// </summary>
+    private async Task ApplyNewCoverAsync(Game item)
+    {
+        var real = item.Actual;
+        foreach (var g in AllGames.Where(g => g.Key == real.Key).Append(real).Distinct().ToList())
+        {
+            try { await RefreshCoverAsync(g); } catch (Exception) { }
+        }
+        ArtChanged(real);
     }
 }

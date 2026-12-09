@@ -530,7 +530,7 @@ namespace SquareDeck.Widget
                 if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) UpdateNameScroll();
             };
             words.Children.Add(_gameNameBox);
-            _gameDetail = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(0, 3, 0, 6), TextTrimming = TextTrimming.CharacterEllipsis };
+            _gameDetail = new TextBlock { FontSize = 12, Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(0, 3, 0, 6), TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
             words.Children.Add(_gameDetail);
             _closeLabel = new TextBlock { Text = "Exit game", FontSize = 12, FontWeight = FontWeights.SemiBold };
             var closeRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -634,7 +634,9 @@ namespace SquareDeck.Widget
             if (minutes != null) parts.Add(minutes.Value < 60 ? minutes.Value.ToString("0") + " min now" : Math.Floor(minutes.Value / 60) + " h " + (minutes.Value % 60).ToString("0") + " min now");
             if (Str(game, "cloud") is string cloud && cloud.Length > 0) parts.Insert(0, cloud); // a cloud service open in SquareDeck
             if (Bool(game, "other") == true) parts.Add("Not started from SquareDeck");
-            _gameDetail.Text = string.Join("  \u00B7  ", parts);
+            // A line too long for its room (beside the profile switch, or in a wide font) goes onto a second line
+            // between two parts, never through one: it used to be cut off ("5 mi…").
+            _gameDetail.Text = string.Join(" \u00B7 ", parts.Select(p => p.Replace(' ', '\u00A0')));
             _closeGame.Visibility = Bool(game, "close") == true ? Visibility.Visible : Visibility.Collapsed;
             _suspendGame.Visibility = Bool(game, "suspend") == true ? Visibility.Visible : Visibility.Collapsed;
             if (_closeArmed == DateTime.MinValue && _closeLabel.Text == "Closing…" && key != _gameKey) _closeLabel.Text = "Exit game";
