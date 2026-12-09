@@ -9,11 +9,11 @@
 One controller-first home for every game, every store and everything else you do on your handheld:
 designed to be picked up, pressed once, and played.
 
-[Download](https://github.com/tetraguy/SquareDeck/releases) · [Changelog](CHANGELOG.md) · [Report a problem](https://github.com/tetraguy/SquareDeck/issues)
+[Download](https://github.com/tetraguy/SquareDeck/releases) · [Report a problem](https://github.com/tetraguy/SquareDeck/issues)
 
 </div>
 
-<img width="1992" height="1152" alt="image" src="https://github.com/user-attachments/assets/ec711bb3-7f86-4dc6-b9a3-95b5ca2da4e8" />
+<img width="1600" height="900" alt="image" src="https://github.com/user-attachments/assets/4bf71380-ae6b-4002-bd11-e88bcdaf8705" />
 
 ---
 
@@ -79,8 +79,7 @@ Ally X and Xbox Ally X20.
   you left off. Suspended games wait on Home with a Suspended badge (A resumes, View quits), and you can suspend from
   a game's options, the Game Bar widget or when starting another game. Their memory moves to the page file, so the
   next game gets the RAM; the oldest are asked to close if it needs more. Lasts through sleep, not a restart, and isn't
-  offered for games with anti-cheat. On by default (Settings > Gaming > While playing turns it off). Inspired by
-  [Scarlett](https://github.com/Eltarras/scarlett) (MIT).
+  offered for games with anti-cheat.
 - **Wishlist and sales**: your Steam wishlist and watched games with prices, discounts and the lowest price seen, a
   notification when one goes on sale, and a month-view release calendar.
 - **Library care**: move games between drives, a storage advisor, install-time estimates, overnight downloads, a
