@@ -79,6 +79,24 @@ public sealed class AllyControlScreen : ListScreen
     internal static string ColorName(string hex) =>
         AllyControl.Palette.FirstOrDefault(p => string.Equals(p.Hex, hex, StringComparison.OrdinalIgnoreCase)).Name ?? "Custom (" + hex + ")";
 
+    /// <summary>10.6.0: which animation plays when the charger is connected. Each choice is shown on the lights once.</summary>
+    private async Task ChooseChargeAnimationAsync()
+    {
+        var s = Host.Settings;
+        var all = LightFx.ChargeEffects;
+        int current = Math.Max(0, Array.FindIndex(all, e => e.Id == s.AllyChargeFxKind));
+        await LightEffectPicker.AskAsync(this, "Charger animation", "Played once on the stick lights when the charger is connected.",
+            all.Select(e => ((string?)e.Id, e.Id, e.Name, e.About)).ToArray(), current, AllyControl.FxInputs(s), choice =>
+            {
+                if (choice < 0 || choice >= all.Length) return Task.CompletedTask;
+                s.AllyChargeFxKind = all[choice].Id;
+                s.Save();
+                LightFx.PlayCharge(s, all[choice].Id);
+                return Task.CompletedTask;
+            });
+        Rebuild();
+    }
+
     /// <summary>Picks a light effect and applies it straight away, saying whether the lights took it.</summary>
     private async Task ChooseEffectAsync()
     {
@@ -109,7 +127,7 @@ public sealed class AllyControlScreen : ListScreen
 
     /// <summary>Windows' Dynamic Lighting holds the Ally's lights while it's on, so nothing else can change them.</summary>
     private void AddDynamicLightingNote() =>
-        AddRow("Windows' Dynamic Lighting is on", "Open", "", click: () => ProcessUtil.Open("ms-settings:personalization-lighting"),
+        AddRow("Windows' Dynamic Lighting is on", "Open", "\uE7BA", click: () => ProcessUtil.Open("ms-settings:personalization-lighting"),
             subtitle: "It takes over the Ally's lights, so SquareDeck's changes don't show. Turn off \"Use Dynamic Lighting on my devices\"");
 
     protected override void Build()
@@ -123,7 +141,7 @@ public sealed class AllyControlScreen : ListScreen
         AddHeader("Lights");
         if (!lights) AddNote("SquareDeck couldn't find the Ally's light controller. These settings apply once it's found.");
         if (AsusOptimization.Installed && !AsusOptimization.Enabled)
-            AddRow("ASUS Optimization is off", "Switch on anyway", "", click: async () =>
+            AddRow("ASUS Optimization is off", "Switch on anyway", "\uE7BA", click: async () =>
             {
                 var error = await AsusOptimization.SetEnabledAsync(true);
                 if (error != null) await Host.AskAsync("ASUS Optimization", error, "OK");
@@ -135,7 +153,7 @@ public sealed class AllyControlScreen : ListScreen
         if (AllyControl.DynamicLightingOn) AddDynamicLightingNote();
         if (s.AllyLights.Length == 0) AddNote("The lights are left as they are. Choose an effect (or a color) and SquareDeck takes them over.");
         var mode = AllyControl.LightModes.FirstOrDefault(m => m.Id == s.AllyLights);
-        AddRow("Effect", mode.Name ?? "Leave as it is", "",
+        AddRow("Effect", mode.Name ?? "Leave as it is", "\uE781",
             click: () => _ = ChooseEffectAsync(),
             subtitle: string.IsNullOrEmpty(mode.About) ? null : mode.About);
         AddRow("Surprise me", null, "\uE8B1", click: () => Save(() =>
@@ -143,32 +161,45 @@ public sealed class AllyControlScreen : ListScreen
             var (fx, one, two) = AllyControl.Surprise();
             s.AllyLights = fx; s.AllyLightColor = one; s.AllyLightColor2 = two;
         }, () => AllyControl.ApplyLights(force: true)), subtitle: "A random effect with two colors that go together. Press again for another");
+        // 10.6.0: an animation on the stick lights when the charger is connected.
+        AddRow("Animation when the charger is connected", OnOff(s.AllyChargeFx), "\uE83E", click: () => Save(() => s.AllyChargeFx = !s.AllyChargeFx),
+            subtitle: s.AllyLights.Length == 0 ? "Needs an effect chosen above: SquareDeck leaves the lights alone until then"
+                                               : "The stick lights play a short animation when you plug in the charger, then go back to your effect");
+        if (s.AllyChargeFx)
+        {
+            var charge = LightFx.ChargeEffects.FirstOrDefault(e => e.Id == s.AllyChargeFxKind);
+            AddRow("Charger animation", charge.Name ?? LightFx.ChargeEffects[0].Name, "\uE945", click: () => _ = ChooseChargeAnimationAsync(),
+                subtitle: charge.About ?? LightFx.ChargeEffects[0].About);
+        }
         if (LightFx.UsesColor(s.AllyLights))
         {
-            AddRow(s.AllyLights == "sticks" ? "Left stick color" : "Color", ColorName(s.AllyLightColor), "",
+            AddRow(s.AllyLights == "sticks" ? "Left stick color" : "Color", ColorName(s.AllyLightColor), "\uE790",
                 click: () => Host.Push(new LedColorScreen(s.AllyLights == "sticks" ? "Left stick color" : "Light color", s.AllyLightColor,
                     hex => { s.AllyLightColor = hex; if (s.AllyLights.Length == 0) s.AllyLights = "solid"; s.Save(); AllyControl.ApplyLights(force: true); Rebuild(); })));
             if (LightFx.UsesSecondColor(s.AllyLights))
-                AddRow(s.AllyLights == "sticks" ? "Right stick color" : "Second color", ColorName(s.AllyLightColor2), "",
+                AddRow(s.AllyLights == "sticks" ? "Right stick color" : "Second color", ColorName(s.AllyLightColor2), "\uE790",
                     click: () => Host.Push(new LedColorScreen(s.AllyLights == "sticks" ? "Right stick color" : "Second light color", s.AllyLightColor2,
                         hex => { s.AllyLightColor2 = hex; s.Save(); AllyControl.ApplyLights(force: true); })));
         }
         if (LightFx.UsesSpeed(s.AllyLights))
-            AddRow("Speed", AllyControl.Speeds.FirstOrDefault(x => x.Id == s.AllyLightSpeed).Name ?? "Medium", "",
+            AddRow("Speed", AllyControl.Speeds.FirstOrDefault(x => x.Id == s.AllyLightSpeed).Name ?? "Medium", "\uEC4A",
                 click: () => Save(() => s.AllyLightSpeed = s.AllyLightSpeed switch { "slow" => "medium", "medium" => "fast", _ => "slow" }, () => AllyControl.ApplyLights(force: true)));
         if (s.AllyLights is not ("" or "off"))
         {
-            AddRow("Brightness", AllyControl.BrightnessPercent(s) + "%", "",
+            AddRow("Brightness", s.AllyLightSyncScreen ? "Same as the screen" : AllyControl.BrightnessPercent(s) + "%", "\uE706",
                 click: () => Pick("Brightness", AllyControl.Brightness, b => b + "%", b => s.AllyLightPercent = b, () => AllyControl.ApplyLights(force: true)),
-                subtitle: s.AllyLights is "rainbow" or "wheel" ? "Rainbow and color wheel use the Ally's nearest of its three steps" : "5%, 10%, 30%, 60% or 100%");
-            AddRow("Off while playing", OnOff(s.AllyLightsOffPlaying), "",
+                subtitle: s.AllyLightSyncScreen ? "Used when \"Match the screen brightness\" is off" : s.AllyLights is "rainbow" or "wheel" ? "Rainbow and color wheel use the Ally's nearest of its three steps" : "5%, 10%, 30%, 60% or 100%");
+            AddRow("Match the screen brightness", OnOff(s.AllyLightSyncScreen), "\uE793",
+                click: () => Save(() => s.AllyLightSyncScreen = !s.AllyLightSyncScreen, () => { Brightness.Prefetch(); AllyControl.ApplyLights(force: true); }),
+                subtitle: "The thumbstick lights dim and brighten with the screen, instead of the brightness above");
+            AddRow("Off while playing", OnOff(s.AllyLightsOffPlaying), "\uE7FC",
                 click: () => Save(() => s.AllyLightsOffPlaying = !s.AllyLightsOffPlaying, () => AllyControl.ApplyLights(force: true)),
                 subtitle: s.AllyGameLights ? "Game lights are on, so they win: turn those off to use this" : "Saves a little battery and keeps them out of your eyes; they come back when the game closes");
         }
         AddRow("Game lights while playing", OnOff(s.AllyGameLights), "\uE7FC",
             click: () => Save(() => s.AllyGameLights = !s.AllyGameLights, () => AllyControl.ApplyLights(force: true)),
             subtitle: "While a game runs, the lights take its colors from its cover, or the effect chosen in its game profile");
-        AddRow("Pulse red when the battery is low", OnOff(s.AllyLowBatteryFlash), "",
+        AddRow("Pulse red when the battery is low", OnOff(s.AllyLowBatteryFlash), "\uEBA0",
             click: () => Save(() => s.AllyLowBatteryFlash = !s.AllyLowBatteryFlash, () => AllyControl.ApplyLights(force: true)),
             subtitle: "At 15% or less, over whatever the lights are doing, until you plug in");
         if (AllyHid.X20EightZones)
@@ -183,13 +214,13 @@ public sealed class AllyControlScreen : ListScreen
         // ---- When the lights may light (Armoury Crate SE's power states)
         AddHeader("When the lights are on");
         void Power(string label, bool on, Action flip, string subtitle) =>
-            AddRow(label, OnOff(on), "", subtitle: subtitle,
+            AddRow(label, OnOff(on), "\uE7E8", subtitle: subtitle,
                 click: () => Save(() => { flip(); s.AllyLightPowerSet = true; }, () => { AllyControl.ApplyLightPower(force: true); AllyControl.ApplyLights(force: true); }));
         if (!s.AllyLightPowerSet) AddNote("Armoury Crate SE's settings apply until you change one here.");
         Power("Boot up and shut down", s.AllyLightBootShutdown, () => s.AllyLightBootShutdown = !s.AllyLightBootShutdown, "While it starts and while it turns off");
         Power("Awake, on battery", s.AllyLightAwakeBattery, () => s.AllyLightAwakeBattery = !s.AllyLightAwakeBattery, "While you use it unplugged");
         if (s.AllyLightAwakeBattery)
-            AddRow("Off after a minute without input", OnOff(s.AllyLightBatteryIdleOff), "",
+            AddRow("Off after a minute without input", OnOff(s.AllyLightBatteryIdleOff), "\uE916",
                 click: () => Save(() => s.AllyLightBatteryIdleOff = !s.AllyLightBatteryIdleOff, () => AllyControl.ApplyLights(force: true)),
                 subtitle: s.AllyLights is "" or "off" ? "On battery. Works with an effect chosen above" : "On battery: they come back the moment you touch it");
         Power("Awake, plugged in", s.AllyLightAwakePlugged, () => s.AllyLightAwakePlugged = !s.AllyLightAwakePlugged, "While it's charging or on the charger");
@@ -200,60 +231,67 @@ public sealed class AllyControlScreen : ListScreen
         {
             AddHeader("Xbox button light");
             var states = new[] { ("", "Leave as it is"), ("on", "On"), ("off", "Off") };
-            AddRow("Light", states.FirstOrDefault(x => x.Item1 == s.AllyXboxLight).Item2 ?? "Leave as it is", "",
+            AddRow("Light", states.FirstOrDefault(x => x.Item1 == s.AllyXboxLight).Item2 ?? "Leave as it is", "\uE7FC",
                 click: () => Pick("Xbox button light", states, x => x.Item2, x => { s.AllyXboxLight = x.Item1; if (x.Item1 == "on") AllyControl.WakeLights(s); }, () => AllyControl.ApplyXboxLight(force: true)),
                 subtitle: s.AllyXboxLight.Length == 0 ? "Armoury Crate SE (or the last setting) decides" : "The green glow in the Xbox button");
             if (s.AllyXboxLight == "on")
             {
-                AddRow("Brightness", AllyControl.XboxLightLevelName(s.AllyXboxLightLevel), "",
+                AddRow("Brightness", AllyControl.XboxLightLevelName(s.AllyXboxLightLevel), "\uE706",
                     click: () => Pick("Xbox button brightness", AllyControl.XboxLightLevels, l => l.Name, l => s.AllyXboxLightLevel = l.Level, () => AllyControl.ApplyXboxLight(force: true)),
                     subtitle: "Bright is how ASUS ships it");
-                AddRow("Effect", s.AllyXboxLightBreathe ? "Breathing" : "Steady", "",
+                AddRow("Effect", s.AllyXboxLightBreathe ? "Breathing" : "Steady", "\uE790",
                     click: () => Save(() => s.AllyXboxLightBreathe = !s.AllyXboxLightBreathe, () => AllyControl.ApplyXboxLight(force: true)),
                     subtitle: "Steady, or a slow fade in and out");
-                AddRow("Off while playing", OnOff(s.AllyXboxLightOffPlaying), "",
+                AddRow("Off while playing", OnOff(s.AllyXboxLightOffPlaying), "\uE768",
                     click: () => Save(() => s.AllyXboxLightOffPlaying = !s.AllyXboxLightOffPlaying, () => AllyControl.ApplyXboxLight(force: true)),
                     subtitle: "Keeps it out of the corner of your eye; it comes back when the game closes");
-                AddRow("Breathe when the battery is low", OnOff(s.AllyXboxLightLowBattery), "",
+                AddRow("Breathe when the battery is low", OnOff(s.AllyXboxLightLowBattery), "\uE851",
                     click: () => Save(() => s.AllyXboxLightLowBattery = !s.AllyXboxLightLowBattery, () => AllyControl.ApplyXboxLight(force: true)),
                     subtitle: "At 15% or less, bright and breathing, until you plug in");
             }
         }
 
-        // ---- Graphics memory (VRAM): shown here, changed in Armoury Crate SE or the UEFI setup
+        // ---- Graphics memory (VRAM). 10.6.3: changed here through the AMD driver where it offers Variable Graphics Memory
+        // (the driver restarts the device); elsewhere shown here and changed in Armoury Crate SE or the UEFI setup.
         AddHeader("Graphics memory (VRAM)");
-        AddRow("Assigned to the graphics now", AllyVram.CurrentText(), "", click: Rebuild,
-            subtitle: "Auto, 4, 6, 8, 12 or 16 GB depending on the model. More helps texture-heavy games and leaves less for Windows");
-        AddRow("Change it in Armoury Crate SE", null, "", click: () => ProcessUtil.Open("asusac://"),
+        if (AllyVram.CanChange)
+            AddRow("Memory assigned to the graphics", AllyVram.SettingText(), "\uE7F4", click: async () => { await AllyVram.ChangeAsync(Host); if (Host.IsTop(this)) Rebuild(); },
+                subtitle: "Auto, 4, 6, 8 or 12 GB. More helps texture-heavy games and leaves less for Windows. The device restarts to apply it");
+        else
+            AddRow("Assigned to the graphics now", AllyVram.CurrentText(), "\uE7F4", click: Rebuild,
+                subtitle: "Auto, 4, 6, 8, 12 or 16 GB depending on the model. More helps texture-heavy games and leaves less for Windows");
+        AddRow("Change it in Armoury Crate SE", null, "\uE8A7", click: () => ProcessUtil.Open("asusac://"),
             subtitle: "Settings > Operating mode > GPU settings > Memory assigned to GPU. It takes effect after a restart");
-        AddRow("Restart into the UEFI setup", null, "", click: async () =>
+        AddRow("Restart into the UEFI setup", null, "\uE777", click: async () =>
             {
                 if (await Host.AskAsync("Restart into the UEFI setup?", "Save what you're doing first. In the setup, look under Advanced for \"UMA frame buffer size\" (Auto, or a size in GB), then save and exit.", "Cancel", "Restart") != 1) return;
                 var result = await AllyVram.RestartToSetupAsync();
                 if (result.Contains("declined")) Host.ShowToast("ROG ALLY", "Not restarted", result, "", "info");
             },
             subtitle: "The same setting, before Windows starts. Windows asks first");
-        AddNote("SquareDeck doesn't write this one to the firmware itself: on the Ally X and Xbox Allys ASUS hasn't published the values, and a wrong one can stop the Ally from starting.");
+        AddNote(AllyVram.CanChange
+            ? "Changed through the AMD driver, the same way AMD Software does it. The two rows above are the other places the same setting lives."
+            : "The AMD driver on this device doesn't offer this setting to apps (it needs a recent Radeon driver and a processor AMD supports it on), so it's changed in Armoury Crate SE or the UEFI setup. SquareDeck doesn't write it to the firmware itself: a wrong value can stop the Ally from starting.");
 
         // ---------------------------------------------------------------- performance
         AddHeader("Performance");
         if (!acpi) AddNote("SquareDeck couldn't reach ASUS's firmware driver (ATKACPI, installed with Armoury Crate SE or the MyASUS drivers), so these settings can't be applied.");
-        AddRow("ASUS mode", AllyControl.AsusModes.FirstOrDefault(m => m.Id == s.AllyAsusMode).Name ?? "Leave as it is", "",
+        AddRow("ASUS mode", AllyControl.AsusModes.FirstOrDefault(m => m.Id == s.AllyAsusMode).Name ?? "Leave as it is", "\uEC4A",
             click: () => Pick("ASUS mode", AllyControl.AsusModes, m => m.Name, m => s.AllyAsusMode = m.Id, () => Task.Run(AllyControl.ApplyPower)),
             subtitle: "The same as Armoury Crate's Silent, Performance and Turbo. The TDP limit (Processor power, in this device's section of Settings), when on, is applied on top");
         var fan = AllyControl.FanCurves.FirstOrDefault(f => f.Id == s.AllyFan);
-        AddRow("Fans", fan.Name ?? "Leave as it is", "",
+        AddRow("Fans", fan.Name ?? "Leave as it is", "\uE9CA",
             click: () => Pick("Fans", AllyControl.FanChoices, f => f.Name, f => s.AllyFan = f.Id, () => Task.Run(AllyControl.ApplyPower)),
             subtitle: string.IsNullOrEmpty(fan.About) ? null : fan.About);
-        if (acpi && AsusAcpi.FanRpm(AsusAcpi.CpuFan) is int rpm) AddRow("Fan speed now", rpm.ToString("N0") + " RPM", "", click: Rebuild, subtitle: "Select to refresh");
+        if (acpi && AsusAcpi.FanRpm(AsusAcpi.CpuFan) is int rpm) AddRow("Fan speed now", rpm.ToString("N0") + " RPM", "\uE9CA", click: Rebuild, subtitle: "Select to refresh");
 
         // ---------------------------------------------------------------- battery
         AddHeader("Battery care");
-        AddRow("Stop charging at", s.AllyChargeLimit is > 0 and < 100 ? s.AllyChargeLimit + "%" : s.AllyChargeLimit == 100 ? "100%" : "Leave as it is", "",
+        AddRow("Stop charging at", s.AllyChargeLimit is > 0 and < 100 ? s.AllyChargeLimit + "%" : s.AllyChargeLimit == 100 ? "100%" : "Leave as it is", "\uEBB5",
             click: () => Pick("Stop charging at", AllyControl.ChargeLimits, l => l == 0 ? "Leave as it is" : l + "%", l => s.AllyChargeLimit = l, () => Task.Run(AllyControl.ApplyBattery)),
             subtitle: "80% is kinder to the battery when the Ally is mostly plugged in");
         if (s.AllyChargeLimit is > 0 and < 100)
-            AddRow("Charge to 100% this once", AllyControl.ChargingFullOnce ? "Until SquareDeck restarts" : null, "",
+            AddRow("Charge to 100% this once", AllyControl.ChargingFullOnce ? "Until SquareDeck restarts" : null, "\uE83F",
                 click: () => { AllyControl.ChargeFullOnce(); Rebuild(); },
                 subtitle: "For a long trip: charges fully now; the limit comes back next time SquareDeck starts");
 
@@ -272,7 +310,7 @@ public sealed class AllyControlScreen : ListScreen
         // ---------------------------------------------------------------- controller
         AddHeader("Controller");
         if (!pad) AddNote("SquareDeck couldn't find the Ally's controller settings device. These settings apply once it's found.");
-        AddRow("M1 and M2 back buttons", s.AllyBackKeys ? "Usable in SquareDeck" : "As ASUS set them", "",
+        AddRow("M1 and M2 back buttons", s.AllyBackKeys ? "Usable in SquareDeck" : "As ASUS set them", "\uE7FC",
             click: async () =>
             {
                 if (!s.AllyBackKeys && await Host.AskAsync("Use the back buttons?",
@@ -281,10 +319,10 @@ public sealed class AllyControlScreen : ListScreen
                         "Use them", "Cancel") != 0) return;
                 Save(() => s.AllyBackKeys = !s.AllyBackKeys, () => { Task.Run(AllyControl.ApplyController); Host.ApplyAllyButtons(); });
             }, subtitle: s.AllyBackKeys ? "Give them actions in ROG Ally buttons. Put back as ASUS ships them when SquareDeck closes" : "Turn on to give them actions");
-        AddRow("Mouse mode", OnOff(AllyControl.MouseMode), "",
+        AddRow("Mouse mode", OnOff(AllyControl.MouseMode), "\uE962",
             click: () => { if (!AllyControl.ToggleMouseMode()) Host.ShowToast("ROG ALLY", "Couldn't change the mode", "", "", "info"); Rebuild(); },
             subtitle: "The right stick moves the pointer and the triggers click, for the desktop. Game mode comes back when SquareDeck closes");
-        AddRow("Switch off the built-in controller", null, "", click: async () =>
+        AddRow("Switch off the built-in controller", null, "\uE7E8", click: async () =>
         {
             if (await Host.AskAsync("Switch off the built-in controller?",
                     "For when you play with another controller, so the Ally's own doesn't also count as a player. " +
@@ -297,7 +335,7 @@ public sealed class AllyControlScreen : ListScreen
         });
 
         AddHeader("Buttons");
-        AddRow("ROG Ally buttons", s.AllyRemap ? "On" : "Off", "", click: () => Host.Push(new AllyButtonsScreen()),
+        AddRow("ROG Ally buttons", s.AllyRemap ? "On" : "Off", "\uE765", click: () => Host.Push(new AllyButtonsScreen()),
             subtitle: "Armoury Crate, Command Center, Xbox Library" + (s.AllyBackKeys ? ", M1 and M2" : ""));
 
         AddNote("The firmware and controller messages come from HandheldCompanion by Valkirie (github.com/Valkirie/HandheldCompanion). " +

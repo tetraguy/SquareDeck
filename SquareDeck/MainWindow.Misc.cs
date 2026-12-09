@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
 using System.Windows;
@@ -52,6 +52,7 @@ public partial class MainWindow
         }
         if (Settings.HeroBackgrounds) _ = ShowHeroAsync((GameList.SelectedItem as Game)?.Actual);
         else ClearHero();
+        RefreshUiArt(); // 10.8.1: the layouts with artwork behind everything follow the same switch
         ApplyView(); // the "Continue playing" tile may have been switched on or off
     }
 
@@ -175,14 +176,17 @@ public partial class MainWindow
     }
 
     /// <summary>The built-in startup animations, by the name saved in settings.</summary>
-    public static readonly (string Id, string Name)[] BootAnimations =
+    public static readonly (string Id, string Name)[] BootAnimations = new (string Id, string Name)[]
     {
         ("logo", "Logo pop"), ("tiles", "Falling tiles"), ("sweep", "Color sweep"), ("rings", "Ripples"),
         ("typed", "Typed name"), ("zoom", "Zoom through"),
         ("glitch", "Glitch"), ("assemble", "Pixel assemble"), ("neon", "Neon sign"), ("liquid", "Liquid fill"), ("orbit", "Orbit"),
         ("blinds", "Blinds"), ("burst", "Particle burst"), ("hologram", "Hologram scan"), ("flip", "Card flip"), ("aurora", "Aurora"),
+        // 10.1.0: a video (Intros\ArmouryCrateOriginal.mp4). Only offered where the file is: it's ASUS's own, so it
+        // isn't in the public repo or the releases.
+        ("armoury", "Armoury Crate Original"),
         ("random", "Surprise me")
-    };
+    }.Where(b => b.Id != "armoury" || System.IO.File.Exists(ArmouryIntroPath)).ToArray();
 
     /// <summary>Plays the chosen startup animation now, so it can be seen from Settings.</summary>
     public void PreviewIntro()
@@ -200,10 +204,15 @@ public partial class MainWindow
         finally { Settings.BootAnimation = was; }
     }
 
+    /// <summary>10.6.3: how long a finished startup animation stays before Home shows.</summary>
+    private const int IntroHoldMs = 1000;
+
     /// <summary>A short animation and chime over the home screen while it loads.</summary>
     private void PlayIntro()
     {
         if (TryPlayBootVideo()) return; // the user's own video replaces the built-in animation
+        // "Armoury Crate Original": the video, with its own sound (the chime alone with reduced motion; "Logo pop" where the file is missing).
+        if (Settings.BootAnimation == "armoury" && !Theme.ReduceMotion && PlayIntroVideo(ArmouryIntroPath)) return;
         UiSound.Startup();
         HoldMusicForStartup(); // the menu music starts once the startup sound has finished
         if (Theme.ReduceMotion) return; // chime only
@@ -232,11 +241,12 @@ public partial class MainWindow
         string style = Settings.BootAnimation;
         if (style == "random")
         {
-            var choices = BootAnimations.Where(b => b.Id != "random").ToArray();
+            var choices = BootAnimations.Where(b => b.Id is not ("random" or "armoury")).ToArray();
             style = choices[Random.Shared.Next(choices.Length)].Id;
         }
 
         int total = 1500; // when the cover starts to fade
+        if (style == "armoury") style = "logo"; // its video isn't here (or motion is reduced)
         if (style == "look") style = "logo"; // "From the look" (6.12 to 6.14): the looks it belonged to are gone
         if (PlayMoreIntro(style, cover, center, ref total)) style = "";
         switch (style)
@@ -382,7 +392,9 @@ public partial class MainWindow
         cover.Children.Add(center);
         IntroLayer.Children.Add(cover);
 
-        var fade = Anim(1, 0, 450, total);
+        // 10.6.3: the finished animation stays for a second before Home shows (it used to fade away while the last of it
+        // was still playing, with Home already coming through).
+        var fade = Anim(1, 0, 450, total + IntroHoldMs);
         fade.Completed += (_, _) => IntroLayer.Children.Remove(cover);
         cover.BeginAnimation(OpacityProperty, fade);
     }
@@ -455,6 +467,41 @@ public partial class MainWindow
         Theme.CurrentHeroSoft = pageSoft;
         HeroImage.BeginAnimation(OpacityProperty,
             new System.Windows.Media.Animation.DoubleAnimation(0, UiStyles.Current.HeroOpacity, TimeSpan.FromMilliseconds(450)));
+        StartHeroZoom();
+    }
+
+    private ScaleTransform? _heroZoom;
+
+    /// <summary>
+    /// 10.6.2: "Slowly zoom the hero background" (Settings > Looks and feel > Artwork, off to start with). Each time a
+    /// game's artwork arrives behind Home it starts at its normal size and drifts in by a tenth over 24 seconds, then
+    /// rests there, the way Steam Big Picture does. The zoom is on the layer that holds the artwork (clipped by the
+    /// window), so it adds to the tilt parallax, which moves the picture itself. Off, or in performance mode: no zoom.
+    /// </summary>
+    internal void StartHeroZoom()
+    {
+        if (_heroHost == null) return;
+        if (!Settings.HeroZoom || Perf.Active)
+        {
+            if (_heroZoom == null) return;
+            _heroZoom.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            _heroZoom.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _heroZoom.ScaleX = _heroZoom.ScaleY = 1;
+            return;
+        }
+        if (_heroZoom == null)
+        {
+            _heroZoom = new ScaleTransform(1, 1);
+            _heroHost.RenderTransformOrigin = new Point(0.5, 0.5);
+            _heroHost.RenderTransform = _heroZoom;
+        }
+        var drift = new System.Windows.Media.Animation.DoubleAnimation(1.0, 1.10, TimeSpan.FromSeconds(24))
+        {
+            EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+        };
+        System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(drift, 30); // a slow drift doesn't need more
+        _heroZoom.BeginAnimation(ScaleTransform.ScaleXProperty, drift);
+        _heroZoom.BeginAnimation(ScaleTransform.ScaleYProperty, drift);
     }
 
     public void ApplyAvatar() => AvatarButton.Content = Avatars.Build(Settings.Avatar, 58);

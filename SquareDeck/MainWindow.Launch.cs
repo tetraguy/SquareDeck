@@ -773,6 +773,8 @@ public partial class MainWindow
         catch (Exception) { }
     }
 
+    private bool _tdpHadGame; // a game was running at the last check: its closing ends the session's power limit
+
     private void UpdateRunningBanner()
     {
         var running = AllGames.FirstOrDefault(g => g.IsRunning);
@@ -790,8 +792,10 @@ public partial class MainWindow
         AllyControl.SetRunning(running, running == null ? null : Library.Find(running.Key)?.Profile);
         if (SquareEq.On) SquareEq.SetRunning(running, running == null ? null : Library.Find(running.Key)?.Profile); // the game's EQ
         UpdateAmdMetrics(running);
+        AmdGraphics.SetRunning(running, running == null ? null : Library.Find(running.Key)?.Profile); // the game's own AMD switches
         if (running != null)
         {
+            _tdpHadGame = true;
             EnsureRunningMarquee();
             string label = running.Name + " is running";
             if (RunningText.Text != label) RunningText.Text = label;
@@ -801,7 +805,9 @@ public partial class MainWindow
         {
             if (_stopFocused) SetStopFocus(false); // the game closed while Stop was highlighted
             // Back to the everyday limit once the game has closed.
-            if (TdpControl.GameProfile != null || TdpControl.SessionWatts != null) TdpControl.SetGame(null);
+            // Only when a game has just closed. This used to run every two seconds with no game open, which
+            // threw away a limit set from the Game Bar widget or the quick menu moments after it was applied.
+            if (_tdpHadGame || TdpControl.GameProfile != null) { _tdpHadGame = false; TdpControl.SetGame(null); }
             // And no frame cap left in AMD's driver.
             LiftStrayCap();
         }

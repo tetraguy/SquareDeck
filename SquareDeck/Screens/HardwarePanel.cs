@@ -30,17 +30,17 @@ public sealed class HardwarePanel : Border
         var info = Hardware.Info;
         var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
 
-        _cpu = new Card("", "Processor", Short(info.CpuName, "Processor"));
+        _cpu = new Card("\uE950", "Processor", Short(info.CpuName, "Processor"));
         _cpu.SetFacts($"{info.Cores} cores  ·  {info.Threads} threads",
                       info.CpuMaxMhz > 0 ? $"Up to {Ghz(info.CpuMaxMhz)}" : "");
 
         string type = info.MemoryType.Length > 0 ? info.MemoryType + " " : "";
-        _memory = new Card("", "Memory", $"{Gb(info.MemoryBytes)} {type}".Trim());
+        _memory = new Card("\uE964", "Memory", $"{Gb(info.MemoryBytes)} {type}".Trim());
         _memory.SetFacts(info.MemorySpeed > 0 ? $"{info.MemorySpeed:N0} MT/s" + (info.MemoryModules > 1 ? $"  ·  {info.MemoryModules} modules" : "") : "",
                          "");
 
         var gpu = info.Gpus.OrderByDescending(g => g.Memory).FirstOrDefault();
-        _gpu = new Card("", "Graphics", gpu.Name != null ? Short(gpu.Name, "Graphics") : "Graphics");
+        _gpu = new Card("\uE7F4", "Graphics", gpu.Name != null ? Short(gpu.Name, "Graphics") : "Graphics");
         _gpu.SetFacts(gpu.Memory > 0 ? $"{Gb(gpu.Memory)} dedicated memory" : "Shares the system memory",
                       info.Gpus.Count > 1 ? $"+ {string.Join(", ", info.Gpus.Where(g => g.Name != gpu.Name).Select(g => Short(g.Name, "")))}" : "");
 
@@ -67,6 +67,7 @@ public sealed class HardwarePanel : Border
         Margin = new Thickness(0, 4, 0, 10);
 
         _timer.Tick += (_, _) => Tick();
+        Ui.PauseWhileHidden(this, _timer);
         Loaded += (_, _) =>
         {
             _monitor ??= new HardwareMonitor();

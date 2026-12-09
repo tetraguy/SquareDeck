@@ -27,15 +27,46 @@ public static class UiLayouts
     {
         new("classic", "Classic", "The layout you know: the games in a row, the round buttons under them", "", ""),
         new("cinema", "Cinema", "The game's artwork fills the screen like a film poster: its name large at the bottom, a slim row of covers under it and the buttons beside them", "spotlight", "drawer"),
+        // 10.5.0: after the big-screen mode of PC game stores (the arrangement only; no names, logos or sounds of theirs).
+        new("bigpicture", "Big Picture", "The game's artwork behind everything, sharp. A Recent Games row along the bottom: where you left off, large, then tall covers. The buttons under them, and your picture at the top right", "", ""),
+        // 10.5.0: one game in the spotlight.
+        new("spotlight", "Spotlight", "The highlighted game large in the middle of a row of tall covers, with its name, Play, favorite and More, and its details under it. The buttons sit in the top bar beside your picture", "", ""),
         // Inspired by console home screens (their arrangement only; no names, logos or sounds of theirs).
+        // 10.5.0: like a launcher on a PC.
+        new("desktop", "Desktop", "A sidebar with every button and its name, your picture, the clock, the status icons and search. Beside it the game's artwork with its logo, description, Play and the developer's screenshots, and a row of tall covers along the bottom", "", ""),
+        // 10.5.0 (the id isn't "dashboard": a layout removed in 9.1.8 had that one)
+        new("dashboard2", "Dashboard", "Tall covers standing on a curved floor of dark glass, each with its reflection: the highlighted one large at the left with a white glow, the others in a line going away to the right. Its name is under it. The buttons are small, at the top in the middle", "", ""),
+        // 10.5.0 (MainWindow.Stage.cs)
+        new("marquee", "Marquee", "Wide banners stacked down the left, the highlighted one larger, with the game's name, description and Play beside them. Up and down move through them", "", ""),
+        new("shelf", "Shelf", "Your games as spines standing on a shelf, each with its name up it. The highlighted one is pulled out to show its whole cover, with its name and Play under the shelf", "", ""),
+        new("cartridge", "Cartridge", "An old television showing the game's artwork with its name and Play beside it, and a row of cartridges under it: the highlighted one lifts out of the slot", "", ""),
+        new("cascade", "Cascade", "The highlighted cover large at the left with its name and Play under it, and the others stepping away up and to the right, each a little darker", "", ""),
+        new("wheel", "Wheel", "A list of your games' names down the left, the highlighted one large, with its artwork, details and Play beside it. Up and down move through the list", "", ""),
+        new("magazine", "Magazine", "Like a magazine page: the game's name very large with its description and Play, a tall cover on the right, and a numbered index of your games along the bottom", "", ""),
+        new("timeline", "Timeline", "Tall covers hung on a line by when you last played them: today, yesterday, last week. The highlighted one is first and larger, with its name and Play under the line", "", ""),
+        // 10.5.0
+        new("katana", "Katana", "Every game is a slanted blade. The highlighted one is open, with its artwork and its logo; the games after it are thin blades beside it, each with its logo along it. Moving along slides the next blade in over it. The buttons are small, at the top in the middle", "", ""),
+        // 10.5.0
+        new("deckstation", "DeckStation", "A row of small square covers under the top bar, the highlighted one larger with its name beside it. The game's artwork fills the screen, with its logo, details and Play at the bottom left. The buttons sit in the top bar beside your picture", "", ""),
     };
+
+    // (10.5.0: Desktop is added to the list just above.)
+
+    /// <summary>10.5.0: DeckStation's covers are squares unless you've chosen a shape yourself (Settings > Game art).</summary>
+    public static bool SquareByDefault => Current is "deckstation" or "cartridge";
+
+    /// <summary>10.5.0: Big Picture's covers are tall grids unless you've chosen a shape yourself (Settings > Game art).</summary>
+    public static bool TallByDefault => Current is "bigpicture" or "spotlight" or "desktop" or "dashboard2" or "timeline" or "magazine" or "shelf" or "cascade";
+
+    /// <summary>10.5.0: Marquee's banners are the wide covers unless a shape has been chosen.</summary>
+    public static bool WideByDefault => Current is "marquee";
 
     /// <summary>
     /// 9.1.14: Cinema shows the game's logo in
     /// its place by default. Turning "Game logos instead of names" off while one is in use keeps them as names in all of
     /// them; Classic follows the setting itself.
     /// </summary>
-    public static bool LogosByDefault => Current is "cinema";
+    public static bool LogosByDefault => Current is "cinema" or "deckstation" or "desktop" or "magazine" or "marquee" or "cartridge"; // 10.5.0: DeckStation shows the logo where the name would be
 
     public static bool LayoutLogos
     {
@@ -94,13 +125,46 @@ public static class UiLayouts
         // 9.4.2: logos follow the layout alone now (Cinema's big title), so there's nothing to switch here.
         // 9.4.2: a new layout starts with the Game library and Settings as they are; turn "follow the layout" on to change them.
         PagesFollow = false;
+        // 10.8.1: the layouts built round the game's artwork (it fills the screen behind everything) now follow
+        // "Hero background behind the home row", so choosing one turns that on: the layout starts as it's meant to
+        // look, and the switch takes the artwork away again. Not over a live wallpaper, which shows instead.
+        if (id is "cinema" or "bigpicture" or "deckstation" or "desktop" or "spotlight" && s.DynamicBackground.Length == 0 && !s.HeroBackgrounds)
+        {
+            s.HeroBackgrounds = true;
+            s.Save();
+        }
     }
 
     /// <summary>Whether the Game library and Settings take the layout's arrangement (on unless turned off on its page).</summary>
     public static bool PagesFollow
     {
-        get => Labs.Get("uilayout.follow", "0") == "1"; // 9.4.2: off by default
-        set => Labs.Put("uilayout.follow", value ? "1" : "0");
+        // 10.6.1: always off. A Home UI layout changes the home screen only; its switch was removed, and anyone who
+        // had it on gets their own Game library layout and Settings view back.
+        get => false;
+        set { }
+    }
+
+    /// <summary>
+    /// 10.6.1: the Game library's own designs (Settings > Themes > Library UI layout; Screens/LayoutLibrary.cs draws
+    /// the two besides Default). "default" is the library SquareDeck has always had. Eleven more were tried and taken
+    /// out again, and so was the switch that made the library follow the Home UI layout: the one picked is the one used.
+    /// </summary>
+    public static readonly (string Id, string Name, string About)[] LibraryDesigns =
+    {
+        ("default", "Default", "The library you know: the sections down the left, the games in a grid and the highlighted game's card on the right"),
+        ("bigpicture", "Big Picture", "Sections as tabs, two rows of tall covers, and the highlighted game's name and Play along the bottom"),
+        ("desktop", "Desktop", "The sections down a sidebar with their counts, and a grid of covers with their names beside it"),
+    };
+
+    /// <summary>The library design in use: the one picked (Default to start with, and for anyone who had a removed one).</summary>
+    public static string LibraryDesign
+    {
+        get
+        {
+            string id = Labs.Get("uilayout.libchoice", "default");
+            return LibraryDesigns.Any(d => d.Id == id) ? id : "default";
+        }
+        set => Labs.Put("uilayout.libchoice", value);
     }
 
     /// <summary>Off once you pick a library layout yourself while a UI layout is in use (your pick wins).</summary>

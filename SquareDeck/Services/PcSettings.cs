@@ -112,6 +112,22 @@ public static class PowerSettings
 
     public static Task<(int PluggedIn, int Battery)?> GetSleepTimeoutAsync() => QueryAsync("SUB_SLEEP", "STANDBYIDLE");
 
+    /// <summary>10.7.0: how long asleep before Windows hibernates ("Hibernate after"), in minutes, 0 for never.</summary>
+    public static Task<(int PluggedIn, int Battery)?> GetHibernateTimeoutAsync() => QueryAsync("SUB_SLEEP", "HIBERNATEIDLE");
+
+    /// <summary>10.7.0: sets "Hibernate after" on battery for the power plan in use (0 = never). False when Windows refused.</summary>
+    public static async Task<bool> SetHibernateOnBatteryAsync(int minutes)
+    {
+        try
+        {
+            var (code, _) = await ProcessUtil.RunAsync("powercfg.exe", $"/setdcvalueindex SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE {Math.Max(0, minutes) * 60}");
+            if (code != 0) return false;
+            await ProcessUtil.RunAsync("powercfg.exe", "/setactive SCHEME_CURRENT");
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
     /// <param name="what">"monitor" or "standby".</param>
     public static async Task SetAsync(string what, bool onBattery, int minutes)
     {

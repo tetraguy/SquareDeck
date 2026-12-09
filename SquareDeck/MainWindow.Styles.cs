@@ -611,10 +611,9 @@ public partial class MainWindow
         s.UiStyle = style.Id;
         Labs.StyleChanged(style.Id); // cover and tile effects kept to some styles (8.5.81)
         if (CoverStyles.On) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(ApplyCoverStyle)); // the new style's corners and colors
-        // The Switch style starts out without the hero background behind the home row: going back to it turns it off
-        // (it can be turned on again in Settings > Home screen).
-        if (style.Id == "switch" && leaving.Id != "switch") s.HeroBackgrounds = false;
-        else if (leaving.Id == "switch" && style.Id != "switch") s.HeroBackgrounds = true; // the other styles start out with it
+        // 10.8.3: the Switch style starts out with the game's artwork behind the home row, like the others (it used to
+        // turn it off). A live wallpaper or a wallpaper still takes its place, below.
+        if ((style.Id == "switch") != (leaving.Id == "switch")) s.HeroBackgrounds = true;
         s.DarkTheme = Theme.ShouldBeDark(s); // each style other than Switch has its own light or dark
         // 9.2.6: a style with a live wallpaper starts it with Light blur (it can be changed on the Moving background page).
         if (style.Moving.Length > 0) s.DynamicBlur = StyleBlur;
@@ -634,8 +633,12 @@ public partial class MainWindow
         if (s.StyleMatching || mine != null)
         {
             // Its button pictures (the pixel styles bring pixel-art buttons); leaving such a style goes back to plain.
-            if (style.Glyphs != null) s.GlyphLook = style.Glyphs;
-            else if (leaving.Glyphs != null && s.GlyphLook == leaving.Glyphs) s.GlyphLook = OemGlyphs.Available ? "oem" : "text"; // 9.4.1: the handheld's own, on one
+            // 10.6.3: "oem" (Republic of Gamers) only where the handheld has its own set; elsewhere yours stay.
+            if (style.Glyphs != null && (style.Glyphs != "oem" || OemGlyphs.Available)) s.GlyphLook = style.Glyphs;
+            else if (leaving.Glyphs is { } left && left != "oem" && s.GlyphLook == left) s.GlyphLook = OemGlyphs.Available ? "oem" : "text"; // 9.4.1: the handheld's own, on one
+            // 10.6.3: its startup animation (Republic of Gamers: Armoury Crate's, where that video is); leaving puts the usual one back.
+            if (style.Intro != null && BootAnimations.Any(b => b.Id == style.Intro)) s.BootAnimation = style.Intro;
+            else if (leaving.Intro != null && style.Intro == null && s.BootAnimation == leaving.Intro) s.BootAnimation = "logo";
             Hints.SetLook(s.GlyphLook);
             s.AccentColor = "";             // the style's own highlight color
             s.ThemePalette = style.Id == "switch" ? "steel" : ""; // and its own colors (Switch's own is the Steel color theme)

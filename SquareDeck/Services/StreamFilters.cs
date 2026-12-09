@@ -45,6 +45,31 @@ public static class StreamFilters
     public static string ServiceChoice(string? service) => service == null ? "" : Labs.Get("streamfx.svc." + service, "");
     public static void SetServiceChoice(string service, string choice) { Labs.Put("streamfx.svc." + service, choice); Notify(); }
 
+    /// <summary>The filter a service shows with now: one of the looks, or "" for none.</summary>
+    public static string EffectiveFor(string service) => !On ? "" : LookFor(service) is var look && look != "off" ? look : "";
+
+    /// <summary>
+    /// A filter for one service, chosen on its tile (Media > Streaming > Options): a look, or "" for none. Choosing the
+    /// first one turns the filters on for that service only: the others, which had none, keep none.
+    /// </summary>
+    public static void SetFor(string service, string look, IEnumerable<string> everyService)
+    {
+        if (look.Length == 0)
+        {
+            if (On) SetServiceChoice(service, "off");
+            return;
+        }
+        if (!On)
+        {
+            foreach (var other in everyService)
+                if (other != service && ServiceChoice(other).Length == 0) Labs.Put("streamfx.svc." + other, "off");
+            Labs.Put("streamfx.svc." + service, look);
+            Labs.Set(Lab, true);
+            return;
+        }
+        SetServiceChoice(service, look);
+    }
+
     /// <summary>The look a service uses: its own, else the one for every service.</summary>
     public static string LookFor(string? service) => ServiceChoice(service) is { Length: > 0 } own ? own : Look;
 
@@ -63,8 +88,20 @@ public static class StreamFilters
     /// <summary>The look as settings for the page's drawing code, or "null" for none.</summary>
     public static string Config(bool music, string? service = null)
     {
-        if (!AppliesTo(music, service)) return "null";
-        string look = LookFor(service);
+        return AppliesTo(music, service) ? ConfigOf(LookFor(service)) : "null";
+    }
+
+    /// <summary>
+    /// 10.6.3: a cloud gaming service's filter (Settings > Games > Cloud gaming > Picture filters): one of the looks,
+    /// or "" for none. On their own switch, apart from the streaming services' experimental one.
+    /// </summary>
+    public static string CloudLook(string service) => Labs.Get("cloudfx." + service, "") is var look && Looks.Any(l => l.Id == look) ? look : "";
+    public static void SetCloudLook(string service, string look) { Labs.Put("cloudfx." + service, look); Notify(); }
+    public static string CloudConfig(string service) => CloudLook(service) is { Length: > 0 } look ? ConfigOf(look) : "null";
+
+    /// <summary>One look as settings for the page's drawing code.</summary>
+    public static string ConfigOf(string look)
+    {
         double k = Strength switch { "subtle" => 0.55, "strong" => 1.5, _ => 1.0 };
         string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
         string filter = look switch
@@ -100,13 +137,20 @@ public static class StreamFilters
     /// Sets a streaming page up for the filters: the drawing code for every page it opens, with the look in use, kept
     /// up to date while it's open. <paramref name="alive"/> says whether the page is still there.
     /// </summary>
-    public static async Task AttachAsync(CoreWebView2 core, bool music, Func<bool> alive, string? service = null)
+    public static Task AttachAsync(CoreWebView2 core, bool music, Func<bool> alive, string? service = null) =>
+        AttachAsync(core, () => Config(music, service), alive);
+
+    /// <summary>The same for a cloud gaming service, with the filter chosen for it in Settings.</summary>
+    public static Task AttachCloudAsync(CoreWebView2 core, string service, Func<bool> alive) =>
+        AttachAsync(core, () => CloudConfig(service), alive);
+
+    private static async Task AttachAsync(CoreWebView2 core, Func<string> config, Func<bool> alive)
     {
         string? id = null;
         async Task Register()
         {
             if (id != null) core.RemoveScriptToExecuteOnDocumentCreated(id);
-            id = await core.AddScriptToExecuteOnDocumentCreatedAsync(Engine + "\nwindow.__sdTvApply(" + Config(music, service) + ");");
+            id = await core.AddScriptToExecuteOnDocumentCreatedAsync(Engine + "\nwindow.__sdTvApply(" + config() + ");");
         }
         await Register();
         Action? changed = null;
@@ -116,7 +160,7 @@ public static class StreamFilters
             try
             {
                 await Register();
-                await core.ExecuteScriptAsync(Engine + "\nwindow.__sdTvApply(" + Config(music, service) + ");"); // the page open now
+                await core.ExecuteScriptAsync(Engine + "\nwindow.__sdTvApply(" + config() + ");"); // the page open now
             }
             catch (Exception) { Changed -= changed; }
         }));

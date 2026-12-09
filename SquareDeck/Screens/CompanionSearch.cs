@@ -84,6 +84,7 @@ public sealed class CompanionSearch : Grid
         _stage.Children.Add(_prop);
 
         _timer.Tick += (_, _) => Tick();
+        Ui.PauseWhileHidden(this, _timer);
         Loaded += (_, _) => { if (!_counted) { _counted = true; Showing++; Refresh(); } };
         Unloaded += (_, _) => { if (_counted) { _counted = false; Showing--; Refresh(); } };
         Loaded += (_, _) => { if (Theme.ReduceMotion) { Draw("happy", false, 0, false); _line.Text = _name + " is searching"; } else _timer.Start(); };

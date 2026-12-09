@@ -142,8 +142,28 @@ public partial class App : Application
     /// <summary>Run by the updater after SquareDeck itself has installed: updates the Game Bar widget too, with no window.</summary>
     public const string WidgetUpdateArgument = "--update-widget";
 
+    /// <summary>The Language setting, read straight from settings.json ("" when it isn't set or can't be read).</summary>
+    private static string ReadLanguage()
+    {
+        try
+        {
+            string file = System.IO.Path.Combine(SquareDeck.Services.Settings.DataDir, "settings.json");
+            if (!System.IO.File.Exists(file)) return "";
+            using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(file));
+            return doc.RootElement.TryGetProperty("Language", out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
+        }
+        catch (Exception) { return ""; }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        // The frame counter's counting copy (started by its Windows task): no window, nothing else loaded.
+        if (e.Args.Contains(SquareDeck.Screens.FrameCounter.HelperArgument))
+        {
+            SquareDeck.Screens.FrameCounter.RunHelper();
+            Environment.Exit(0);
+            return;
+        }
         // 9.4.2: no tooltips anywhere (the little white boxes repeating a tile's name). ToolTip is still read as a
         // button's name in places (Home's footer hints), so only showing it is stopped.
         EventManager.RegisterClassHandler(typeof(FrameworkElement), FrameworkElement.ToolTipOpeningEvent,
@@ -190,6 +210,9 @@ public partial class App : Application
             Shutdown();
             return;
         }
+
+        // The language (Windows' own, or the one chosen in Settings), before anything is shown.
+        SquareDeck.Services.Loc.Init(ReadLanguage());
 
         // This copy stays: the library, play time and achievements start loading in the background now (9.0.1).
         SquareDeck.Services.StartupLoads.Begin();

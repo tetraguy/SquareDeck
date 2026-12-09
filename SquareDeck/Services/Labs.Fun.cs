@@ -91,6 +91,22 @@ public static partial class Labs
 
     public sealed record EngineWallpaper(string Title, string Video, string? Preview);
 
+    /// <summary>Wallpaper Engine on Steam (its app number, and its store page).</summary>
+    public const int WallpaperEngineAppId = 431960;
+    public const string WallpaperEngineStore = "https://store.steampowered.com/app/431960/Wallpaper_Engine/";
+
+    /// <summary>10.7.0: true when Wallpaper Engine is installed through Steam (any of its libraries has it).</summary>
+    public static bool WallpaperEngineInstalled()
+    {
+        try
+        {
+            foreach (var lib in SteamLibrary.LibraryFolders())
+                if (File.Exists(Path.Combine(lib, "steamapps", "appmanifest_" + WallpaperEngineAppId + ".acf"))) return true;
+        }
+        catch (Exception) { }
+        return false;
+    }
+
     /// <summary>Video wallpapers from Wallpaper Engine's Steam Workshop folder (scene and web wallpapers can't be shown).</summary>
     public static List<EngineWallpaper> WallpaperEngineVideos()
     {

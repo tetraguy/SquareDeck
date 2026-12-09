@@ -308,6 +308,8 @@ public sealed class CloudGameScreen : Screen
             // The page takes over as soon as it has something to show (its first content), not when every last
             // script and picture has loaded, which on these sites can take twenty seconds.
             core.DOMContentLoaded += (_, _) => Reveal();
+            // 10.6.3: the picture filter chosen for this service in Settings, drawn in the page over the game.
+            try { await StreamFilters.AttachCloudAsync(core, Service.Id, () => !_closing); } catch (Exception) { }
             _web.NavigationCompleted += (_, _) => Reveal();
             _web.Source = new Uri(Service.Url);
             // And whatever happens, no more than six seconds behind the animation.

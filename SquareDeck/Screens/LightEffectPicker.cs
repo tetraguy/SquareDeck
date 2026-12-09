@@ -78,7 +78,8 @@ public sealed class LightEffectPicker : Screen
 
         var outer = new Grid();
         outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(400) });
+        var drawing = AllyDrawing.Find();
+        outer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(drawing != null ? 540 : 400) });
 
         // ---- the effects
         var left = new DockPanel { Margin = new Thickness(0, 0, 24, 0) };
@@ -119,6 +120,35 @@ public sealed class LightEffectPicker : Screen
 
         // ---- the preview: the front of the Ally with its two stick rings
         var preview = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        if (drawing != null)
+        {
+            // 10.6.0: on a ROG Ally, a drawing of this Ally (one for the Xbox Allys, one for the earlier ones) in the
+            // page's text color, with a game on its screen and the effect playing in the ring around each stick.
+            const double wide = 520;
+            double k = wide / drawing.Width, tall = drawing.Height * k;
+            var canvas = new Canvas { Width = wide, Height = tall, HorizontalAlignment = HorizontalAlignment.Center };
+            var glass = new Border { Width = drawing.Screen.Width * k, Height = drawing.Screen.Height * k, CornerRadius = new CornerRadius(3),
+                                     Background = new ImageBrush(drawing.Picture) { Stretch = Stretch.Fill } };
+            Canvas.SetLeft(glass, drawing.Screen.X * k); Canvas.SetTop(glass, drawing.Screen.Y * k);
+            canvas.Children.Add(glass);
+            // A soft dark well under each ring, so the light reads on a light page too.
+            foreach (var at in new[] { drawing.Left, drawing.Right })
+            {
+                var well = new Ellipse { Width = 66 * k, Height = 66 * k, Fill = new SolidColorBrush(Color.FromArgb(_s2 ? (byte)0xD0 : (byte)0x70, 0x0A, 0x0B, 0x0F)) };
+                Canvas.SetLeft(well, (at.X - 33) * k); Canvas.SetTop(well, (at.Y - 33) * k);
+                canvas.Children.Add(well);
+            }
+            AddStick(canvas, drawing.Left.X * k, drawing.Left.Y * k, 0, 28.5 * k, 8 * k, cap: false);
+            AddStick(canvas, drawing.Right.X * k, drawing.Right.Y * k, 2, 28.5 * k, 8 * k, cap: false);
+            // The drawing itself over them: its lines take the page's text color.
+            var lines = new Rectangle { Width = wide, Height = tall, Fill = Fg(), IsHitTestVisible = false,
+                                        OpacityMask = new ImageBrush(drawing.Lines) { Stretch = Stretch.Fill } };
+            RenderOptions.SetBitmapScalingMode(lines, BitmapScalingMode.HighQuality);
+            canvas.Children.Add(lines);
+            preview.Children.Add(new Border { Padding = new Thickness(0, 26, 0, 22), Child = canvas });
+        }
+        else
+        {
         var device = new Border
         {
             Height = 230, CornerRadius = new CornerRadius(60),
@@ -134,6 +164,7 @@ public sealed class LightEffectPicker : Screen
         AddStick(canvas, 328, 148, 2); // right stick (lower, as on the Ally): zones 2 (inner) and 3 (outer)
         device.Child = canvas;
         preview.Children.Add(device);
+        }
         _name = new TextBlock { FontSize = 20, Foreground = Fg(), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 4) };
         _about = new TextBlock { FontSize = 14, Foreground = Subtle(), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 360 };
         preview.Children.Add(_name);
@@ -165,11 +196,10 @@ public sealed class LightEffectPicker : Screen
     }
 
     /// <summary>A stick with its ring split in two halves (the outer and inner zone), with a soft glow behind each.</summary>
-    private void AddStick(Canvas canvas, double cx, double cy, int firstZone)
+    private void AddStick(Canvas canvas, double cx, double cy, int firstZone, double R = 34, double Thick = 9, bool cap = true)
     {
-        const double R = 34, Thick = 9;
-        var cap = new Ellipse { Width = 50, Height = 50, Fill = new RadialGradientBrush(Color.FromRgb(0x3A, 0x3E, 0x47), Color.FromRgb(0x18, 0x1A, 0x1F)) };
-        Canvas.SetLeft(cap, cx - 25); Canvas.SetTop(cap, cy - 25);
+        var top = new Ellipse { Width = 50, Height = 50, Fill = new RadialGradientBrush(Color.FromRgb(0x3A, 0x3E, 0x47), Color.FromRgb(0x18, 0x1A, 0x1F)) };
+        Canvas.SetLeft(top, cx - 25); Canvas.SetTop(top, cy - 25);
         // Four LEDs a ring (as on the X20), clockwise from the lower left: lower left, upper left, upper right, lower
         // right. Zones 0-3 the left stick, 4-7 the right. On four-zone Allys each half ring shows its pair's colors.
         int first = firstZone == 0 ? 0 : 4;
@@ -177,14 +207,14 @@ public sealed class LightEffectPicker : Screen
         for (int k = 0; k < 4; k++)
         {
             var arc = Quarter(cx, cy, R, centers[k]);
-            var glow = new Path { Data = arc, StrokeThickness = Thick + 10, Opacity = 0.55, Effect = new BlurEffect { Radius = 14 }, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            var glow = new Path { Data = arc, StrokeThickness = Thick + (cap ? 10 : 7), Opacity = cap ? 0.55 : 0.7, Effect = new BlurEffect { Radius = cap ? 14 : 11 }, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
             var line = new Path { Data = arc, StrokeThickness = Thick, StrokeStartLineCap = PenLineCap.Flat, StrokeEndLineCap = PenLineCap.Flat };
             canvas.Children.Add(glow);
             canvas.Children.Add(line);
             _zones[first + k] = line;
             _glows[first + k] = glow;
         }
-        canvas.Children.Add(cap);
+        if (cap) canvas.Children.Add(top);
     }
 
     /// <summary>A quarter of a ring centred on <paramref name="centerDeg"/>, with small gaps between quarters.</summary>
@@ -252,5 +282,62 @@ public sealed class LightEffectPicker : Screen
     {
         _timer.Stop();
         _done.TrySetResult(-1);
+    }
+}
+
+/// <summary>
+/// 10.6.0: the drawings of the ROG Ally used when choosing a stick light effect (Devices\AllyFront*.png): one for the
+/// Xbox Allys, one for the earlier Allys. Each is two pictures: the line drawing (white, used as a mask so it can take
+/// any color) and the game shown on its screen. Where the sticks and the screen are is measured from the drawings.
+/// Other handhelds, or an Ally without these files, get the plain drawn handheld instead.
+/// </summary>
+public sealed class AllyDrawing
+{
+    public ImageSource Lines { get; private init; } = null!;
+    public ImageSource Picture { get; private init; } = null!;
+    public double Width { get; private init; }
+    public double Height { get; private init; }
+    public Rect Screen { get; private init; }
+    public Point Left { get; private init; }
+    public Point Right { get; private init; }
+
+    private static AllyDrawing? _xbox, _standard;
+
+    public static AllyDrawing? Find()
+    {
+        if (!AllyControl.IsAlly) return null;
+        return AllyButtons.IsXboxAlly
+            ? _xbox ??= Load("AllyFront-Xbox", 723, 303, new Rect(174, 37, 375, 208), new Point(64, 85), new Point(605, 129))
+            : _standard ??= Load("AllyFront", 723, 300, new Rect(174, 45, 369, 208), new Point(62, 69), new Point(619, 136));
+    }
+
+    private static ImageSource? Read(string file, int width)
+    {
+        try
+        {
+            using var stream = typeof(AllyDrawing).Assembly.GetManifestResourceStream("AllyDrawing." + file);
+            if (stream != null)
+            {
+                using var bytes = new System.IO.MemoryStream();
+                stream.CopyTo(bytes);
+                if (ImageLoader.FromBytes(bytes.ToArray(), width) is { } built) return built;
+            }
+        }
+        catch (Exception) { }
+        string path = System.IO.Path.Combine(AppContext.BaseDirectory, "Devices", file);
+        return System.IO.File.Exists(path) ? ImageLoader.FromFile(path, width) : null;
+    }
+
+    private static AllyDrawing? Load(string name, double width, double height, Rect screen, Point left, Point right)
+    {
+        try
+        {
+            // Built into the program (see the project file); the files in the Devices folder are used if they're not.
+            var a = Read(name + "-Lines.png", 1446);
+            var b = Read(name + "-Screen.png", 760);
+            if (a == null || b == null) return null;
+            return new AllyDrawing { Lines = a, Picture = b, Width = width, Height = height, Screen = screen, Left = left, Right = right };
+        }
+        catch (Exception) { return null; }
     }
 }

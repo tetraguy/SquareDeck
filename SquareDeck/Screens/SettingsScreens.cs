@@ -39,6 +39,7 @@ public sealed partial class SettingsScreen : ListScreen
         ("access", "Accessibility", "\uE776", "Seeing, motion, hearing, controls and timing, reading aloud"),
         ("system", "System and tools", "\uE7F8", "Battery and the charger check, notifications, disk cleanup, tools, Xbox mode, starting with Windows"),
         ("data", "Updates and data", "\uE777", "New versions, backup, downloaded art, start over"),
+        ("privacy", "Privacy", "\uE72E", "SquareDeck collects nothing and tracks nothing: what stays on this device, and what goes online"),
         ("experimental", "Experimental", "\uE9D9", "Features still being tried out. They may change or go away")
     };
 
@@ -84,6 +85,7 @@ public sealed partial class SettingsScreen : ListScreen
         ["apps"] = new[] { ("apps", (string[]?)null), ("network", new[] { "Web browser" }) },
         ["system"] = new[] { ("system", (string[]?)null) },
         ["data"] = new[] { ("data", (string[]?)null) },
+        ["privacy"] = new[] { ("privacy", (string[]?)null) },
         ["experimental"] = new[] { ("experimental", (string[]?)null) },
         ["handheld"] = new[] { ("handheld", (string[]?)null) },
     };
@@ -572,8 +574,38 @@ public sealed partial class SettingsScreen : ListScreen
             return;
         }
         // The first setting (past the way back), or the first card on Settings home.
-        if (id == "mydevice") { FocusLater(FirstButtonIn(Rows)); return; }
+        if (id == "mydevice") { FocusMyDevice(); return; }
         FocusLater(Rows.Children.OfType<Button>().Skip(id == "overview" || _panes ? 0 : 1).FirstOrDefault() ?? Rows.Children.OfType<Button>().FirstOrDefault());
+    }
+
+    /// <summary>
+    /// 10.8.1: My Device opens at its top. Its first button is a long way down (the gauges and readings above it aren't
+    /// buttons), and putting the highlight on it scrolled the page there, so the section opened part-way down. The
+    /// highlight goes on that button only when it's on the first screenful; otherwise it stays where it is (the list of
+    /// sections) and the page stays at its top. Either way Down and the right stick move on through it.
+    /// </summary>
+    private void FocusMyDevice()
+    {
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (_category != "mydevice") return;
+            RowsScroll.ScrollToTop();
+            RowsScroll.UpdateLayout();
+            var first = FirstButtonIn(Rows);
+            if (first == null) return;
+            bool inView = false;
+            try
+            {
+                double bottom = first.TranslatePoint(new Point(0, first.ActualHeight), RowsScroll).Y;
+                inView = bottom > 0 && bottom <= RowsScroll.ViewportHeight;
+            }
+            catch (Exception) { }
+            if (inView || !_panes) first.Focus();
+            // Without the list of sections there's nowhere else for the highlight, so it goes on the button, and the
+            // page is put back at its top once that has scrolled it.
+            if (!inView)
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, new Action(() => { if (_category == "mydevice") RowsScroll.ScrollToTop(); }));
+        }));
     }
 
     /// <summary>9.0.26: the first button anywhere inside (My Device's tiles sit in panels, not straight in the rows).</summary>
@@ -638,6 +670,7 @@ public sealed partial class SettingsScreen : ListScreen
                 case "network": BuildNetwork(s); break;
                 case "system": BuildSystem(s); break;
                 case "data": BuildData(s); break;
+                case "privacy": BuildPrivacy(); break;
                 case "experimental": BuildExperimental(s); break;
                 case "handheld": BuildAllyHub(s); break; // 9.0.12: Armoury Crate style, in the Switch 2 look
             }
@@ -718,10 +751,7 @@ public sealed partial class SettingsScreen : ListScreen
         health.Click += (_, _) => Host.Push(new DeviceHealthScreen());
         health.Margin = new Thickness(0, 4, 0, 0);
         Rows.Children.Add(health);
-        var playtime = Ui.Row("Your play time", null, "\uE823", subtitle: "This week, your streaks, when you play and the games you've played most");
-        playtime.Click += (_, _) => Host.Push(new PlaytimeScreen());
-        playtime.Margin = new Thickness(0, 4, 0, 0);
-        Rows.Children.Add(playtime);
+        // 10.1.0: no Your play time row here any more (it's in the Game library, and under Settings > System).
         // 9.2.7: no My Device row here: it has its own section, listed just above Home.
         Rows.Children.Add(new Border { Height = 4 });
 

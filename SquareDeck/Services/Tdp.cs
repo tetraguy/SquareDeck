@@ -103,9 +103,8 @@ public static class TdpControl
             var options = AvailableMethods;
             if (options.Count == 0) return "";
             if (options.Contains(_settings.TdpMethod)) return _settings.TdpMethod;
-            // No choice saved: RyzenAdj when it's set up (as before), else the first that works.
-            if (_settings.TdpMethod.Length == 0 && options.Contains("msi")) return "msi"; // on the Claw, MSI's firmware first
-            if (_settings.TdpMethod.Length == 0 && options.Contains("ryzenadj")) return "ryzenadj";
+            // No choice saved: the device's own firmware first (ASUS's on the Ally, MSI's on the Claw),
+            // then RyzenAdj. The list is already in that order.
             return options[0];
         }
     }

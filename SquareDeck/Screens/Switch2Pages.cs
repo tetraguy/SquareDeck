@@ -46,7 +46,7 @@ public static class Switch2Pages
         || screen is AllyButtonsScreen       // ROG Ally buttons: remapping and the button test
         || screen is SoundsScreen            // Interface sounds: the sound set, navigation sound and loudness (8.5.81)
         || screen is EqScreen or EqPresetScreen // SquareDeck EQ (8.5.81)
-        || screen is StreamFilterScreen      // Streaming service filters (8.5.89)
+        || screen is StreamFilterScreen or CloudFilterScreen // Streaming service filters (8.5.89), cloud gaming filters (10.6.3)
         || screen is StoreAccountScreen      // Epic Games account and Xbox account (9.0.11)
         || screen is UnlockablesScreen       // Unlockables: the outfits and highlight colors (9.0.17)
         || (ThemePages && screen is ThemeScreen or WallpaperEngineScreen); // with the Switch style: My themes, looks and wallpaper
@@ -67,7 +67,7 @@ public static class Switch2Pages
         AllyButtonsScreen => "\uE7FC",
         SoundsScreen => "\uE767",
         EqScreen or EqPresetScreen => "\uE9E9",
-        StreamFilterScreen => "\uE7F4",
+        StreamFilterScreen or CloudFilterScreen => "\uE7F4",
         BluetoothScreen => "\uE702",
         SpeedTestScreen or StorageSpeedScreen or DriveSpeedScreen => "\uEC4A",
         NetworkToolsScreen => "\uE968",

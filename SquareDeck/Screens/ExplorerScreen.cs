@@ -257,7 +257,9 @@ public sealed partial class ExplorerScreen : Screen
                 _ = MainMenuAsync();
                 return true;
             case NavAction.View:
-                ToggleView();
+                // 10.6.3: in the Recycle Bin with something in it, View empties it (it asks first).
+                if (RecycleBin.Is(_folder) && _entries.Count > 0) _ = EmptyRecycleBinAsync();
+                else ToggleView();
                 return true;
             case NavAction.LB:
                 ToggleSidebar(); // L1 folds the sidebar away (or brings it back)
@@ -970,7 +972,7 @@ public sealed partial class ExplorerScreen : Screen
 
     private async Task ControlsAsync() => await Host.AskAsync("Explorer controls", Hints.Format(
         "{Select}  Open\n{Back}  Back (clears a filter or selection first)\n{Details}  Actions for the item or the selection\n{Options}  Select / unselect (to work on several)\n" +
-        "LB  Show or hide the sidebar (F1 on a keyboard)\nRB  Next tab (Ctrl+Tab)\nLT / RT  Page up / down\nView  Grid or list\nMenu  Main menu: new tab, close tab, forward\n\n" +
+        "LB  Show or hide the sidebar (F1 on a keyboard)\nRB  Next tab (Ctrl+Tab)\nLT / RT  Page up / down\nView  Grid or list (in the Recycle Bin: empty it)\nMenu  Main menu: new tab, close tab, forward\n\n" +
         "Tabs: Ctrl+T opens one, Ctrl+W closes it. Drag files onto a tab to move them into its folder (hold Ctrl to copy); hover a tab to open it, then drop. " +
         "With the controller, X on a file offers Move or Copy to another tab.\n\nTouch: tap to open, press and hold for actions.\nMouse: right-click for actions."), "OK");
 
@@ -989,7 +991,8 @@ public sealed partial class ExplorerScreen : Screen
     private const string PasteHints = "{Select}  Open      {Back}  Back      {Details}  Paste      {Options}  Select      LB  Sidebar      RB  Next tab";
 
     /// <summary>The footer's X: Paste while something is waiting to be pasted here, Actions otherwise.</summary>
-    private void UpdatePasteHint() => SetHints(CanPasteHere ? PasteHints : ActionsHints);
+    private const string BinHints = "{Select}  Open      {Back}  Back      {Details}  Actions      {View}  Empty      {Options}  Select      LB  Sidebar      RB  Next tab";
+    private void UpdatePasteHint() => SetHints(RecycleBin.Is(_folder) && _entries.Count > 0 ? BinHints : CanPasteHere ? PasteHints : ActionsHints);
 
     private void SetClipboard(List<Entry> targets, bool cut)
     {

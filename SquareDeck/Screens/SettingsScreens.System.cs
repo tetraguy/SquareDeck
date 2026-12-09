@@ -111,6 +111,8 @@ public sealed partial class SettingsScreen
                 if (s.CloudServices.Contains(cs.Id)) s.CloudServices.Remove(cs.Id); else s.CloudServices.Add(cs.Id);
             }), subtitle: cs.About);
         }
+        AddRow("Picture filters", CloudFilterScreen.Summary(), "\uE7F4", click: () => Host.Push(new CloudFilterScreen()),
+            subtitle: "CRT television, VHS tape, black and white, old film or late-night cable over a service's games");
         AddRow("Leave with these buttons", CloudGameScreen.LeaveButtonsName(s.CloudLeaveButtons), "\uE7FC",
             click: () => Pick("Buttons that leave a cloud game", CloudGameScreen.LeaveButtons, id => s.CloudLeaveButtons = id),
             subtitle: "Hold them together to close the stream and go back to SquareDeck. Pick ones your games don't need");
@@ -131,7 +133,7 @@ public sealed partial class SettingsScreen
         string libraryLayout = UiLayouts.LibraryOverride ?? s.LibraryLayout;
         AddRow("Library layout", LibraryScreen.Layouts.First(l => l.Id == libraryLayout || (l.Id == "sidebar" && LibraryScreen.Layouts.All(x => x.Id != libraryLayout))).Name, "\uE8A9",
             click: ChooseLibraryLayout, subtitle: UiLayouts.LibraryOverride != null
-                ? $"Goes with the {UiLayouts.CurrentLayout.Name} UI layout. Picking one here keeps yours instead"
+                ? $"Goes with the {UiLayouts.CurrentLayout.Name} Home UI layout. Picking one here keeps yours instead"
                 : "How the Game library page is laid out: eleven to choose from");
         AddRow("Library view", s.LibraryView switch { "grid" => "Grid", "header" => "Rectangle", _ => "Square" }, "\uE8B9",
             click: () => { s.LibraryView = s.LibraryView switch { "square" => "grid", "grid" => "header", _ => "square" }; s.Save(); Rebuild(); },
@@ -312,6 +314,11 @@ public sealed partial class SettingsScreen
 
     private void BuildSystem(Settings s)
     {
+        // SquareDeck in other languages.
+        AddHeader("Language");
+        AddRow("Language", s.Language.Length == 0 ? Loc.F("Automatic ({0})", Loc.NativeName(Loc.Detected)) : Loc.NativeName(s.Language), "\uE774",
+            click: ChooseLanguage, subtitle: "Follows Windows unless you choose one");
+
         AddHeader("This PC");
         AddRow("Display, sound output, sleep, power plan", glyph: "\uE7F8", click: () => Host.Push(new PcSettingsScreen()));
         AddRow("Battery", glyph: "\uE83F", click: () => Host.Push(new BatteryScreen()));
@@ -484,7 +491,7 @@ public sealed partial class SettingsScreen
                     Rebuild();
                 }, subtitle: f.About);
                 if (on && Labs.IsScoped(f.Id)) AddScopeRow(f.Id, f.Name);
-                if (on && LabPage(f.Id) is { } open) AddRow(f.Id == UiLayouts.Lab ? "Choose a UI layout" : "Open " + f.Name.ToLowerInvariant(), null, "\uE768", click: open);
+                if (on && LabPage(f.Id) is { } open) AddRow(f.Id == UiLayouts.Lab ? "Choose a Home UI layout" : "Open " + f.Name.ToLowerInvariant(), null, "\uE768", click: open);
             }
         }
     }
@@ -585,5 +592,24 @@ public sealed partial class SettingsScreen
         if (taken && row != null) row.Opacity = 0.5;
         if (on && Labs.IsScoped(id)) AddScopeRow(id, label);
         if (on && LabPage(id) is { } open) AddRow("Open " + label.ToLowerInvariant(), null, "\uE768", click: open);
+    }
+
+    private async void ChooseLanguage()
+    {
+        var s = Host.Settings;
+        var options = new List<string> { Loc.F("Automatic ({0})", Loc.NativeName(Loc.Detected)) };
+        var langs = Loc.Available;
+        options.AddRange(langs.Select(l => l.Native));
+        int choice = await Host.AskAsync("Language", "SquareDeck restarts to change its language.", options.ToArray());
+        if (choice < 0) return;
+        string code = choice == 0 ? "" : langs[choice - 1].Code;
+        if (code == s.Language) return;
+        s.Language = code;
+        Host.SaveEverything();
+        string now = code.Length == 0 ? Loc.Detected : code;
+        if (now == Loc.Current) { Build(); return; }
+        int restart = await Host.AskAsync("Restart SquareDeck?", "The new language shows after SquareDeck restarts.", "Restart now", "Later");
+        if (restart == 0) Host.RestartWithoutSaving(); // everything was just saved
+        else Build();
     }
 }

@@ -50,13 +50,17 @@ public partial class MainWindow
                 later.Stop();
                 if (AllGames.Any(g => g.IsRunning)) return; // not while playing: AMD Software is closed to save
                 int added = await AdrenalineHook.AutoHookAsync();
-                if (added > 0) ShowToast("ADRENALINE HOOK", added + (added == 1 ? " new game added to AMD Software" : " new games added to AMD Software"), "", "", "info");
+                if (added > 0 && Settings.AdrenalineAutoNotify)
+                    ShowToast("ADRENALINE HOOK", AdrenalineHook.AutoAddedText(added),
+                        AdrenalineHook.LastAutoAdded.Count > 1 ? string.Join(", ", AdrenalineHook.LastAutoAdded.Take(4)) + (AdrenalineHook.LastAutoAdded.Count > 4 ? "…" : "") : "", "", "info");
             };
             later.Start();
         }
         LocalMusic.Init(Settings);
         GameGenie.Init(Settings);
         // Genie answers for new games, written in the background (asks the window about games on its own thread).
+        HookSleepAnimation();              // 10.7.0: the sleep animation when Windows sleeps by itself, and waking
+        AdaptiveHibernate.Start(Settings); // 10.7.0: the hibernate timer follows the battery (when turned on)
         GeniePrep.Start(Settings,
             () => Dispatcher.Invoke(() => AllGames.Any(g => g.IsRunning)),
             key => Dispatcher.Invoke(() => AllGames.FirstOrDefault(g => g.Key == key)));

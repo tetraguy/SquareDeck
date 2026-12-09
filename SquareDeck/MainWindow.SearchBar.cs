@@ -101,14 +101,15 @@ public partial class MainWindow
     private void UpdateSearchBarOpen()
     {
         if (_searchBar == null || _searchText == null || _searchKey == null) return;
-        bool open = _searchBar.Tag as string == "selected" || _searchBar.IsMouseOver;
+        bool desk = _topArranged == "desktop"; // 10.5.0: always open at the bottom of Desktop's sidebar
+        bool open = desk || _searchBar.Tag as string == "selected" || _searchBar.IsMouseOver;
         if (open == _searchOpen) return;
         _searchOpen = open;
         _searchText.Visibility = _searchKey.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         // Folded, the magnifier sits in the middle of the circle (it was squeezed by the room kept for the words).
         if (_searchBar.Content is FrameworkElement line) line.Margin = open ? new Thickness(14, 0, 10, 0) : new Thickness(13, 0, 0, 0);
         if (_searchGlass != null) _searchGlass.Margin = open ? new Thickness(0, 1, 10, 0) : new Thickness(0, 1, 0, 0);
-        double to = open ? Open : Folded;
+        double to = open ? (desk ? 200 : Open) : Folded;
         if (Settings.ReduceMotion) { _searchBar.BeginAnimation(WidthProperty, null); _searchBar.Width = to; return; }
         _searchBar.BeginAnimation(WidthProperty, new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(open ? 200 : 150))
         {

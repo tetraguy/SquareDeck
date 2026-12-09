@@ -597,8 +597,8 @@ public partial class MainWindow
             // 9.3.0: on an icon or a button (not a game) there's nothing to see details of or options for: just what A does.
             template = (running ? "{Back}  Back to game      " : "") + "{Select}  " + action;
         else
-            template = (running ? "{Back}  Back to game      " : "") +
-                       (onRunning && CanSuspendSelected() ? "{View}  Quit / Suspend      " : onRunning || onSuspended ? "{View}  Quit game      " : "") +
+            // 10.6.2: on the running (or a suspended) game's tile, B quits or suspends it; elsewhere it goes back to the game.
+            template = (onRunning && CanSuspendSelected() ? "{Back}  Quit / Suspend      " : onRunning || onSuspended ? "{Back}  Quit game      " : running ? "{Back}  Back to game      " : "") +
                        (_mode == HomeView.Apps ? "" : "{Details}  Details      ") + "{Options}  Options      {Select}  " + (onRunning || onSuspended ? "Resume" : "Start");
         // Checked every second or two with the running game: only redone (and the footer refitted) when it changed.
         if (HomeHints.Content is HintBar bar)
@@ -656,7 +656,17 @@ public partial class MainWindow
 
     public static readonly (string Id, string Name)[] Screensavers =
     {
-        ("off", "Off"), ("gradient", "Moving gradient"), ("heroes", "Game artwork slideshow")
+        ("off", "Off"), ("gradient", "Moving gradient"), ("heroes", "Game artwork slideshow"),
+        // 10.5.0 (MainWindow.Savers.cs)
+        ("covers", "Cover wall"), ("starfield", "Starfield"), ("lights", "Floating lights"), ("aurora", "Aurora"),
+        ("bounce", "Bouncing logo"), ("clock", "Clock"), ("black", "Black screen")
+    };
+
+    /// <summary>10.5.0: an icon for each, for the list in Settings.</summary>
+    public static string ScreensaverGlyph(string id) => id switch
+    {
+        "off" => "\uE711", "gradient" => "\uE790", "heroes" => "\uE8B9", "covers" => "\uF0E2", "starfield" => "\uE734",
+        "lights" => "\uE706", "aurora" => "\uE753", "bounce" => "\uE7FC", "clock" => "\uE823", "black" => "\uE708", _ => "\uE7F4"
     };
 
     private bool _saverOn;
@@ -691,7 +701,7 @@ public partial class MainWindow
         }
         var idle = DateTime.UtcNow - _lastInput;
         if (refresh && idle >= TimeSpan.FromMinutes(Settings.OledRefreshMinutes)) StartScreensaver("pixelrefresh");
-        else if (Settings.Screensaver != "off" && quiet && idle >= TimeSpan.FromMinutes(Math.Max(1, Settings.ScreensaverMinutes)))
+        else if (Settings.Screensaver != "off" && quiet && idle >= TimeSpan.FromMinutes(Settings.ScreensaverMinutesNow))
             StartScreensaver();
     }
 
@@ -719,8 +729,26 @@ public partial class MainWindow
             SaverLayer.Opacity = 1;
             return;
         }
-        if (style == "heroes") BuildHeroSaver(root, _saverCts.Token);
-        else BuildGradientSaver(root);
+        if (style == "black")
+        {
+            // 10.5.0: nothing at all, for an OLED screen (any button brings Home back).
+            SaverLayer.Visibility = Visibility.Visible;
+            SaverLayer.BeginAnimation(OpacityProperty, Theme.ReduceMotion ? null : new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(900)));
+            if (Theme.ReduceMotion) SaverLayer.Opacity = 1;
+            return;
+        }
+        switch (style)
+        {
+            case "heroes": BuildHeroSaver(root, _saverCts.Token); break;
+            case "starfield": BuildStarfieldSaver(root); break;
+            case "lights": BuildLightsSaver(root); break;
+            case "aurora": BuildAuroraSaver(root); break;
+            case "bounce": BuildBounceSaver(root, _saverCts.Token); break;
+            case "covers": if (!BuildCoverWallSaver(root)) BuildGradientSaver(root); break;
+            case "clock": break; // the clock alone, large, on black
+            default: BuildGradientSaver(root); break;
+        }
+        bool bigClock = style == "clock";
 
         // A clock that moves to a different corner every minute, so nothing sits still on an OLED screen.
         var time = new TextBlock { FontSize = 64, FontWeight = FontWeights.Light, Foreground = Brushes.White };
@@ -730,11 +758,29 @@ public partial class MainWindow
         clock.Children.Add(time);
         clock.Children.Add(date);
         root.Children.Add(clock);
+        if (bigClock)
+        {
+            // 10.5.0: large, in the middle, drifting slowly so it never rests on the same pixels.
+            time.FontSize = 170;
+            time.HorizontalAlignment = date.HorizontalAlignment = HorizontalAlignment.Center;
+            date.FontSize = 30;
+            clock.HorizontalAlignment = HorizontalAlignment.Center;
+            clock.VerticalAlignment = VerticalAlignment.Center;
+            var drift = new TranslateTransform();
+            clock.RenderTransform = drift;
+            if (!Theme.ReduceMotion)
+            {
+                var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+                drift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-230, 230, TimeSpan.FromSeconds(73)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+                drift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-140, 140, TimeSpan.FromSeconds(47)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+            }
+        }
         int corner = 0;
         void Tick()
         {
             time.Text = DateTime.Now.ToString(Settings.Clock24Hour ? "H:mm" : "h:mm");
             date.Text = DateTime.Now.ToString("dddd, MMMM d");
+            if (bigClock) return;
             int now = DateTime.Now.Minute % 4;
             if (now == corner && clock.Tag != null) return;
             corner = now;

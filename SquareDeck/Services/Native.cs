@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -469,7 +469,30 @@ public static class StoreLogos
         if (s.StartsWith("ubisoft") || s.StartsWith("uplay")) return "ubisoft";
         if (s is "custom" or "imported" or "other" or "added") return "imported";
         if (s.StartsWith("nexus")) return "nexus"; // Nexus Mods (Store page)
+        if (s.StartsWith("moewalls")) return "moewalls"; // MoeWalls (Moving background)
         return null;
+    }
+
+    /// <summary>
+    /// The store app's own square icon (StoreLogos\app), filling a tile: for a store's tile on the Stores page and its
+    /// row in "Stores to install" (Ubisoft, Rockstar, Battle.net, EA, GOG, Amazon Games, itch.io). Null when SquareDeck has none for it.
+    /// </summary>
+    public static System.Windows.Media.ImageSource? AppTile(string store)
+    {
+        string s = store.Trim().ToLowerInvariant();
+        string? key = s.StartsWith("ubisoft") || s.StartsWith("uplay") ? "ubisoft"
+            : s.StartsWith("rockstar") ? "rockstar"
+            : s.StartsWith("battle") ? "battlenet"
+            : s == "ea" || s.StartsWith("ea ") || s.StartsWith("origin") ? "ea"
+            : s.StartsWith("gog") ? "gog"
+            : s.StartsWith("amazon") ? "amazon"   // 10.6.2
+            : s.StartsWith("itch") ? "itch" : null;
+        if (key == null) return null;
+        if (Cache.TryGetValue("app/" + key, out var known)) return known;
+        var path = Path.Combine(AppContext.BaseDirectory, "StoreLogos", "app", key + ".png");
+        var image = File.Exists(path) ? ImageLoader.FromFile(path, 512) : null;
+        Cache["app/" + key] = image;
+        return image;
     }
 
     /// <summary>

@@ -264,7 +264,7 @@ public static class WidgetInstaller
     }
 
     /// <summary>Closes Game Bar and the widget's own process (Game Bar starts again by itself). How many were closed.</summary>
-    private static int CloseGameBar()
+    internal static int CloseGameBar()
     {
         int closed = 0;
         foreach (var name in new[] { "GameBar", "GameBarFTServer", "SquareDeck.Widget" })

@@ -438,13 +438,24 @@ public static class AdrenalineHook
         return fixedCount;
     }
 
+    /// <summary>10.6.3: the names of the games the last automatic add put in (empty when some were skipped).</summary>
+    public static List<string> LastAutoAdded { get; private set; } = new();
+
+    /// <summary>The notification for games added by themselves: the game's name for one, a count for more.</summary>
+    public static string AutoAddedText(int added) =>
+        added == 1 && LastAutoAdded.Count == 1 ? LastAutoAdded[0] + " added to AMD Software"
+        : added + (added == 1 ? " new game added to AMD Software" : " new games added to AMD Software");
+
     /// <summary>Adds Xbox games that aren't in AMD Software's list yet (Settings: add new games by themselves).</summary>
     public static async Task<int> AutoHookAsync()
     {
         if (!HasAmdGraphics) return 0;
         var keys = HookedKeys();
         var fresh = (await ScanStoreAsync(gamesOnly: true)).Where(c => !keys.Contains(c.Name) && !keys.Contains(c.ExePath)).ToList();
-        return fresh.Count == 0 ? 0 : Add(fresh).Added;
+        if (fresh.Count == 0) return 0;
+        int added = Add(fresh).Added;
+        LastAutoAdded = added == fresh.Count ? fresh.Select(c => c.Name).ToList() : new List<string>();
+        return added;
     }
 
     /// <summary>A dated copy before every change (the 15 newest are kept), plus AMD's own backup.blb from Adrenaline Hook.</summary>

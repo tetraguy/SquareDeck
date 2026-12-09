@@ -913,18 +913,33 @@ public sealed class StyleScheduleScreen : ListScreen
 public sealed class WallpaperEngineScreen : ListScreen
 {
     private List<Labs.EngineWallpaper>? _list;
+    private bool _installed = true;
 
     public WallpaperEngineScreen() : base("Wallpaper Engine") { }
 
-    public override void OnShown()
+    public override void OnShown() => Look();
+    public override void OnResumed() { base.OnResumed(); Look(); } // back from Steam: it may be installed now
+
+    private void Look()
     {
         Rebuild();
-        _ = Task.Run(Labs.WallpaperEngineVideos).ContinueWith(t => Dispatcher.BeginInvoke(() => { _list = t.Result; if (Host.IsTop(this)) Rebuild(); }));
+        _ = Task.Run(() => (Labs.WallpaperEngineVideos(), Labs.WallpaperEngineInstalled()))
+            .ContinueWith(t => Dispatcher.BeginInvoke(() => { (_list, _installed) = t.Result; if (Host.IsTop(this)) Rebuild(); }));
     }
 
     protected override void Build()
     {
         if (_list == null) { AddNote("Looking for Wallpaper Engine wallpapers…"); return; }
+        // 10.7.0: not installed (and nothing of its left on this PC): its Steam page, to install it if you own it or buy it.
+        if (!_installed && _list.Count == 0)
+        {
+            AddNote("Wallpaper Engine isn't installed on this PC. It's an app on Steam: install it if you already own it, or buy it there, " +
+                    "then subscribe to video wallpapers in its Workshop and come back here.");
+            AddRow("Install Wallpaper Engine", "Steam", "\uE896", click: () => { if (!ProcessUtil.Open("steam://store/" + Labs.WallpaperEngineAppId)) ProcessUtil.Open(Labs.WallpaperEngineStore); },
+                subtitle: "Opens its page in Steam, where you can install it or buy it");
+            AddRow("Look again", null, "\uE72C", click: Look);
+            return;
+        }
         if (_list.Count == 0)
         {
             AddNote("No video wallpapers were found. Subscribe to video wallpapers in Wallpaper Engine's Workshop (scene and web wallpapers can't be used here).");

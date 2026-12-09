@@ -48,6 +48,8 @@ public sealed class StoreDetails
     public string? HeaderImage { get; init; }
     public int AchievementTotal { get; init; }
     public int? Metacritic { get; init; }
+    /// <summary>The store page lists Steam Cloud among the game's features.</summary>
+    public bool SteamCloud { get; init; }
     public List<Screenshot> Screenshots { get; init; } = new();
     public List<Trailer> Trailers { get; init; } = new();
 
@@ -254,6 +256,8 @@ public static class SteamStoreClient
             HeaderImage = header.Length > 0 ? header : null,
             AchievementTotal = achievements,
             Metacritic = metacritic,
+            SteamCloud = d.TryGetProperty("categories", out var cats) && cats.ValueKind == JsonValueKind.Array
+                && cats.EnumerateArray().Any(c => c.ValueKind == JsonValueKind.Object && c.TryGetProperty("id", out var cid) && cid.TryGetInt32(out int n) && n == 23),
             Screenshots = shots,
             Trailers = trailers,
             DlcIds = d.TryGetProperty("dlc", out var dlcList) && dlcList.ValueKind == JsonValueKind.Array

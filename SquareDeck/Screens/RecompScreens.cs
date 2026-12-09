@@ -1673,6 +1673,7 @@ public sealed class RecompGameScreen : ListScreen
         if (_game.ForWindows) runs.Add("Windows");
         if (_game.Systems.Contains("linux")) runs.Add("Linux");
         if (_game.Systems.Contains("macos")) runs.Add("Mac");
+        if (_game.Systems.Contains("android")) runs.Add("Android");
         Facts("The recomp", new[]
         {
             ("Made by", _game.Developer), ("Latest version", _game.Version), ("Size", _game.Size), ("Latest release", Day(_game.Released)),
@@ -1680,7 +1681,7 @@ public sealed class RecompGameScreen : ListScreen
         });
         Facts("The original game", new[]
         {
-            ("Game", _game.PackGames.Count > 1 ? string.Join(", ", _game.PackGames) : _game.Game.Length > 0 ? _game.Game : _game.Name), ("Console", _game.ConsoleName), ("Released", _game.AboutReleased),
+            ("Game", _game.PackGames.Count > 1 ? string.Join(", ", _game.PackLabels.Count == _game.PackGames.Count ? _game.PackLabels : _game.PackGames) : _game.Game.Length > 0 ? _game.Game : _game.Name), ("Console", _game.ConsoleName), ("Released", _game.AboutReleased),
             ("Developer", _game.AboutDeveloper), ("Publisher", _game.AboutPublisher), ("Series", _game.AboutSeries),
             ("Genres", string.Join(", ", _game.AboutGenres)), ("Modes", _game.AboutModes), ("Rating", _game.AboutRating)
         });
@@ -1796,8 +1797,13 @@ public sealed class RecompGameScreen : ListScreen
             }
             catch (Exception) { cover = null; }
         }
-        Host.AddCustomGame(id, _game.Name, install.Program, cover);
-        Host.ShowToast("Added to Home", _game.Name, "It's on the home row and in the Library.", "", "info");
+        // On Home it carries the game's own name ("Perfect Dark"), not the recomp project's ("Perfect Dark Zero
+        // Restored"). A release holding several games keeps the recomp's name, since no one game names it.
+        string title = _game.PackGames.Count > 1 ? _game.Name
+            : _game.Game.Trim().Length > 0 ? _game.Game.Trim()
+            : _game.TitleName.Trim().Length > 0 ? _game.TitleName.Trim() : _game.Name;
+        Host.AddCustomGame(id, title, install.Program, cover);
+        Host.ShowToast("Added to Home", title, "It's on the home row and in the Library.", "", "info");
     }
 
     private async Task UninstallAsync(RecompInstall install)

@@ -88,12 +88,16 @@ public partial class MainWindow
 
         // Just right of the picture, centred on it, above everything in the top bar.
         var at = AvatarButton.TranslatePoint(new Point(AvatarButton.ActualWidth, AvatarButton.ActualHeight / 2), RootGrid);
-        double hidden = -width;
+        // 10.5.0: with your picture at the right (Big Picture) there's no room beside it: the bubble comes out to its left.
+        bool onRight = at.X + 10 + width > RootGrid.Width;
+        double hidden = onRight ? width : -width;
         var slide = new TranslateTransform(hidden, 0);
         bubble.RenderTransform = slide;
         bubble.Opacity = 0;
         bubble.Margin = new Thickness(0, 12, 0, 12);
-        var margin = new Thickness(at.X + 10, at.Y - 36, 0, 0);
+        var margin = onRight
+            ? new Thickness(Math.Max(0, AvatarButton.TranslatePoint(new Point(0, 0), RootGrid).X - 10 - width), at.Y - 36, 0, 0)
+            : new Thickness(at.X + 10, at.Y - 36, 0, 0);
         var host = new Grid
         {
             ClipToBounds = true, Width = width, Height = 72, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,

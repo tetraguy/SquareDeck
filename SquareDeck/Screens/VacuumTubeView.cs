@@ -107,6 +107,23 @@ public sealed class VacuumTubeView : Grid
             _switches.Children.Add(row);
             if (k == focusKey) focus = row;
         }
+        // 10.6.3: the picture filter for DeckTube (old TV, VHS and the rest), off until you choose one.
+        string look = StreamFilters.EffectiveFor("decktube");
+        var filter = Ui.Row("Picture filter", look.Length == 0 ? "Off" : StreamFilters.Looks.FirstOrDefault(l => l.Id == look).Name ?? "On", null, null,
+            "Watch like it's an old TV, a VHS tape, black and white and more");
+        filter.Click += async (_, _) =>
+        {
+            string now = StreamFilters.EffectiveFor("decktube");
+            var options = new List<string> { (now.Length == 0 ? "\u2713  " : "") + "No filter" };
+            options.AddRange(StreamFilters.Looks.Select(l => (now == l.Id ? "\u2713  " : "") + l.Name));
+            int choice = await _page.Host.AskAsync("Filter for DeckTube", "How DeckTube looks while you watch: like an old TV, a VHS tape, black and white and more.", options.ToArray());
+            if (choice < 0) return;
+            StreamFilters.SetFor("decktube", choice == 0 ? "" : StreamFilters.Looks[choice - 1].Id, StreamingService.All.Select(x => x.Id).Append("decktube"));
+            UiSound.Select();
+            BuildSwitches("filter");
+        };
+        _switches.Children.Add(filter);
+        if (focusKey == "filter") focus = filter;
         Ui.GroupRows(_switches);
         if (focus != null) _page.Host.FocusSoon(focus);
     }

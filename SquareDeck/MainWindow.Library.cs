@@ -42,7 +42,7 @@ public partial class MainWindow
         .ToList();
 
     /// <summary>Refreshes the home row and tells open pages that the library changed.</summary>
-    private void NotifyLibraryChanged()
+    internal void NotifyLibraryChanged()
     {
         PruneNotInstalled();
         ApplyView();
@@ -290,6 +290,14 @@ public partial class MainWindow
             HomeView.Apps => "Apps",
             _ => ""
         };
+        if (_uiApplied is "bigpicture" or "desktop")
+        {
+            RowHeader.Text = BigPictureHeader(); // the label over the row names the page
+            RowHeader.Visibility = RowHeader.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; // none on Big Picture's Home (10.7.0)
+        }
+        if (IsStageLayout(_uiApplied)) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => StageSync(false)));
+        if (_uiApplied == "dashboard2") Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => DashboardSync(false)));
+        if (_uiApplied == "katana") Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => KatanaSync(false))); // 10.5.0: blades for the new list
 
         if (_view.Count == 0)
         {
@@ -315,7 +323,8 @@ public partial class MainWindow
         var row = new List<Game>();
 
         // Only for a game that has actually been played or installed at a known time.
-        if (Settings.ContinueTile && recent.Count > 0 && recent[0].RecentAt > DateTime.MinValue)
+        // 10.5.0: not in Spotlight, where every game is one cover in the middle (the banner doesn't fit that row).
+        if (Settings.ContinueTile && UiLayouts.Current != "spotlight" && recent.Count > 0 && recent[0].RecentAt > DateTime.MinValue)
         {
             // The game played (or installed) last, as one big tile with its artwork.
             var target = recent[0];
@@ -325,7 +334,15 @@ public partial class MainWindow
                 _ = LoadContinueArtAsync(_continueTile);
             }
             _continueTile.Name = target.Name;
-            _continueTile.Cover ??= target.Cover; // made while the cover was put away during a game, or still loading
+            // Made while the cover was put away during a game, or still loading: the cover stands in, and the wide hero
+            // art is looked for again (10.6.3: it used to stay on the square or tall cover from then on).
+            if (_continueTile.Cover == null && !_continueTile.Parked)
+            {
+                _continueTile.Cover = target.Cover;
+                _continueTile.ContinueHasHero = false;
+                _continueTile.ContinueHeroTried = false;
+            }
+            if (!_continueTile.ContinueHasHero && !_continueTile.ContinueHeroTried && !_continueTile.Parked && !_lean) _ = LoadContinueArtAsync(_continueTile);
             _continueTile.IsRunning = target.IsRunning;
             _continueTile.Subtitle = ContinueSubtitle(target);
             FillContinueDetail(_continueTile, target);
@@ -387,6 +404,8 @@ public partial class MainWindow
     private async Task LoadContinueArtAsync(Game tile)
     {
         var target = tile.Target!;
+        if (tile.ContinueArtLoading) return; // already being looked for
+        tile.ContinueArtLoading = true;
         try
         {
             var art = await Task.Run(async () =>
@@ -395,13 +414,15 @@ public partial class MainWindow
                 var path = await client.GetHeroAsync(target, CancellationToken.None);
                 return path == null ? null : ImageLoader.FromFile(path, 1280);
             });
-            if (art != null) tile.Cover = art;
+            if (art != null) { tile.Cover = art; tile.ContinueHasHero = true; }
             else if (tile.Cover == null) tile.Cover = target.Cover;
         }
         catch (Exception)
         {
             tile.Cover ??= target.Cover;
         }
+        finally { tile.ContinueArtLoading = false; tile.ContinueHeroTried = true; }
+        if (tile.HasContinueLogo) return; // 10.6.3: only the picture was looked for again
         // The logo goes where the name was.
         try
         {

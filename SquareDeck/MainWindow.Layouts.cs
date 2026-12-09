@@ -123,6 +123,7 @@ public partial class MainWindow
         _rowTitle!.Visibility = _rowCount!.Visibility = Visibility.Collapsed;
         foreach (UIElement e in new UIElement[] { _kicker!, _subtitle!, _actions, _dots!, _infoPill! }) e.Visibility = Visibility.Collapsed;
         _rowSide = RowSideMargin;
+        _rowSideRight = double.NaN;
 
         // Side Rail keeps round buttons; Dashboard's pins are the sidebar's labeled buttons, set out as a grid.
         string kindStyle = TabsOnTop ? "tabs" : (SidebarNav && !UiRail) ? "side" : "round";
@@ -151,8 +152,10 @@ public partial class MainWindow
         double posterWidth = Math.Round((270 - inset) / 1.5 + inset);
         double wideWidth = Math.Round((270 - inset) * 460 / 215 + inset);
         bool posters = s.Portrait, widen = s.Wide;
-        bool shapeChanged = Game.Portrait != posters || Game.Wide != widen || (posters && Math.Abs(Game.PortraitWidth - posterWidth) > 0.5)
+        bool banner = UiId == "bigpicture"; // 10.5.0: where you left off is the wide banner there, beside tall covers
+        bool shapeChanged = Game.BannerFirst != banner || Game.Portrait != posters || Game.Wide != widen || (posters && Math.Abs(Game.PortraitWidth - posterWidth) > 0.5)
                             || (widen && Math.Abs(Game.WideWidth - wideWidth) > 0.5);
+        Game.BannerFirst = banner;
         Game.Portrait = posters;
         Game.PortraitWidth = posterWidth;
         Game.Wide = widen;
@@ -296,7 +299,7 @@ public partial class MainWindow
             _stylePanelHooked = true;
             StylePanel.SizeChanged += (_, _) => QueueFitStylePanel();
         }
-        if (UiStyles.Current.Layout != "stage" || StylePanel.Visibility != Visibility.Visible)
+        if (!StageNow || StylePanel.Visibility != Visibility.Visible)
         {
             if (StylePanel.LayoutTransform != Transform.Identity) StylePanel.LayoutTransform = Transform.Identity;
             return;
@@ -363,6 +366,7 @@ public partial class MainWindow
     /// </summary>
     public void FitButtonRow()
     {
+        if (SidebarNav && UiLayouts.Active && !UiRail) { FitSideButtons(); return; } // 10.5.0: Desktop's sidebar
         if (TabsOnTop || (SidebarNav && !UiRail))
         {
             ButtonRow.LayoutTransform = Transform.Identity;
@@ -414,8 +418,12 @@ public partial class MainWindow
     /// <summary>Side space inside the games row (Stage keeps a lot so the first and last games can sit in the middle).</summary>
     private void SetItemsPanelSide(double side)
     {
-        if (FindItemsPanel(GameList) is StackPanel panel) panel.Margin = new Thickness(side, _rowPad.Top, side, _rowPad.Bottom);
+        // 10.5.0: DeckStation keeps more room after the last game than before the first (_rowSideRight).
+        double right = double.IsNaN(_rowSideRight) ? side : _rowSideRight;
+        if (FindItemsPanel(GameList) is StackPanel panel) panel.Margin = new Thickness(side, _rowPad.Top, right, _rowPad.Bottom);
     }
+
+    private double _rowSideRight = double.NaN;
 
     private static StackPanel? FindItemsPanel(DependencyObject root)
     {
@@ -457,17 +465,19 @@ public partial class MainWindow
         }
         else _kicker!.Visibility = Visibility.Collapsed;
 
-        if (_subtitle!.Visibility == Visibility.Visible || s.Layout == "stage")
+        bool stage = StageNow; // 10.5.0: the Spotlight layout too
+        if (_subtitle!.Visibility == Visibility.Visible || stage)
         {
             _subtitle.Text = game == null ? "" : game.IsSteam ? "Steam" : game.Source.Length > 0 ? game.Source
                 : game.Kind == ItemKind.App ? "App" : game.IsRecomp ? "Recomp Zone" : game.IsRetro ? "Retro Lounge" : game.IsGame ? "Added by you" : "";
-            _subtitle.Visibility = s.Layout == "stage" && _subtitle.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _subtitle.Visibility = stage && _subtitle.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        if (s.Layout == "stage")
+        if (stage)
         {
             _infoPillText!.Text = InfoText.Text;
-            _infoPill!.Visibility = InfoText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            // 10.6.0: not in Spotlight, where the line under the game's name already says it.
+            _infoPill!.Visibility = InfoText.Text.Length > 0 && _uiApplied != "spotlight" ? Visibility.Visible : Visibility.Collapsed;
             BuildDots();
         }
 
@@ -496,7 +506,7 @@ public partial class MainWindow
     {
         _actions!.Children.Clear();
         // 9.0.32: the UI layouts decide (Console Home shows Play, More and favorite; the others none).
-        string actionsKind = UiLayouts.Active ? (UiActions ? "icons" : "") : s.Actions;
+        string actionsKind = UiLayouts.Active ? UiActionsKind : s.Actions;
         if (actionsKind.Length == 0 || item == null || item.IsActionTile)
         {
             if (actionsKind.Length > 0 || UiLayouts.Active) _actions.Visibility = Visibility.Collapsed;
@@ -538,7 +548,7 @@ public partial class MainWindow
                                    Child = new TextBlock { Text = Hints.KeyLabel("Select"), FontSize = 13, Foreground = ink } };
             playRow.Children.Add(key);
         }
-        else if (actionsKind == "icons")
+        else if (actionsKind == "icons" && _uiApplied != "deckstation") // DeckStation's Play is the word alone
         {
             playRow.Children.Add(new TextBlock { Text = "\uE768", FontFamily = Ui.IconFont, FontSize = 18, Foreground = ink,
                                                  VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
@@ -547,13 +557,15 @@ public partial class MainWindow
 
         bool words = actionsKind == "words";
         double height = words ? 48 : 54;
-        var play = ActionButton(playRow, fill, height, words ? 190 : s.Layout == "toprow" ? 270 : 210, height / 2, () => _ = ActivateAsync(item));
+        // Spotlight's Play has the same rounded corners as the buttons beside it.
+        var play = ActionButton(playRow, fill, height, words ? 190 : s.Layout == "toprow" ? 270 : _uiApplied == "deckstation" ? 240 : 210, UiLayouts.Active && words ? 10 : height / 2, () => _ = ActivateAsync(item));
         if (s.Glow && !Perf.Active)
             play.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = first, BlurRadius = 22, ShadowDepth = 0, Opacity = 0.55 };
         _actions.Children.Add(play);
 
         var dark = new SolidColorBrush(Color.FromArgb(0xC8, 0x1C, 0x20, 0x2C));
-        if (words)
+        if (words && _uiApplied == "spotlight") { } // Spotlight: Play alone (favorite and More are on Y, as the footer says)
+        else if (words)
         {
             if (game.IsGame)
                 _actions.Children.Add(ActionButton(Word(game.IsFavorite ? "Remove from favorites" : "Add to favorites"), dark, height, double.NaN, 10,
@@ -563,7 +575,7 @@ public partial class MainWindow
         else
         {
             _actions.Children.Add(ActionButton(Glyph("\uE712"), dark, height, height, height / 2, () => _ = OpenOptionsAsync(item)));
-            if (game.IsGame && s.Layout != "toprow")
+            if (game.IsGame && s.Layout != "toprow" && _uiApplied != "deckstation") // DeckStation: Play and More (favorite is in More, and on Y)
                 _actions.Children.Add(ActionButton(Glyph(game.IsFavorite ? "\uE735" : "\uE734"), dark, height, height, height / 2,
                     () => { ToggleFavorite(game); UpdateLayoutDetails(); }));
         }

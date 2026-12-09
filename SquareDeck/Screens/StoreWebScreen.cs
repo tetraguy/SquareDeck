@@ -31,12 +31,45 @@ public sealed class StoreWebScreen : Screen
     /// <summary>The store's name, its page, and the icon on its tile.</summary>
     /// <param name="Manual">9.0.19: a handheld's manual page on ASUS's site: a PDF it links to opens in SquareDeck's own
     /// reader (which turns sideways) instead of downloading.</param>
-    public sealed record KeyStore(string Name, string Url, string Glyph, bool Manual = false);
+    /// <param name="Wallpapers">MoeWalls: a video you download goes straight into Moving background's own videos, ready to use.</param>
+    /// <param name="Pictures">4K Wallpapers: a picture you download goes straight into Wallpaper's downloaded pictures, ready to use.</param>
+    /// <param name="Music">Chosic: a track you download goes straight into the launcher's background music, ready to play.</param>
+    public sealed record KeyStore(string Name, string Url, string Glyph, bool Manual = false, bool Wallpapers = false, bool Pictures = false, bool Music = false, string Hosts = "");
 
     public static readonly KeyStore Loaded = new("Loaded", "https://www.loaded.com/pc/steam", "\uE8D7");
 
     /// <summary>Nexus Mods (Store > under Add more stores). Files download to the Downloads folder.</summary>
     public static readonly KeyStore NexusMods = new("Nexus Mods", "https://www.nexusmods.com/", "\uEA86");
+
+    /// <summary>MoeWalls (Settings > Appearance > Moving background): live wallpapers, imported as they download.</summary>
+    public static readonly KeyStore MoeWalls = new("MoeWalls", "https://moewalls.com/", "\uE91B", Wallpapers: true);
+
+    /// <summary>4K Wallpapers (Settings > Appearance > Wallpaper): still wallpapers, added as they download.</summary>
+    public static readonly KeyStore FourKWallpapers = new("4K Wallpapers", "https://4kwallpapers.com/", "\uE7F9", Pictures: true);
+
+    /// <summary>
+    /// 10.6.3: Official ROG Wallpapers (Settings > Appearance > Wallpaper), ASUS's own page: added as they download, the
+    /// same as 4K Wallpapers. Its pictures come from other asus.com addresses, so those count as the site too.
+    /// </summary>
+    public static readonly KeyStore RogWallpapers = new("Official ROG Wallpapers", "https://rog.asus.com/wallpapers/", "\uE7F9", Pictures: true, Hosts: "asus.com");
+
+    /// <summary>Chosic (Settings > Sound and music > Music on the launcher's screens): free background music, added as it downloads.</summary>
+    public static readonly KeyStore Chosic = new("Chosic", "https://www.chosic.com/free-music/all/", "\uE8D6", Music: true);
+
+    private static readonly string[] MusicTypes = { ".mp3", ".wav", ".wma", ".m4a", ".aac" };
+
+    /// <summary>A sound file the launcher's background music can play.</summary>
+    public static bool IsMusicFile(string path) => MusicTypes.Contains(Path.GetExtension(path).ToLowerInvariant());
+
+    private static readonly string[] PictureTypes = { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp" };
+
+    /// <summary>A picture file Wallpaper can show.</summary>
+    public static bool IsWallpaperPicture(string path) => PictureTypes.Contains(Path.GetExtension(path).ToLowerInvariant());
+
+    private static readonly string[] WallpaperVideoTypes = { ".mp4", ".m4v", ".webm", ".mov", ".wmv", ".mkv" };
+
+    /// <summary>A video file Moving background can play.</summary>
+    public static bool IsWallpaperVideo(string path) => WallpaperVideoTypes.Contains(Path.GetExtension(path).ToLowerInvariant());
 
     private static Task<CoreWebView2Environment>? _environment;
 
@@ -48,7 +81,99 @@ public sealed class StoreWebScreen : Screen
         Parked.TryGetValue(store.Name, out var kept) && !kept._closed ? kept : new StoreWebScreen(store);
 
     /// <summary>Where this store's downloads go: Downloads\(store name).</summary>
-    public static string FolderFor(KeyStore store) => Path.Combine(Diagnostics.DownloadsFolder, store.Name);
+    public static string FolderFor(KeyStore store) =>
+        store.Wallpapers ? DynamicBackgroundScreen.UserFolder
+        : store.Pictures ? WallpaperScreen.DownloadFolder
+        : store.Music ? BackgroundMusic.UserDir
+        : Path.Combine(Diagnostics.DownloadsFolder, store.Name);
+
+    /// <summary>The store's own site (any of its subdomains), for keeping pop-up ads out of the wallpaper store.</summary>
+    private bool IsOwnSite(Uri u)
+    {
+        if (!Uri.TryCreate(_store.Url, UriKind.Absolute, out var home)) return false;
+        string h = home.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? home.Host[4..] : home.Host;
+        if (u.Host.Equals(h, StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("." + h, StringComparison.OrdinalIgnoreCase)) return true;
+        foreach (var also in _store.Hosts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (u.Host.Equals(also, StringComparison.OrdinalIgnoreCase) || u.Host.EndsWith("." + also, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// 10.6.3: a wallpaper site showed the full picture as a page of its own instead of downloading it (the ROG site's
+    /// Download can do that): it's saved into Wallpaper's downloaded pictures all the same, the page goes back to the
+    /// list, and the usual "imported, apply it?" question follows.
+    /// </summary>
+    private async Task SaveShownPictureAsync()
+    {
+        if (_savingShown || _closed) return;
+        _savingShown = true;
+        try
+        {
+            var core = _web.CoreWebView2;
+            if (core == null) return;
+            string type = (await core.ExecuteScriptAsync("document.contentType || ''")).Trim('"');
+            if (!type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) return;
+            if (!Uri.TryCreate(core.Source, UriKind.Absolute, out var u) || u.Scheme != "https" || !IsOwnSite(u)) return;
+            string name = string.Concat(Uri.UnescapeDataString(Path.GetFileName(u.AbsolutePath.TrimEnd('/'))).Split(Path.GetInvalidFileNameChars()));
+            if (name.Length == 0) name = "wallpaper";
+            if (!IsWallpaperPicture(name))
+                name += type.Contains("png", StringComparison.OrdinalIgnoreCase) ? ".png" : type.Contains("webp", StringComparison.OrdinalIgnoreCase) ? ".webp" : ".jpg";
+            string folder = FolderFor(_store);
+            Directory.CreateDirectory(folder);
+            string path = StoreDownloads.FreeName(folder, name);
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) SquareDeck");
+            byte[] bytes = await http.GetByteArrayAsync(u);
+            if (bytes.Length < 20 * 1024) return; // an icon or a thumbnail, not a wallpaper
+            await File.WriteAllBytesAsync(path + ".part", bytes);
+            File.Move(path + ".part", path, true);
+            if (_closed) return;
+            if (_web.CanGoBack) _web.GoBack(); else core.Navigate(_store.Url);
+            await WallpaperReadyAsync(path, live: false);
+        }
+        catch (Exception) { }
+        finally { _savingShown = false; }
+    }
+    private bool _savingShown;
+
+    /// <summary>
+    /// 10.6.3: a wallpaper pack (.zip) from a picture site: its pictures are taken out into Wallpaper's downloaded
+    /// pictures and the .zip is removed. Returns the pictures, biggest first.
+    /// </summary>
+    private static List<string> UnpackPictures(string zip)
+    {
+        var made = new List<(string Path, long Size)>();
+        string folder = Path.GetDirectoryName(zip)!;
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(zip))
+        {
+            foreach (var entry in archive.Entries)
+            {
+                string name = string.Concat(Path.GetFileName(entry.FullName).Split(Path.GetInvalidFileNameChars()));
+                if (name.Length == 0 || name.StartsWith('.') || !IsWallpaperPicture(name) || entry.Length < 20 * 1024 || entry.Length > 200L * 1024 * 1024) continue;
+                if (made.Count >= 40) break;
+                string path = StoreDownloads.FreeName(folder, name);
+                System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, path, false);
+                made.Add((path, entry.Length));
+            }
+        }
+        if (made.Count > 0) { try { File.Delete(zip); } catch (Exception) { } }
+        return made.OrderByDescending(m => m.Size).Select(m => m.Path).ToList();
+    }
+
+    private async Task PackReadyAsync(string zip)
+    {
+        List<string> pictures;
+        try { pictures = await Task.Run(() => UnpackPictures(zip)); }
+        catch (Exception) { pictures = new List<string>(); }
+        if (pictures.Count == 0)
+        {
+            Host.ShowToast(_store.Name.ToUpperInvariant(), Path.GetFileName(zip) + " downloaded", "No pictures were found in it. Y > Downloads to open it in File Explorer", "", "info", remember: false);
+            return;
+        }
+        if (pictures.Count > 1)
+            Host.ShowToast(_store.Name.ToUpperInvariant(), pictures.Count + " wallpapers added", "In Settings > Wallpaper > Downloaded", "", "info", remember: false);
+        await WallpaperReadyAsync(pictures[0], live: false); // the biggest one is offered
+    }
 
     private readonly TextBlock _downloadText = Ui.Text("", 14, "FgBrush");
     private readonly Border _downloadChip = new() { CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 5, 16, 5), Visibility = Visibility.Collapsed,
@@ -163,6 +288,17 @@ public sealed class StoreWebScreen : Screen
         _ = StartAsync();
     }
 
+    // The page is a window of its own and would cover any pop-up drawn over it (the menu, "downloaded and imported"),
+    // so it steps aside for them and comes back when they close.
+    public override void OnCovered() => _web.Visibility = Visibility.Hidden;
+
+    public override void OnResumed()
+    {
+        if (_closed) return;
+        if (_ready) _web.Visibility = Visibility.Visible;
+        Dispatcher.BeginInvoke(() => _web.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+    }
+
     public override void OnClosed()
     {
         // Still downloading: it carries on in the background, and closes itself when the last download ends.
@@ -239,7 +375,11 @@ public sealed class StoreWebScreen : Screen
             core.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
-                if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Scheme is "https" or "http") core.Navigate(e.Uri);
+                if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http")) return;
+                if ((_store.Wallpapers || _store.Pictures) && !IsOwnSite(u)) return; // pop-up ads on the wallpaper sites: not opened
+                // The music site: its own pages, and a sound file wherever it's kept; other pop-ups are ads.
+                if (_store.Music && !IsOwnSite(u) && !IsMusicFile(u.AbsolutePath)) return;
+                core.Navigate(e.Uri);
             };
             // Links that would leave for another program (steam://, mailto:) aren't followed from inside the store, except
             // Nexus Mods' "Mod manager download" (nxm://), handed to the mod manager that's installed (Vortex, Mod Organizer).
@@ -276,7 +416,18 @@ public sealed class StoreWebScreen : Screen
                 {
                     string folder = FolderFor(_store);
                     Directory.CreateDirectory(folder);
-                    e.ResultFilePath = StoreDownloads.FreeName(folder, Path.GetFileName(e.ResultFilePath));
+                    string file = Path.GetFileName(e.ResultFilePath);
+                    // A wallpaper video sent without a file type still gets one, so Moving background lists it.
+                    if (_store.Wallpapers && Path.GetExtension(file).Length == 0
+                        && (e.DownloadOperation.MimeType ?? "").StartsWith("video/", StringComparison.OrdinalIgnoreCase))
+                        file += (e.DownloadOperation.MimeType ?? "").Contains("webm", StringComparison.OrdinalIgnoreCase) ? ".webm" : ".mp4";
+                    else if (_store.Music && Path.GetExtension(file).Length == 0
+                        && (e.DownloadOperation.MimeType ?? "").StartsWith("audio/", StringComparison.OrdinalIgnoreCase))
+                        file += (e.DownloadOperation.MimeType ?? "").Contains("wav", StringComparison.OrdinalIgnoreCase) ? ".wav" : ".mp3";
+                    else if (_store.Pictures && Path.GetExtension(file).Length == 0
+                        && (e.DownloadOperation.MimeType ?? "").StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                        file += (e.DownloadOperation.MimeType ?? "").Contains("png", StringComparison.OrdinalIgnoreCase) ? ".png" : ".jpg";
+                    e.ResultFilePath = StoreDownloads.FreeName(folder, file);
                     e.Handled = true; // no Edge download pop-up over the page
                     StoreDownloads.Track(this, _store, e.DownloadOperation, e.ResultFilePath, OnDownloadEnded);
                     UiSound.Select();
@@ -288,6 +439,7 @@ public sealed class StoreWebScreen : Screen
             _web.NavigationCompleted += (_, _) =>
             {
                 ShowLoading(false);
+                if (_store.Pictures) _ = SaveShownPictureAsync(); // 10.6.3: a picture opened as a page is a download too
                 if (_ready) return;
                 _ready = true;
                 _status.Visibility = Visibility.Collapsed;
@@ -433,11 +585,100 @@ public sealed class StoreWebScreen : Screen
         Dispatcher.BeginInvoke(() =>
         {
             ShowDownloads();
-            if (item.State == StoreDownloads.Done)
+            if (item.State == StoreDownloads.Done && _store.Wallpapers && IsWallpaperVideo(item.Path))
+                _ = WallpaperReadyAsync(item.Path, live: true);
+            else if (item.State == StoreDownloads.Done && _store.Pictures && IsWallpaperPicture(item.Path))
+                _ = WallpaperReadyAsync(item.Path, live: false);
+            else if (item.State == StoreDownloads.Done && _store.Pictures && item.Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                _ = PackReadyAsync(item.Path); // 10.6.3: a pack of wallpapers
+            else if (item.State == StoreDownloads.Done && _store.Music && IsMusicFile(item.Path))
+                _ = MusicReadyAsync(item.Path);
+            else if (item.State == StoreDownloads.Done)
                 Host.ShowToast(_store.Name.ToUpperInvariant(), item.Name + " downloaded", "Y > Downloads to open it in File Explorer", "", "info", remember: false);
             else if (item.State != "Cancelled")
                 Host.ShowToast(_store.Name.ToUpperInvariant(), item.Name + " didn't finish", item.State, "", "info", remember: false);
         });
+    }
+
+    private bool _askingWallpaper;
+
+    /// <summary>
+    /// A wallpaper finished downloading: a live one is already among Moving background's own videos, a still one among
+    /// Wallpaper's downloaded pictures. Use it now, or keep browsing for more. Left in the background, a notification
+    /// says it was added instead of asking.
+    /// </summary>
+    private async Task WallpaperReadyAsync(string path, bool live)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        UiSound.Select();
+        if (_parked || _closed || _askingWallpaper || !ReferenceEquals(Host.TopScreen, this))
+        {
+            if (live) Host.ShowToast(_store.Name.ToUpperInvariant(), "Live wallpaper added", name + "  \u00B7  in Settings > Moving background > Your videos", "", "info", remember: false);
+            else Host.ShowToast(_store.Name.ToUpperInvariant(), "Wallpaper added", name + "  \u00B7  in Settings > Wallpaper > Downloaded", "", "info", remember: false);
+            return;
+        }
+        _askingWallpaper = true;
+        try
+        {
+            int choice = live
+                ? await Host.AskAsync("Live wallpaper downloaded and imported", name + "\nIt's in your live wallpapers now. Apply it, or keep downloading more?", "Apply it now", "Download more", "See my live wallpapers")
+                : await Host.AskAsync("Wallpaper downloaded and imported", name + "\nIt's in your wallpapers now. Apply it, or keep downloading more?", "Apply it now", "Download more", "See my wallpapers");
+            if (choice == 2) { Host.Pop(this); return; } // back to the picker it was opened from, with the new one in it
+            if (choice == 0)
+            {
+                if (live)
+                {
+                    Host.UseDynamicBackground(path);
+                    Host.ShowToast(_store.Name.ToUpperInvariant(), "Moving background changed", name, "", "info", remember: false);
+                }
+                else
+                {
+                    WallpaperScreen.Use(Host, path);
+                    Host.ShowToast(_store.Name.ToUpperInvariant(), "Wallpaper changed", name, "", "info", remember: false);
+                }
+            }
+        }
+        finally
+        {
+            _askingWallpaper = false;
+            if (!_closed) _web.Focus();
+        }
+    }
+
+    /// <summary>
+    /// A track finished downloading: it's already among the launcher's background music. Play it now, keep downloading,
+    /// or go back to Settings. Left in the background, a notification says it was added instead of asking.
+    /// </summary>
+    private async Task MusicReadyAsync(string path)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        UiSound.Select();
+        if (_parked || _closed || _askingWallpaper || !ReferenceEquals(Host.TopScreen, this))
+        {
+            Host.ShowToast(_store.Name.ToUpperInvariant(), "Music added", name + "  \u00B7  in Settings > Sound and music > Music on the launcher's screens", "", "info", remember: false);
+            return;
+        }
+        _askingWallpaper = true;
+        try
+        {
+            int choice = await Host.AskAsync("Music downloaded and imported", name + "\nIt's in your background music now. Use it, or keep downloading more?", "Use it now", "Download more", "Back to Settings");
+            if (choice == 0) UseMusic(path);
+            if (choice == 2) Host.Pop(this);
+        }
+        finally
+        {
+            _askingWallpaper = false;
+            if (!_closed) _web.Focus();
+        }
+    }
+
+    /// <summary>Makes a downloaded track the launcher's background music.</summary>
+    private void UseMusic(string path)
+    {
+        Host.Settings.MenuMusic = "track:" + Path.GetFileNameWithoutExtension(path);
+        Host.Settings.Save();
+        Host.RestartMenuMusic();
+        Host.ShowToast(_store.Name.ToUpperInvariant(), "Background music changed", Path.GetFileNameWithoutExtension(path) + "  \u00B7  it plays on SquareDeck's own screens", "", "info", remember: false);
     }
 
     private async Task MenuAsync()
@@ -663,6 +904,17 @@ public sealed class StoreDownloadsScreen : ListScreen
         var options = new List<(string Label, string Glyph, Action Run)>();
         if (d.State == StoreDownloads.Done)
         {
+            if (_store.Wallpapers && StoreWebScreen.IsWallpaperVideo(d.Path) && File.Exists(d.Path))
+                options.Add(("Use as the moving background", "\uE91B", () => Host.UseDynamicBackground(d.Path)));
+            if (_store.Music && StoreWebScreen.IsMusicFile(d.Path) && File.Exists(d.Path))
+                options.Add(("Use as the background music", "\uE8D6", () =>
+                {
+                    Host.Settings.MenuMusic = "track:" + Path.GetFileNameWithoutExtension(d.Path);
+                    Host.Settings.Save();
+                    Host.RestartMenuMusic();
+                }));
+            if (_store.Pictures && StoreWebScreen.IsWallpaperPicture(d.Path) && File.Exists(d.Path))
+                options.Add(("Use as the wallpaper", "\uE7F9", () => WallpaperScreen.Use(Host, d.Path)));
             options.Add(("Open in File Explorer", "\uE838", () => OpenInExplorer(d.Path)));
             options.Add(("Open", "\uE8A5", () => ProcessUtil.OpenOutside(d.Path)));
         }

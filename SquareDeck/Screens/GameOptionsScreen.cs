@@ -33,6 +33,31 @@ public sealed class GameOptionsScreen : Screen
 
     public Task<int> Result => _done.Task;
 
+    /// <summary>The game's wide artwork (its cover if it has none), shrunk first so the blur is smooth and cheap, then faded in.</summary>
+    private static async Task ShowArtAsync(Image art, Game game, string key)
+    {
+        try
+        {
+            ImageSource? picture = await Task.Run(async () =>
+            {
+                using var client = new SteamGridDbClient(key);
+                var path = await client.GetHeroAsync(game, CancellationToken.None);
+                return path == null ? null : (ImageSource?)ImageLoader.FromFile(path, 320);
+            });
+            picture ??= game.HeaderCover ?? game.Cover;
+            if (picture == null) return;
+            if (picture is System.Windows.Media.Imaging.BitmapSource b && b.PixelWidth > 200)
+            {
+                var small = new System.Windows.Media.Imaging.TransformedBitmap(b, new ScaleTransform(160.0 / b.PixelWidth, 160.0 / b.PixelWidth));
+                small.Freeze();
+                picture = small;
+            }
+            art.Source = picture;
+            art.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(320)));
+        }
+        catch (Exception) { }
+    }
+
     public GameOptionsScreen(Game game, IReadOnlyList<Option> options, string? subtitle)
     {
         _options = options;
@@ -106,9 +131,32 @@ public sealed class GameOptionsScreen : Screen
         Grid.SetRow(foot, 3);
         layout.Children.Add(foot);
 
+        // 10.5.0: Settings > "Hero background behind the game details card" reaches this card too: the game's artwork,
+        // softly blurred, under the card's own color (heavier where the words are).
+        UIElement inside = layout;
+        var main = Application.Current.MainWindow as MainWindow;
+        if (main?.Settings.DetailsCardHero == true && game.IsGame && !Perf.Active)
+        {
+            var art = new Image { Stretch = Stretch.UniformToFill, Margin = new Thickness(-48), Opacity = 0, IsHitTestVisible = false,
+                                  HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                                  Effect = new BlurEffect { Radius = 34, KernelType = KernelType.Gaussian } };
+            var c = Switch2Settings.Card;
+            var wash = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0xD8, c.R, c.G, c.B), 0));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0xB4, c.R, c.G, c.B), 0.55));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0x90, c.R, c.G, c.B), 1));
+            var layers = new Grid();
+            layers.SizeChanged += (_, e) => layers.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 18, 18);
+            layers.Children.Add(art);
+            layers.Children.Add(new Border { Background = wash, IsHitTestVisible = false });
+            layers.Children.Add(layout);
+            inside = layers;
+            _ = ShowArtAsync(art, game, main.Settings.SteamGridDbApiKey);
+        }
+
         var box = new Border
         {
-            MaxWidth = 1240, MaxHeight = 780, CornerRadius = new CornerRadius(18), Child = layout, Margin = new Thickness(70, 46, 70, 46),
+            MaxWidth = 1240, MaxHeight = 780, CornerRadius = new CornerRadius(18), Child = inside, Margin = new Thickness(70, 46, 70, 46),
             Background = new SolidColorBrush(Switch2Settings.Card),
             Effect = Perf.Active ? null : new DropShadowEffect { BlurRadius = 44, ShadowDepth = 8, Opacity = 0.5 },
         };

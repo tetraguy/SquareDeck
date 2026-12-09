@@ -23,7 +23,7 @@ public static class StyleLights
         ["cozy-cabin"] = ("candle", "slow"), ["rewind"] = ("countdown", "medium"),
         // Advanced styles
         ["adv-meridian"] = ("clockhands", "medium"), ["adv-axiom"] = ("plasma", "slow"), ["adv-tropical-night"] = ("firefly", "medium"),
-        ["adv-retro-windows"] = ("rgbquad", "slow"), ["adv-luna"] = ("rgbquad", "medium"), ["adv-cozy-place"] = ("candle", "slow"),
+        ["adv-retro-windows"] = ("rgbquad", "slow"), ["adv-luna"] = ("rgbquad", "medium"), ["adv-cozy-place"] = ("candle", "slow"), ["adv-rog"] = ("breathing", "medium"), ["adv-leonida"] = ("sunset", "medium"),
         // Mythical styles
         ["myth-amberglow"] = ("embers", "slow"), ["our-sunset"] = ("sunset", "slow"), ["adv-ubuntu"] = ("breathing", "slow"), ["myth-sunset"] = ("sunset", "medium"), ["myth-tealsketch"] = ("drip", "slow"),
     };
@@ -44,7 +44,7 @@ public static class StyleLights
     /// <summary>The style's second color: its highlight ring's other color, else its palette's text color.</summary>
     public static Color SecondColor(UiStyle style, Color accent, bool dark)
     {
-        foreach (var hex in (style.RingColors ?? Array.Empty<string>()).Reverse())
+        foreach (var hex in Enumerable.Reverse(style.RingColors ?? Array.Empty<string>())) // C# 14: array.Reverse() now reverses in place
             if (TryParse(hex, out var c) && Distance(c, accent) > 60) return c;
         var palette = dark ? style.Dark ?? style.Light : style.Light ?? style.Dark;
         if (palette != null)

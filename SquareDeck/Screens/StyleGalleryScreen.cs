@@ -167,7 +167,7 @@ public sealed class StyleGalleryScreen : Screen
         var mythical = UiStyles.MythicalInOrder();
         var unlocked = UiStyles.Advanced.Where(x => x.Unlock != null && !StyleUnlocks.IsLocked(x)).ToList();
         var mine = UiStyles.Custom.ToList();
-        var all = legendary.Concat(mythical).Concat(unlocked).Concat(mine).GroupBy(x => x.Id).Select(g => g.First()).ToList();
+        var all = UiStyles.SwitchThenRog(legendary.Concat(mythical).Concat(unlocked).Concat(mine).GroupBy(x => x.Id).Select(g => g.First())); // 10.6.3: Switch, Republic of Gamers, then the rest
         _groups.Add(("All", all));
         _groups.Add(("Mythical", mythical));
         _groups.Add(("Legendary", legendary));

@@ -8,7 +8,7 @@ namespace SquareDeck.Screens;
 
 /// <summary>
 /// News for the games you play: the latest posts from their Steam pages (patch notes and announcements
-/// included), Steam's own news, IGN, PC Gamer, Kotaku, Eurogamer, Nintendo Life, Xbox Wire, and sales (your wishlist first, then the Steam store's specials).
+/// included), Steam's own news, IGN, PC Gamer, Kotaku, Eurogamer, Nintendo Life, Xbox Wire, ROG Ally Life (on an Ally), and sales (your wishlist first, then the Steam store's specials).
 /// The sections sit on one bar at the top; the newest story is featured large, the rest are cards three to a row.
 /// </summary>
 public sealed class GameNewsScreen : Screen
@@ -16,16 +16,22 @@ public sealed class GameNewsScreen : Screen
     protected override bool UsesWeb => true; // 9.2.7: says so in the footer when offline
     private const int GamesToFollow = 18, PostsPerGame = 4;
     private static readonly int SteamNewsAppId = 593110; // Steam's own news feed
-    private static readonly (string Id, string Name)[] Sections =
+    private static readonly (string Id, string Name)[] AllSections =
         { ("all", "Latest"), ("patches", "Patches"), ("sales", "Sales"), ("announcements", "Announcements"), ("ign", "IGN PC"), ("igngames", "IGN Games"),
-          ("pcgamer", "PC Gamer"), ("kotaku", "Kotaku"), ("eurogamer", "Eurogamer"), ("nintendolife", "Nintendo Life"), ("xboxwire", "Xbox Wire") };
+          ("pcgamer", "PC Gamer"), ("kotaku", "Kotaku"), ("eurogamer", "Eurogamer"), ("nintendolife", "Nintendo Life"), ("xboxwire", "Xbox Wire"),
+          ("rogallylife", "ROG Ally Life") };
+
+    // 10.0.3: ROG Ally Life (all things ROG Ally) only shows on an ROG Ally.
+    private static (string Id, string Name)[]? _sections;
+    private static (string Id, string Name)[] Sections =>
+        _sections ??= AllyControl.IsAlly ? AllSections : AllSections.Where(x => x.Id != "rogallylife").ToArray();
 
     // Kept between visits for a quarter of an hour, so opening News again is instant.
     private static List<(NewsItem Post, Game? Game, string GameName)>? _cachedNews;
     private static List<SaleItem>? _cachedSales;
     private static DateTime _cachedAt;
 
-    private readonly WrapPanel _tabs = new() { Margin = new Thickness(0) }; // eleven tabs: wrap rather than run off the page
+    private readonly WrapPanel _tabs = new() { Margin = new Thickness(0) }; // eleven or twelve tabs: wrap rather than run off the page
     private readonly StackPanel _list = new();
     private readonly TextBlock _note = Ui.Text("", 16, "SubtleBrush");
     private readonly CancellationTokenSource _cts = new();
@@ -38,7 +44,7 @@ public sealed class GameNewsScreen : Screen
     private readonly StackPanel _s2Nav = new() { Margin = new Thickness(0, 6, 0, 10) };
     private readonly Border _s2Title = new();
 
-    // The news sites' feeds (IGN's PC articles and all games, PC Gamer, Kotaku, Eurogamer, Nintendo Life, Xbox Wire): read only while this page
+    // The news sites' feeds (IGN's PC articles and all games, PC Gamer, Kotaku, Eurogamer, Nintendo Life, Xbox Wire, ROG Ally Life): read only while this page
     // is open, and let go when it closes (never kept between visits).
     private static readonly Dictionary<string, (string Url, string About, string Site)> Feeds = new()
     {
@@ -49,6 +55,7 @@ public sealed class GameNewsScreen : Screen
         ["eurogamer"] = (RssFeed.Eurogamer, "Eurogamer's latest news", "Eurogamer"),
         ["nintendolife"] = (RssFeed.NintendoLife, "Nintendo Life's latest news", "Nintendo Life"),
         ["xboxwire"] = (RssFeed.XboxWire, "the latest from Xbox Wire", "Xbox Wire"),
+        ["rogallylife"] = (RssFeed.RogAllyLife, "the latest from ROG Ally Life", "ROG Ally Life"),
     };
     private readonly Dictionary<string, List<NewsItem>?> _feeds = new();
     private readonly HashSet<string> _feedsLoading = new();

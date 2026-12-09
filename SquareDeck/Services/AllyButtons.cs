@@ -492,7 +492,7 @@ public static class AllyButtons
         const uint KeyUp = 0x0002;
         var inputs = new List<Input>();
         foreach (var k in keys) inputs.Add(new Input { Type = 1, U = new InputUnion { Key = new KeyInput { Vk = k } } });
-        foreach (var k in keys.Reverse()) inputs.Add(new Input { Type = 1, U = new InputUnion { Key = new KeyInput { Vk = k, Flags = KeyUp } } });
+        foreach (var k in Enumerable.Reverse(keys)) inputs.Add(new Input { Type = 1, U = new InputUnion { Key = new KeyInput { Vk = k, Flags = KeyUp } } });
         try { SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<Input>()); } catch (Exception) { }
     }
 }

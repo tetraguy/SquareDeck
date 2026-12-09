@@ -31,8 +31,10 @@ public sealed class UiStyleScreen : GridScreen
         var row = Ui.Row("Match theme, wallpaper, sounds and music to the style", on ? "On" : "Off", "\uE790",
             subtitle: "Light, dark or OLED theme too. Off keeps your own theme, wallpaper, sounds, music and highlight color");
         row.Margin = new Thickness(0, 0, 0, 14);
-        row.Click += (_, _) =>
+        row.Click += async (_, _) =>
         {
+            // 10.6.0: turning it off is asked about first (what one style brought can stay behind on the next).
+            if (Host.Settings.StyleMatching && await Host.AskAsync("Turn off style matching?", "With this off, choosing a UI style no longer brings its own theme, wallpaper, live wallpaper, sounds and music. Parts of the style you had before can stay behind on the next one, so the look and the sound may not match.", "Turn it off", "Keep it on") != 0) return;
             Host.Settings.StyleMatching = !Host.Settings.StyleMatching;
             Host.Settings.Save();
             ShowMatch(focus: true);

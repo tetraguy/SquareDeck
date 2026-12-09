@@ -403,7 +403,7 @@ public sealed record SpotifyDevice(string Id, string Name, string Type, bool Act
 /// registered, so the user creates a free app at developer.spotify.com and pastes its Client ID in Settings.
 /// Sign-in uses the standard PKCE flow in the browser; the token is kept encrypted on this PC only.
 /// </summary>
-public sealed class SpotifyClient
+public sealed partial class SpotifyClient
 {
     public const int Port = 43821;
     public static string RedirectUri => $"http://127.0.0.1:{Port}/callback";
@@ -411,10 +411,12 @@ public sealed class SpotifyClient
     private const string Scopes = "playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state " +
                                   "user-read-currently-playing user-library-read user-read-recently-played " +
                                   // Playing inside SquareDeck (Spotify's Web Playback SDK).
-                                  "streaming user-read-email user-read-private";
+                                  "streaming user-read-email user-read-private " +
+                                  // The Spotify page: Liked Songs and following, your top music, and adding to playlists.
+                                  "user-library-modify user-top-read user-follow-read user-follow-modify playlist-modify-private playlist-modify-public";
 
     /// <summary>Bumped when new permissions are needed, so an older sign-in is asked to sign in again.</summary>
-    public const int ScopesVersion = 3;
+    public const int ScopesVersion = 4;
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly Settings _settings;

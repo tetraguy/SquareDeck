@@ -73,6 +73,24 @@ public sealed class PcSettingsScreen : ListScreen
         }
         if (_plans.Count > 0)
             AddRow("Power plan", _plans.FirstOrDefault(p => p.Active).Name ?? "Unknown", "", click: ChoosePlan);
+        // 10.7.0: adaptive hibernation.
+        var settings = Host.Settings;
+        AddRow("Adaptive hibernation", AdaptiveHibernate.Describe(settings), "\uEC46", click: async () =>
+        {
+            if (!AdaptiveHibernate.Available)
+            {
+                await Host.AskAsync("Hibernation is turned off in Windows",
+                    "Adaptive hibernation needs Windows' hibernation. Turn it on first: open Terminal as administrator and run \"powercfg /hibernate on\", then come back.", "OK");
+                return;
+            }
+            await AdaptiveHibernate.SetAsync(settings, !settings.AdaptiveHibernate);
+            if (Host.IsTop(this)) Rebuild();
+        }, subtitle: "On battery, a sleeping device hibernates sooner the lower the battery is, so it isn't empty when you pick it up");
+        if (settings.AdaptiveHibernate && AdaptiveHibernate.Available)
+            AddNote("Asleep on battery, the device hibernates after " +
+                    string.Join(", ", AdaptiveHibernate.Bands.Select(b => PowerSettings.Describe(b.Minutes) + (b.AtLeast > 0 ? $" at {b.AtLeast}% or more" : " below that"))) +
+                    $". At {AdaptiveHibernate.HibernateNowPercent}% or less, Sleep in SquareDeck hibernates straight away. It sets Windows' own \"Hibernate after\" " +
+                    "timer on battery, and puts your value back when turned off. Waking from hibernation takes longer than from sleep.");
 
         AddHeader("Storage");
         AddRow("Format a USB drive or memory card", glyph: "", click: () => Host.Push(new StorageScreen()));

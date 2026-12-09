@@ -173,10 +173,13 @@ public partial class MainWindow
         {
             // 9.2.6: View no longer opens quick settings (they're in the top bar, and a pull down from the top edge).
             // On Home, on the game that's running, it offers to quit that game; elsewhere it's the page's own.
+            // On Home it opens quick settings again, unless that's turned off in Settings > Controls.
             if (_screens.Count == 0)
             {
-                if (GameList.SelectedItem is Game { IsRunning: true } playing) _ = QuitFromHomeAsync(playing.Actual); // the real game, not the Continue tile
-                else if (GameList.SelectedItem is Game picked && QuickResume.IsSuspended(picked.Actual.Key)) _ = CloseSuspendedAsync(picked); // 9.4.3
+                // 10.6.2: View on Home always opens quick settings. Quitting or suspending the game that's running (or
+                // closing a suspended one) moved to B, on that game's own tile.
+                UiSound.Select();
+                Push(new SquareDeck.Screens.QuickSettingsScreen());
                 return;
             }
             // A full-screen web page (DeckTube, a streaming service): View + Menu together goes back to SquareDeck.
@@ -433,12 +436,26 @@ public partial class MainWindow
         }
 
         int viewButtonIndex = Math.Max(0, _mode == HomeView.Apps ? AppsButton : _mode == HomeView.Favorites ? FavoritesButton : HomeButton);
+        if (_actionIndex >= 0 && UiLayouts.Active && UiActionsAbove && action is NavAction.Down or NavAction.Up)
+        {
+            // 10.5.0, Desktop: these buttons are above the covers. Down goes back to the covers, Up to your picture.
+            SetActionIndex(-1);
+            if (action == NavAction.Up && UiButtonsOnTop) SetButtonIndex(viewButtonIndex); // Magazine: the round buttons are above
+            else if (action == NavAction.Up && TopButtons().Count > 0) SetTopIndex(0);
+            return;
+        }
+        if (_actionIndex >= 0 && _uiApplied is "wheel" or "marquee" && (action is NavAction.Up or NavAction.Down || (action == NavAction.Left && _actionIndex == 0)))
+        {
+            // 10.5.0, Wheel: Play and More are beside the list. Left from Play, or up or down, goes back to it.
+            SetActionIndex(-1);
+            return;
+        }
         if (_actionIndex >= 0)
         {
             // Below the action buttons: the round buttons in layouts that have them, else the footer.
             HandleActionRow(action, () =>
             {
-                if (!TabsOnTop && !SidebarNav) SetButtonIndex(viewButtonIndex);
+                if (!TabsOnTop && !SidebarNav && !UiButtonsOnTop) SetButtonIndex(viewButtonIndex);
                 else if (FooterButtons().Count > 0) { _stopReturnIndex = -1; SetStopFocus(true); }
             });
             return;
@@ -449,6 +466,26 @@ public partial class MainWindow
             var top = TopButtons();
             if (top.Count == 0) { SetTopIndex(-1); return; }
             int index = Math.Min(_topIndex, top.Count - 1);
+            if (_topArranged == "desktop" && _buttons.Length > 0)
+            {
+                // 10.5.0, Desktop: these are down the sidebar. Your picture is above the list of buttons, and the
+                // clock's row of icons under it; Right from your picture goes back to the games.
+                bool picture = top[index] == AvatarButton;
+                if (picture && action == NavAction.Down) { SetTopIndex(-1); SetButtonIndex(0); return; }
+                if (picture && action is NavAction.Right or NavAction.Left) { if (action == NavAction.Right) SetTopIndex(-1); return; }
+                if (!picture && action == NavAction.Up) { SetTopIndex(-1); SetButtonIndex(_buttons.Length - 1); return; }
+                if (!picture && action == NavAction.Down) return;
+                if (!picture && action == NavAction.Left && index <= 1) return; // not back up to your picture
+            }
+            int split = TopSplit(top);
+            if (split >= 0)
+            {
+                // 10.6.0: in the layouts with the round buttons in the top bar, the bar is one row: your picture (and
+                // search, where it's beside it), the round buttons, then the status icons. Right from the last one
+                // before the buttons goes onto them; Left from the first one after them goes back onto them.
+                if (action == NavAction.Right && index == split - 1) { SetTopIndex(-1); SetButtonIndex(0); return; }
+                if (action == NavAction.Left && index == split) { SetTopIndex(-1); SetButtonIndex(_buttons.Length - 1); return; }
+            }
             switch (action)
             {
                 case NavAction.Left: SetTopIndex(Math.Max(0, index - 1)); break;
@@ -554,9 +591,13 @@ public partial class MainWindow
                 if (selected != null) _ = OpenOptionsAsync(selected);
                 break;
             case NavAction.Back:
+                // 10.6.2: on the running game's own tile, B offers to quit it or suspend it (A goes back into it); on a
+                // suspended game's tile, to close it. (These were on View, which opens quick settings.)
+                if (selected is { IsRunning: true }) _ = QuitFromHomeAsync(selected.Actual); // the real game, not the Continue tile
+                else if (selected != null && QuickResume.IsSuspended(selected.Actual.Key)) _ = CloseSuspendedAsync(selected);
                 // With a game running, B goes back to it; otherwise it leaves Favorites / Apps.
                 // (ReturnToGame only ever switches to it; it never starts a game that has closed.)
-                if (AllGames.FirstOrDefault(g => g.IsRunning) is { } runningGame) ReturnToGame(runningGame);
+                else if (AllGames.FirstOrDefault(g => g.IsRunning) is { } runningGame) ReturnToGame(runningGame);
                 else if (_mode != HomeView.Games) SetMode(HomeView.Games);
                 break;
         }
@@ -592,8 +633,23 @@ public partial class MainWindow
     /// <summary>Top-bar buttons the thumbstick can reach, left to right (hidden ones are skipped).</summary>
     private Button[] AllTopButtons => new[] { AvatarButton, SearchBar, BellButton, QuickButton, WifiButton, BluetoothButton, BatteryButton };
 
+    /// <summary>
+    /// 10.6.0: in a layout with the round buttons in the top bar, how many of the top bar's own buttons are to the left
+    /// of them (your picture; in Katana and Dashboard search too, which stays beside it). -1 in any other layout.
+    /// Left from the first round button goes to the last of those, Right from the last round button to the next one.
+    /// </summary>
+    private int TopSplit(List<Button> top)
+    {
+        if (!UiLayouts.Active || !UiButtonsOnTop || _buttons.Length == 0) return -1;
+        int search = top.IndexOf(SearchBar);
+        return _topArranged == "classic" && search >= 0 ? search + 1 : top.IndexOf(AvatarButton) + 1;
+    }
+
     private List<Button> TopButtons() =>
-        new[] { AvatarButton, SearchBar, BellButton, QuickButton, WifiButton, BluetoothButton, BatteryButton }
+        // 10.5.0: in the order they're on screen. Big Picture has search first and your picture last, at the right.
+        (_topRight ? new[] { SearchBar, BellButton, QuickButton, WifiButton, BluetoothButton, BatteryButton, AvatarButton }
+         : _topArranged == "desktop" ? new[] { AvatarButton, BatteryButton, BellButton, QuickButton, WifiButton, BluetoothButton, SearchBar } // down the sidebar
+                   : new[] { AvatarButton, SearchBar, BellButton, QuickButton, WifiButton, BluetoothButton, BatteryButton })
             .Where(b => b.Visibility == Visibility.Visible).ToList();
 
     private void SetTopIndex(int index)
@@ -789,6 +845,7 @@ public partial class MainWindow
         double target = _scrollTarget;
 
         if (LayoutName == "stage" || (UiLayouts.Active && UiCenterRow)) target = (left + right) / 2 - viewport / 2; // Stage: the selected game sits in the middle
+        else if (UiLayouts.Active && UiLeadRow) target = left - side; // DeckStation: the selected game is always the first on screen
         else if (left - side < target) target = left - side;
         else if (right + side > target + viewport) target = right + side - viewport;
 
@@ -873,8 +930,8 @@ public partial class MainWindow
         switch (await menu.Result)
         {
             case 0: Power.Lock(); break;
-            case 1: Power.Sleep(); break;
-            case 2: Power.Hibernate(); break;
+            case 1: await SleepAsync(); break;                 // 10.7.0: with the sleep animation
+            case 2: await SleepAsync(hibernate: true); break;
             case 3: Power.Restart(); break;   // confirmed on the button itself
             case 4: Power.ShutDown(); break;
             case 5: await ExitToDesktopAsync(); break;

@@ -24,6 +24,8 @@ public sealed class CreditsScreen : ListScreen
         ("UI & Menu SFX (free)", "Northleaf Studio", "Northleaf UI sounds", "Royalty-free", "https://northleafstudio.itch.io/"),
         ("EDGE UI Sounds", "rmvdesign", "EDGE UI Sounds pack (Blueprint, Bauhaus, Circuit, Hologram)", "Community sound pack", null),
         ("Tactile UI", "Charmics", "Tactile UI pack (Origami, Matcha, Corner Café, Scholar)", "Community sound pack", null),
+        ("Cyberpunk 2077 UI SFX PACK", "MasterXCortez", "Cyberpunk 2077 UI sounds (Republic of Gamers)", "Community sound pack", null),
+        ("Cyberpunk Chill Lo-Fi Futuristic Background", "SonicAura", "Republic of Gamers' music, and in the music list", "From Pixabay", null),
         ("PSP Sounds", "SGL-Galaxy", "PSP Sounds pack (Nostalgia, Rewind, Analog Signal)", "Community sound pack", null),
         ("Purple Lavender Switches", "DreamerSouls", "Keyboard-switch moving-around clicks (Lavender Fields, Late Night Study, Scholar)", "Community sound pack", null),
         ("At Rest, Daybreak and Thinking of You", "Kevin MacLeod (incompetech.com)", "Scholar's music, and in the music list", "Licensed under Creative Commons: By Attribution 4.0", "https://incompetech.com/"),

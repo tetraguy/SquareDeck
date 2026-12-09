@@ -20,6 +20,8 @@ public sealed class RecompGame
     public string TitleName = "";
     /// <summary>The games in a release that holds several (each listed on its own in RecompLauncher).</summary>
     public List<string> PackGames = new();
+    /// <summary>The same games as shown: with the console beside any that isn't from the release's own.</summary>
+    public List<string> PackLabels = new();
     /// <summary>The Windows download's file name as the list gives it, with * for the version.</summary>
     public string AssetPattern = "";
     /// <summary>The developer has a verified account on recomplauncher.com.</summary>
@@ -224,6 +226,9 @@ public static class RecompZone
     private static DateTime? Date(JsonNode? n)
     {
         if (n is JsonValue v && v.TryGetValue<long>(out var unix) && unix > 0) return DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime;
+        // A bare day ("2026-11-29") is that day wherever you are: read as midnight UTC it showed as the day before
+        // anywhere west of UTC.
+        if (DateTime.TryParseExact(Str(n), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day)) return day;
         return DateTime.TryParse(Str(n), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d.ToLocalTime() : null;
     }
 
@@ -343,7 +348,14 @@ public static class RecompZone
             }
             if (picks.TryGetValue(g.Id, out var why)) { g.IsPick = true; g.RecommendedWhy = why; }
             if (node["games"] is JsonArray pack)
+            {
                 g.PackGames = pack.OfType<JsonObject>().Select(x => Str(x["name"])).Where(n => n.Length > 0).ToList();
+                // A game in the release can be from another console than the release's (a Switch copy and a PS4 copy
+                // in one): the list names it, and it's shown beside that game.
+                g.PackLabels = pack.OfType<JsonObject>().Where(x => Str(x["name"]).Length > 0).Select(x =>
+                    Str(x["console"]) is { Length: > 0 } own && !own.Equals(g.Origin, StringComparison.OrdinalIgnoreCase)
+                        ? $"{Str(x["name"])} ({ConsoleName(own)})" : Str(x["name"])).ToList();
+            }
             if (node["assets"] is JsonObject files && Str(files["windows"]) is { Length: > 0 } pattern) g.AssetPattern = pattern;
             g.Verified = Str(node["dev"]) is { Length: > 0 } devSlug && verified.Contains(devSlug);
             if (g.Status.Length == 0 && node["archived"] is JsonValue av && av.TryGetValue<bool>(out var archived) && archived) g.Status = "ended";
@@ -477,7 +489,7 @@ public static class RecompZone
     public static async Task<RecompRelease?> ReleaseAsync(RecompGame game, CancellationToken ct = default)
     {
         if (!game.CanInstall) return null;
-        var text = await Http.GetStringAsync($"https://api.github.com/repos/{game.Repo}/releases?per_page=15", ct);
+        var text = await Http.GetStringAsync($"https://api.github.com/repos/{game.Repo}/releases?per_page=30", ct);
         if (JsonNode.Parse(text) is not JsonArray releases) return null;
         var usable = releases.OfType<JsonObject>().Where(r => !(r["draft"]?.GetValue<bool>() ?? false)).ToList();
         JsonObject? chosen = null;
@@ -510,6 +522,10 @@ public static class RecompZone
         if (release["assets"] is not JsonArray assets) return null;
         var files = assets.OfType<JsonObject>().Select(a => (Node: a, Name: Str(a["name"]).ToLowerInvariant())).ToList();
         bool NotOther((JsonObject Node, string Name) f) => !System.Text.RegularExpressions.Regex.IsMatch(f.Name, @"linux|macos|mac-|osx|darwin|appimage|arm64|aarch64|flatpak|\.deb$|\.rpm$|\.dmg$|\.tar|android|\.apk$|source|src\.");
+        // The tools a recomp is built with (CMake, Ninja, LLVM), which some projects attach to a release, are never
+        // the game. Matched by their own names, so a game called Ninja Gaiden stays a game.
+        bool Tool((JsonObject Node, string Name) f) => System.Text.RegularExpressions.Regex.IsMatch(f.Name, @"^(cmake|ninja|llvm|clang(\+llvm)?)[-_. ]?(v?\d|win|windows|x64|x86|amd64|zip$|exe$)");
+        files = files.Where(f => !Tool(f)).ToList();
         bool Win((JsonObject Node, string Name) f) => System.Text.RegularExpressions.Regex.IsMatch(f.Name, @"win|windows|x64|x86_64|amd64|pc");
         return files.Where(f => f.Name.EndsWith(".zip") && NotOther(f) && Win(f)).Select(f => f.Node).FirstOrDefault()
                ?? files.Where(f => f.Name.EndsWith(".zip") && NotOther(f)).Select(f => f.Node).FirstOrDefault()

@@ -304,7 +304,7 @@ public partial class MainWindow
         Labs.Put("overnight.active", "0");
         Labs.Put("overnight.status", "Finished at " + DateTime.Now.ToString("h:mm tt"));
         Notifications.Add("download", "Overnight downloads finished", "Everything finished downloading at " + DateTime.Now.ToString("h:mm tt") + ".");
-        if (Labs.Get("overnight.sleep", "1") == "1" && running == null) Power.Sleep();
+        if (Labs.Get("overnight.sleep", "1") == "1" && running == null) _ = SleepAsync();
     }
 
     // ---------------------------------------------------------------- screenshots on achievements

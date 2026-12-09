@@ -125,7 +125,8 @@ public sealed class CapturesScreen : GridScreen
         _filters.Margin = new Thickness(0);
         Body.Children.Insert(0, _s2Title);
         _note.Margin = new Thickness(26, 14, 26, 0);
-        ReplaceBody(Switch2Pages.Shell(_s2Nav, _scroll));
+        // The sections stay open down the left in every layout (in Cinema they used to fold away to a slim handle).
+        ReplaceBody(Switch2Pages.Shell(_s2Nav, _scroll, drawer: false, keepNav: true));
         UseSwitch2Chrome("Captures", "\uE722");
         // The tiles are sized to the pane: a new width lays them out again.
         double laidOut = 0;
@@ -797,12 +798,12 @@ public sealed class MediaScreen : Screen
     private string _activeName = "";
     private string? _activeLaunchId;     // its Start-menu id, when it has one
     private static List<InstalledApp>? _appCache;
-    private readonly TextBlock _artFallback = Ui.Glyph("", 90, "SubtleBrush");
+    private readonly TextBlock _artFallback = Ui.Glyph("\uE8D6", 90, "SubtleBrush");
     private readonly TextBlock _title = Ui.Text("", 32);
     private readonly TextBlock _artist = Ui.Text("", 22, "SubtleBrush");
     private readonly TextBlock _time = Ui.Text("", 18, "SubtleBrush");
     private readonly ProgressBar _progress = new() { Height = 6, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 22, 0, 6) };
-    private readonly Button _playPause = Ui.Round("");
+    private readonly Button _playPause = Ui.Round("\uE768");
     private string _artKey = "";
     private bool _refreshing;
 
@@ -850,12 +851,12 @@ public sealed class MediaScreen : Screen
         _progress.BorderThickness = new Thickness(0);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-6, 18, 0, 0) };
-        buttons.Children.Add(MediaButton("", MediaService.PreviousAsync));
-        buttons.Children.Add(MediaButton("", () => MediaService.SeekAsync(-SkipStep)));
+        buttons.Children.Add(MediaButton("\uE892", MediaService.PreviousAsync));
+        buttons.Children.Add(MediaButton("\uEB9E", () => MediaService.SeekAsync(-SkipStep)));
         _playPause.Click += async (_, _) => { await MediaService.PlayPauseAsync(); await RefreshAsync(); };
         buttons.Children.Add(_playPause);
-        buttons.Children.Add(MediaButton("", () => MediaService.SeekAsync(SkipStep)));
-        buttons.Children.Add(MediaButton("", MediaService.NextAsync));
+        buttons.Children.Add(MediaButton("\uEB9D", () => MediaService.SeekAsync(SkipStep)));
+        buttons.Children.Add(MediaButton("\uE893", MediaService.NextAsync));
 
         var info = new StackPanel { Margin = new Thickness(44, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(_title);
@@ -946,7 +947,8 @@ public sealed class MediaScreen : Screen
     private static readonly (string Id, string Name, string Glyph)[] AllTabs =
     {
         ("now", "Now playing", "\uE8D6"), ("local", "My music", "\uE8B7"), ("spotify", "Spotify", "\uE93C"),
-        ("vacuumtube", "DeckTube", "\uE714"), ("streaming", "Streaming", "\uE714")
+        ("vacuumtube", "DeckTube", "\uE714"), ("streaming", "Streaming", "\uE714"),
+        ("pcstreaming", "PC streaming", "\uE7F4") // 10.6.3: ASUS GlideX
     };
 
     /// <summary>The tabs shown: VacuumTube's only with its experiment on.</summary>
@@ -974,6 +976,7 @@ public sealed class MediaScreen : Screen
     private LocalMusicView? _local;
     private SpotifyView? _spotify;
     private VacuumTubeView? _vacuumTube;
+    private PcStreamingView? _pcStreaming;
     private string _tab = "now";
 
     /// <summary>
@@ -986,9 +989,9 @@ public sealed class MediaScreen : Screen
         SetHints(tabs + _tab switch
         {
             "local" => "{Select}  Choose      {Details}  Play / pause      {Options}  Music folder      LB / RB  Previous / next      {Back}  Back",
-            "spotify" => "{Select}  Choose      {Details}  Search      {Options}  Play / pause      LB / RB  Previous / next      {Back}  Back",
-            "vacuumtube" => "{Select}  Choose      {Back}  Back",
-            "streaming" => "{Select}  Open      {Back}  Back",
+            "spotify" => "{Select}  Choose      {Details}  Search      {Options}  More      LB / RB  Previous / next      {Back}  Back",
+            "vacuumtube" or "pcstreaming" => "{Select}  Choose      {Back}  Back",
+            "streaming" => "{Select}  Open      {Options}  Filter      {Back}  Back",
             _ => "{Select}  Choose      {Details}  Play / pause      LB / RB  Previous / next      {Back}  Back",
         });
     }
@@ -1047,6 +1050,15 @@ public sealed class MediaScreen : Screen
             _timer.Stop();
             _visualTimer.Stop();
         }
+        else if (id == "pcstreaming")
+        {
+            _pcStreaming ??= new PcStreamingView(this);
+            _ = _pcStreaming.RefreshAsync(); // installed since the last look?
+            _tabHost.Children.Add(_pcStreaming);
+            first = _pcStreaming.FirstFocus;
+            _timer.Stop();
+            _visualTimer.Stop();
+        }
         else if (id == "vacuumtube")
         {
             _vacuumTube ??= new VacuumTubeView(this);
@@ -1075,6 +1087,33 @@ public sealed class MediaScreen : Screen
         if (focus && first != null) Host.FocusSoon(first);
     }
 
+    /// <summary>A streaming service's filter, from its tile: none (as it starts), or one of the looks.</summary>
+    private async Task ChooseFilterAsync(StreamingService service)
+    {
+        string now = StreamFilters.EffectiveFor(service.Id);
+        var options = new List<(string Label, string Glyph)> { ((now.Length == 0 ? "\u2713  " : "") + "No filter", "\uE8A7") };
+        options.AddRange(StreamFilters.Looks.Select(l => ((now == l.Id ? "\u2713  " : "") + l.Name, "\uE7F4")));
+        options.Add(("More filter settings", "\uE713"));
+        int choice = await Host.AskWithIconsAsync("Filter for " + service.Name, "How " + service.Name + " looks while you watch: like an old TV, a VHS tape, black and white and more.", options.ToArray());
+        if (choice < 0) return;
+        if (choice == options.Count - 1) { Host.Push(new StreamFilterScreen()); return; }
+        StreamFilters.SetFor(service.Id, choice == 0 ? "" : StreamFilters.Looks[choice - 1].Id,
+            StreamingService.All.Select(x => x.Id).Append("decktube"));
+        if (_tab != "streaming" || _streaming == null) return;
+        _streaming.Build();
+        Button? Find(DependencyObject parent)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(parent))
+            {
+                if (child is Button { Tag: StreamingService s } b && s.Id == service.Id) return b;
+                if (child is DependencyObject d && child is not Button && Find(d) is { } found) return found;
+            }
+            return null;
+        }
+        var tile = Find(_streaming);
+        Dispatcher.BeginInvoke(new Action(() => tile?.Focus()), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     public override bool OnAction(NavAction action)
     {
         var tabs = Tabs;
@@ -1083,6 +1122,12 @@ public sealed class MediaScreen : Screen
         if (action == NavAction.RT) { ShowTab(tabs[(index + 1) % tabs.Length].Id, focus: true); UiSound.Page(); Host.Rumble(); return true; }
         if (action == NavAction.LT) { ShowTab(tabs[(index + tabs.Length - 1) % tabs.Length].Id, focus: true); UiSound.Page(); Host.Rumble(); return true; }
         var before = System.Windows.Input.Keyboard.FocusedElement;
+        // Y on a video service's tile: its filter (CRT, VHS and the rest), without a trip to Settings.
+        if (_tab == "streaming" && action == NavAction.Y && before is Button { Tag: StreamingService { Music: false } service })
+        {
+            _ = ChooseFilterAsync(service);
+            return true;
+        }
         // 9.3.5: in the sections on the left: up and down move between them, right goes back into the open one.
         if (_s2 && before is DependencyObject inNav && _tabBar.IsAncestorOf(inNav))
         {
@@ -1148,6 +1193,7 @@ public sealed class MediaScreen : Screen
         if (_tab == "local") Host.FocusSoon(_local?.FirstFocus);
         else if (_tab == "spotify") Host.FocusSoon(_spotify?.FirstFocus);
         else if (_tab == "vacuumtube") Host.FocusSoon(_vacuumTube?.FirstFocus);
+        else if (_tab == "pcstreaming") Host.FocusSoon(_pcStreaming?.FirstFocus);
         else _playPause.Focus();
     }
 
@@ -1249,9 +1295,23 @@ public sealed class MediaScreen : Screen
     }
 
     /// <summary>Brings the playing app to the front.</summary>
-    private void OpenActivePlayer()
+    private async void OpenActivePlayer()
     {
         if (_activeApp.Length == 0) return;
+        // 10.6.3: a desktop program (a browser above all): its window that's playing, not its Start menu entry, which
+        // for Edge and Chrome opens a new tab instead of the one the music is in.
+        if (!_activeApp.Contains('!'))
+        {
+            string program = System.IO.Path.GetFileNameWithoutExtension(_activeApp), playing = _title.Text ?? "";
+            bool shown = false;
+            try
+            {
+                var look = Task.Run(() => PlayerWindows.Focus(program, playing));
+                shown = await Task.WhenAny(look, Task.Delay(4000)) == look && look.Result;
+            }
+            catch (Exception) { }
+            if (shown) return;
+        }
         // Starting an app that is already open switches to it.
         if (_activeLaunchId != null && InstalledApps.Launch(_activeLaunchId)) return;
         if (_activeApp.Contains('!') && InstalledApps.Launch(_activeApp)) return;
@@ -1296,14 +1356,14 @@ public sealed class MediaScreen : Screen
                 SetPageBackdrop(null);
                 _activeApp = "";
                 _openActive.Visibility = Visibility.Collapsed;
-                _playPause.Content = "";
+                _playPause.Content = "\uE768";
                 return;
             }
 
             if (now.App != _activeApp) _ = ResolvePlayerAsync(now.App);
             _title.Text = now.Title.Length > 0 ? now.Title : "Unknown title";
             _artist.Text = now.Artist;
-            _playPause.Content = now.IsPlaying ? "" : "";
+            _playPause.Content = now.IsPlaying ? "\uE769" : "\uE768";
             if (now.Duration > TimeSpan.Zero)
             {
                 _progress.Value = now.Position.TotalSeconds / now.Duration.TotalSeconds;

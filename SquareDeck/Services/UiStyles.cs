@@ -48,7 +48,9 @@ public sealed record UiStyle
     public string? TileAnimation { get; init; }       // how the selected game stands out (Motion.TileHighlights), or null to leave yours
     /// <summary>The game-start chime the style brings (an id from UiSound.LaunchChimes), or null to leave yours.</summary>
     public string? LaunchChime { get; init; }
-    public string? Glyphs { get; init; }            // button pictures it comes with: "pixel" or "default" (null = your own choice)
+    public string? Glyphs { get; init; }            // button pictures it comes with: "pixel", "default" or "oem" (the handheld's own, where it has a set); null = your own choice
+    /// <summary>10.6.3: the startup animation the style brings (an id from MainWindow.BootAnimations, where it's offered), or null to leave yours.</summary>
+    public string? Intro { get; init; }
     public string Moving { get; init; } = "";         // a moving background (a video in Backgrounds), or "" for none  // a built-in picture behind everything (shown sharp, even with Glass) unless you pick your own
     public string[]? Backdrop { get; init; }   // gradient colors (top to bottom) behind everything when there's no wallpaper
     public string? Stroke { get; init; }       // an outline on panels, rows and tiles ("accent" = the highlight color)
@@ -400,7 +402,7 @@ public static class UiStyles
             Id = "adv-retro-windows", Name = "Retro Windows", Sounds = "pack:Windows XP", Music = "track:Recuerdos", Moving = "", Wallpaper = "",
             Description = "Like a 90s desktop: beveled gray windows and buttons, a navy title bar on pop-ups, square checkboxes for switches and a gray taskbar, on a teal desktop seen through an old CRT.",
             Light = new[] { "#C0C0C0", "#000000", "#3A3A3A", "#D4D0C8", "#BDBDBD", "#000080" }, ForceLight = true,
-            Font = "file:Windows2000XP.otf#windows 2000 and xp", TileCorner = 0, RowCorner = 0, RingThickness = 2, Buttons = "circle",
+            Font = "file:WindowsXPLike.otf#WindowsXPlike A", /* 10.7.0: the "Windows XP" font (it was "Windows 2000") */ TileCorner = 0, RowCorner = 0, RingThickness = 2, Buttons = "circle",
             HeroOpacity = 0, Footer = "taskbar", Shadow = "none", Backdrop = new[] { "#008080", "#008080" }, PageScrim = 0.2,
             Ambient = "vhs", Overlay = "scanlines",
             Mythical = true, Skin = new AdvancedSkin("retrowin"), TileAnimation = "steady", NavSounds = "pack:Windows XP"
@@ -422,6 +424,36 @@ public static class UiStyles
             Font = "file:PixelOperator16-Regular.ttf#Pixel Operator", TileCorner = 4, RowCorner = 4, RingThickness = 3, Buttons = "circle",
             HeroOpacity = 0, Footer = "bar", Shadow = "hard", Backdrop = new[] { "#B55C60", "#8E3F45" }, PageScrim = 0.35, Glyphs = "pixel",
             Overlay = "paper", Mythical = true, Skin = new AdvancedSkin("cozyplace"), TileAnimation = "jelly", NavSounds = "pack:Essential UI Soft"
+        },
+        new()
+        {
+            // 10.6.3: a tribute to the ROG brand, over the "ROG City of Gamers" live wallpaper. On an Ally it brings the
+            // handheld's own button pictures and the Armoury Crate startup animation (where that video is).
+            Id = "adv-rog", Name = "Republic of Gamers", Sounds = "pack:Cyberpunk 2077 UI", NavSounds = "pack:Cyberpunk 2077 UI", Music = "track:Cyberpunk Chill", Moving = "ROG City", Wallpaper = "",
+            Description = "A tribute to ASUS Republic of Gamers: cyberpunk red on black over the pixel-art City of Gamers. Smoked black rows and cards with cut corners and red ticks, red-rimmed buttons, pop-ups under a red header bar with hazard stripes, hexagon home buttons with a broken red rim, hexagon switches and check boxes, a red pointer and squared-off lettering. On an Ally it brings the handheld's own button pictures and the Armoury Crate startup animation.",
+            Dark = new[] { "#08050C", "#FFFFFF", "#C9A9B0", "#150B12", "#1B0D15", "#F53341" }, Mode = "dark",
+            // 10.7.0: ASUS's own ROG lettering where its file is (it stays out of the public repo and the releases, see
+            // Settings > Fonts); Chakra Petch, as before, where it isn't.
+            Font = System.IO.File.Exists(System.IO.Path.Combine(AppFonts.Folder, "ROG_Fonts_v1.5_Regular.otf"))
+                ? "file:ROG_Fonts_v1.5_Regular.otf#ROG Fonts v1.5" : "file:ChakraPetch-Regular.ttf#Chakra Petch",
+            TileCorner = 2, RowCorner = 4, RingThickness = 3, Buttons = "circle",
+            RingColors = new[] { "#F53341", "#FF7A85", "#7A1422", "#FF2E88", "#F53341" },
+            HeroOpacity = 0, Glow = true, Footer = "bar", Shadow = "hard", Overlay = "scanlines",
+            Backdrop = new[] { "#1A0612", "#050308" }, PageScrim = 0.6,
+            Glyphs = "oem", Intro = "armoury",
+            Mythical = true, Skin = new AdvancedSkin("rog"), TileAnimation = "lockon"
+        },
+        new()
+        {
+            // 10.6.3: sunset, palms and neon, over the "Leonida" live wallpaper.
+            Id = "adv-leonida", Name = "Leonida", Sounds = "soft", NavSounds = "tick", Music = "track:Es Vapour", Moving = "Leonida", Wallpaper = "",
+            Description = "Sunset over Leonida, in the spirit of Grand Theft Auto: purple-to-orange skies, palm trees and neon. Home buttons are sunset tiles with palm silhouettes and a glowing peach rim, rows are deep plum glass edged in pink and orange, pop-ups sit under a sunset header with a striped sun, and the switches and check boxes light up in the same sunset, over a live collage wallpaper.",
+            Dark = new[] { "#140A24", "#FFFFFF", "#EBC3DC", "#24123A", "#2C1646", "#FF7A8A" }, Mode = "dark",
+            Font = "file:Outfit-Regular.ttf#Outfit", TileCorner = 10, RowCorner = 12, RingThickness = 3, Buttons = "circle",
+            RingColors = new[] { "#FF60AA", "#FFCE96", "#F7A05C", "#8E3FC4", "#FF60AA" },
+            HeroOpacity = 0, Glow = true, Footer = "bar", Shadow = "soft", Overlay = "vignette",
+            Backdrop = new[] { "#58268C", "#F7A05C" }, PageScrim = 0.68,
+            Mythical = true, Skin = new AdvancedSkin("leonida"), TileAnimation = "glow"
         },
     };
 
@@ -452,8 +484,20 @@ public static class UiStyles
 
     // The Mythical order everywhere they're listed (8.5.100): these first, in this order, then the rest as they're
     // declared.
-    private static readonly string[] MythicalFirst = { "adv-axiom", "pixel-woods", "adv-meridian", "myth-tealsketch", "myth-amberglow" };
+    private static readonly string[] MythicalFirst = { "adv-rog", /* 10.6.3: first of them, so second after Switch wherever every style is listed */ "adv-axiom", "pixel-woods", "adv-meridian", "myth-tealsketch", "myth-amberglow" };
     private static readonly string[] MythicalLast = Array.Empty<string>();
+
+    /// <summary>10.6.3: a list of every style with Republic of Gamers moved to right after Switch (first, where Switch isn't in it).</summary>
+    public static List<UiStyle> SwitchThenRog(IEnumerable<UiStyle> styles)
+    {
+        var list = styles.ToList();
+        int rog = list.FindIndex(s => s.Id == "adv-rog");
+        if (rog < 0) return list;
+        var style = list[rog];
+        list.RemoveAt(rog);
+        list.Insert(list.FindIndex(s => s.Id == "switch") + 1, style);
+        return list;
+    }
 
     /// <summary>The Mythical styles in the order they're shown.</summary>
     public static List<UiStyle> MythicalInOrder() => All.Concat(Advanced).Where(s => s.Mythical).OrderBy(s =>
@@ -491,7 +535,7 @@ public static class UiStyles
 
     public static readonly (string Id, string Name, string About)[] TileSizes =
     {
-        ("style", "Default", "SquareDeck's standard size"),
+        ("style", "Default", "Small in most layouts; the standard size in Big Picture, and large in DeckStation"),
         ("small", "Small", "More games on screen"),
         ("medium", "Medium", "The usual size"),
         ("large", "Large", "Bigger art, fewer on screen"),
@@ -501,7 +545,11 @@ public static class UiStyles
     /// <summary>9.1.1: how much bigger or smaller the game art is drawn (Settings > Game art size), 1 for the standard size.</summary>
     public static double ArtSize(Settings settings) => settings.TileSize switch
     {
-        "small" => 0.82, "large" => 1.16, "custom" => Math.Clamp(settings.TileSizeCustom, 60, 150) / 100.0, _ => 1.0
+        "small" => 0.82, "large" => 1.16, "custom" => Math.Clamp(settings.TileSizeCustom, 60, 150) / 100.0,
+        // 10.6.0: "Default" is small, except in Big Picture, whose row is made for the standard size, and DeckStation,
+        // whose row of small covers is large.
+        "style" or "" or null => UiLayouts.Current switch { "bigpicture" => 1.0, "deckstation" => 1.16, _ => 0.82 },
+        _ => 1.0
     };
 
     /// <summary>The game art size in use (see <see cref="ArtSize"/>): the UI layouts size their covers and cards by it too.</summary>
@@ -530,7 +578,10 @@ public static class UiStyles
             "square" => s with { Portrait = false, Wide = false },
             "tall" => s with { Portrait = true, Wide = false },
             "wide" => s with { Portrait = false, Wide = true },
-            _ => s
+            // 10.5.0: a layout's own default shape (Big Picture and Spotlight: tall; DeckStation: square).
+            _ => UiLayouts.TallByDefault ? s with { Portrait = true, Wide = false }
+                : UiLayouts.SquareByDefault ? s with { Portrait = false, Wide = false }
+                : UiLayouts.WideByDefault ? s with { Portrait = false, Wide = true } : s
         };
         // Wide tiles are about twice as wide, so they're drawn smaller to keep a few on screen.
         ArtScale = ArtSize(settings);

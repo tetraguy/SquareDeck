@@ -300,8 +300,8 @@ public partial class MainWindow
                         switch (what)
                         {
                             case "lock": Power.Lock(); break;
-                            case "sleep": Power.Sleep(); break;
-                            case "hibernate": Power.Hibernate(); break;
+                            case "sleep": _ = SleepAsync(); break;
+                            case "hibernate": _ = SleepAsync(hibernate: true); break;
                             case "restart": Power.Restart(); break;
                             case "shutdown": Power.ShutDown(); break;
                         }
@@ -654,6 +654,7 @@ public partial class MainWindow
             await RequireWidgetUpdateAsync(installed, bundled);
             return;
         }
+        if (installed != null) await AutoWidgetFirstAsync(afterInstall: false);
 
         if (!Settings.GameBarWidget || Settings.WidgetPromptIgnored || _widgetOffered) return;
         var package = await Task.Run(WidgetInstaller.Missing);
@@ -700,6 +701,38 @@ public partial class MainWindow
     {
         var screen = new SquareDeck.Screens.WidgetInstallScreen(package, update, mandatory);
         Push(screen);
-        return await screen.Result;
+        var result = await screen.Result;
+        if (result.Ok) await AutoWidgetFirstAsync(afterInstall: true);
+        return result;
+    }
+
+    /// <summary>
+    /// SquareDeck's widget first in Game Bar's compact row, by itself: when Armoury Crate isn't installed (or you turned
+    /// this on) and another widget, or none, holds the place. Right after the widget installs it just does it (Windows
+    /// asks an administrator); at start it asks first, once, so the administrator prompt doesn't come out of nowhere.
+    /// </summary>
+    private async Task AutoWidgetFirstAsync(bool afterInstall)
+    {
+        try
+        {
+            if (!Settings.GameBarWidget || Settings.WidgetFirst == false) return;
+            if (!afterInstall && Settings.WidgetFirstTried) return;
+            var (id, ours, wanted) = await Task.Run(() => (GameBarFirst.OurId(), GameBarFirst.IsOurs(), GameBarFirst.Wanted(Settings)));
+            if (id == null || ours || !wanted) return;
+            Settings.WidgetFirstTried = true;
+            Settings.Save();
+            if (!afterInstall)
+            {
+                await WaitForQuietAsync();
+                int choice = await AskAsync("Put SquareDeck first in Game Bar?",
+                    "Game Bar's compact row starts with one widget, the one the device names. SquareDeck's widget can take that place, " +
+                    "so it's the first one there. Windows asks an administrator. You can change it in Settings > In-game menu and widget.",
+                    "Yes", "Not now");
+                if (choice != 0) return;
+            }
+            if (await GameBarFirst.SetAsync(Settings, true) == null)
+                ShowToast("GAME BAR", "SquareDeck is the first widget", "Open Game Bar to see it", "", "info", remember: false);
+        }
+        catch (Exception ex) { CrashLog.Write("Widget first", ex); }
     }
 }

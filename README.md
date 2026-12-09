@@ -138,7 +138,7 @@ Ally X and Xbox Ally X20.
 - **My Device**: a live dashboard with a battery ring, gauges for processor, graphics, temperature and fan, and cards
   for power draw, battery pace, the power limit, controller battery, memory, drives, display, network and sound.
 - **Performance overlay**: FPS, frame time, CPU / GPU use, CPU speed, RAM, power and battery, in three layouts, three
-  detail levels and six styles (FPS through the bundled PresentMon).
+  detail levels and six styles (FPS counted by SquareDeck itself, from Windows' own graphics events).
 - **In-game quick menu** over any game, Xbox mode included: live readouts, screenshot and record, volume, brightness,
   power and exit.
 - **Game Bar widget**: a companion panel inside Xbox Game Bar with cards for the running game, now playing, power (in
@@ -250,8 +250,9 @@ Ally X and Xbox Ally X20.
 |---|---|
 | Device | ASUS ROG Ally, ROG Ally X, ROG Xbox Ally, ROG Xbox Ally X or Xbox Ally X20 |
 | Windows | Windows 11 recommended. Windows 11 24H2 or later for Xbox mode. |
-| Runtime | [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) |
+| Runtime | Included (built on .NET 10, nothing to install) |
 | Browser | WebView2 Runtime (included with Windows 11) |
+| Language | English, Spanish, Portuguese (Brazil). Follows Windows; change it in Settings > System > Language. |
 
 SquareDeck runs on other Windows PCs too, but the hardware features (power, lights, buttons, fans) are made for the
 ROG Ally family.
@@ -296,10 +297,13 @@ cd SquareDeck
 dotnet run --project SquareDeck
 ```
 
-Or open `SquareDeck.sln` in Visual Studio 2022 with the ".NET desktop development" workload and press F5. The Game Bar
+This needs the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). `dotnet publish SquareDeck -c Release` makes a
+self-contained build (the runtime included) in `SquareDeck\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish`.
+
+Or open `SquareDeck.sln` in Visual Studio 2026 with the ".NET desktop development" workload and press F5. The Game Bar
 widget (`Widget/SquareDeck.Widget`) is a UWP project and also needs the "Universal Windows Platform development" workload.
 
-SquareDeck is a WPF app on .NET 8. Your settings, covers and library edits live in `%LOCALAPPDATA%\SquareDeck`.
+SquareDeck is a WPF app on .NET 10, published self-contained. Your settings, covers and library edits live in `%LOCALAPPDATA%\SquareDeck`.
 
 ## Good to know
 
@@ -324,7 +328,7 @@ More detail on every feature is in the [changelog](CHANGELOG.md).
 SquareDeck stands on the shoulders of wonderful projects and creators:
 
 - Artwork from [SteamGridDB](https://www.steamgriddb.com/)
-- FPS in the performance overlay uses [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), bundled in `SquareDeck/Tools/PresentMon`
+- FPS in the performance overlay is counted by SquareDeck itself with Windows' event tracing (the idea of reading present events comes from [PresentMon](https://github.com/GameTechDev/PresentMon); none of its code is used)
 - Power control can use [RyzenAdj](https://github.com/FlyGoat/RyzenAdj) (LGPL-3.0), bundled in `SquareDeck/Tools/RyzenAdj`
 - SquareDeck EQ uses [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), downloaded from its official
   source when you choose to install it. SquareDeck doesn't include it

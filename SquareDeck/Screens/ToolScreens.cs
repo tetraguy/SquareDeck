@@ -515,6 +515,7 @@ public sealed partial class GameProfileScreen : ListScreen
             }, subtitle: p.WidgetQuick != null ? "While it runs, Edit in the widget's Quick card changes this game's tiles" : "Starts from your usual tiles; change them with Edit in the widget while the game runs");
         }
         // AMD Adrenalin settings for this game (with Adrenaline Hook on, and AMD graphics).
+        AddAmdGraphics(p);
         if (Host.Settings.ExperimentAdrenalineHook && AdrenalineHook.HasAmdGraphics) AddAmdSection(p);
 
         AddEightRows(); // Experimental (8.0): frame cap, launch options, scripts
@@ -631,6 +632,32 @@ public sealed partial class GameProfileScreen : ListScreen
         Host.Library.Save();
         AllyControl.ProfileChanged(_game, o.Profile); // shows straight away if the game is running
         Rebuild();
+    }
+
+    /// <summary>
+    /// 10.1.0: AMD's graphics switches while this game runs: each on, off, or left as it is. What they were comes back
+    /// when the game closes. Only on a PC whose AMD driver answers, and only the ones it has.
+    /// </summary>
+    private void AddAmdGraphics(GameProfile p)
+    {
+        if (!AmdAdlx.Available) return;
+        var here = AmdGraphics.Features.Where(f => AmdAdlx.IsOn(f.Id) != null).ToList();
+        if (here.Count == 0) return;
+        AddHeader("AMD graphics while playing");
+        foreach (var feature in here)
+        {
+            var f = feature;
+            bool? own = p.Amd != null && p.Amd.TryGetValue(f.Id, out var v) ? v : null;
+            AddRow(f.Name, own == null ? "Don't change" : own.Value ? "On" : "Off", "\uE7F4", click: async () =>
+            {
+                int choice = await Host.AskAsync(f.Name, Loc.F("While {0} runs. It goes back to how it was when the game closes.", _game.Name), "Don't change", "On", "Off");
+                if (choice < 0) return;
+                var amd = Profile.Amd ?? new Dictionary<string, bool>();
+                if (choice == 0) amd.Remove(f.Id); else amd[f.Id] = choice == 1;
+                Profile.Amd = amd.Count > 0 ? amd : null;
+                Saved();
+            }, subtitle: f.About);
+        }
     }
 
     /// <summary>
@@ -1224,7 +1251,9 @@ public sealed class StoresScreen : GridScreen
             icon.Margin = new Thickness(34);
             AddTile(box, _cine ? null : s.Name, TileSize, () => OpenStore(s), s);
             // The store's own logo where SquareDeck has one; otherwise its app icon on a gradient of its colors.
-            if (StoreLogos.For(s.Name) is { } logo) { icon.Source = logo; icon.Margin = new Thickness(28); }
+            // The store app's own square icon fills the tile (Ubisoft, Rockstar, Battle.net, EA, GOG).
+            if (StoreLogos.AppTile(s.Name) is { } app) { icon.Source = app; icon.Margin = new Thickness(0); icon.Stretch = Stretch.UniformToFill; }
+            else if (StoreLogos.For(s.Name) is { } logo) { icon.Source = logo; icon.Margin = new Thickness(28); }
             else _ = LoadIconAsync(icon, box, s);
         }
 
@@ -1628,7 +1657,8 @@ public sealed class AddStoresScreen : ListScreen
         foreach (var store in _missing)
         {
             var s = store;
-            AddRow(s.Name, "Not installed", "\uE896", click: () => Install(s));
+            var picture = StoreLogos.AppTile(s.Name) is { } app ? new Image { Source = app } : null;
+            AddRow(s.Name, "Not installed", picture == null ? "\uE896" : null, picture, click: () => Install(s));
         }
     }
 
@@ -1649,6 +1679,8 @@ public sealed class AddStoresScreen : ListScreen
                 Rebuild();
             }, subtitle: cs.About);
         }
+        AddRow("Picture filters", CloudFilterScreen.Summary(), "\uE7F4", click: () => Host.Push(new CloudFilterScreen()),
+            subtitle: "CRT television, VHS tape, black and white, old film or late-night cable over a service's games");
     }
 
     private async void Install(StoreApp store)

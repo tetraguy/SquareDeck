@@ -548,17 +548,17 @@ public sealed class S2PassportScreen : S2PlayScreen
         var byStore = games.GroupBy(g => g.SourceName).Select(x => (x.Key, Hours: x.Sum(g => Labs.HoursOf(g, Host.Playtime)))).OrderByDescending(x => x.Hours).FirstOrDefault();
         var top = games.OrderByDescending(g => Labs.HoursOf(g, Host.Playtime)).FirstOrDefault();
 
-        // The passport's photo page: initials in a circle, the fields beside it, a machine-readable line under it.
+        // The passport's photo page: your picture, the fields beside it, a machine-readable line under it.
         var page = new Grid();
         page.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         page.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var photo = new Grid { Width = 150, Height = 180, Margin = new Thickness(0, 0, 26, 0), VerticalAlignment = VerticalAlignment.Top };
         photo.Children.Add(new Border { CornerRadius = new CornerRadius(14), Background = OffBrush });
-        if (top?.Cover != null) photo.Children.Add(new Border { CornerRadius = new CornerRadius(14), Opacity = 0.35, Background = new ImageBrush(top.Cover) { Stretch = Stretch.UniformToFill } });
-        var initials = Ui.Text(string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpperInvariant(w[0]))), 54, "FgBrush");
-        initials.HorizontalAlignment = HorizontalAlignment.Center;
-        initials.VerticalAlignment = VerticalAlignment.Center;
-        photo.Children.Add(initials);
+        // 10.1.0: always the picture chosen in Settings > Profile (it was the most played game's cover under your initials).
+        var face = Avatars.Build(Host.Settings.Avatar, 132);
+        face.HorizontalAlignment = HorizontalAlignment.Center;
+        face.VerticalAlignment = VerticalAlignment.Center;
+        photo.Children.Add(face);
         page.Children.Add(photo);
         var fields = new UniformGrid { Columns = 2 };
         void Field(string label, string value)

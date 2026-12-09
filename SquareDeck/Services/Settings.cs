@@ -18,6 +18,7 @@ public sealed class Settings
 
     /// <summary>Highlight / title color as #RRGGBB, "system" to follow the Windows accent color, or empty for the theme's own.</summary>
     public string AccentColor { get; set; } = "";
+    public string Language { get; set; } = "";              // "" follows Windows; otherwise a Loc.Languages code
 
     /// <summary>Highlight effect id ("" for none), its colors ("palette:id" or "#hex,#hex,…"), speed and glow.</summary>
     public string? HighlightEffect { get; set; } = HighlightEffects.SwitchEffect;
@@ -33,8 +34,12 @@ public sealed class Settings
     /// <summary>"preset:N" for a built-in picture, or the path of a custom image.</summary>
     public string Avatar { get; set; } = "preset:0";
 
-    /// <summary>Blurred artwork of the highlighted game behind the home row (off with the Switch style, which starts out without it).</summary>
-    public bool HeroBackgrounds { get; set; }
+    /// <summary>Blurred artwork of the highlighted game behind the home row. On to start with, the Switch style included (10.8.3).</summary>
+    public bool HeroBackgrounds { get; set; } = true;
+    /// <summary>10.8.3: the Switch style got the artwork behind Home switched on once (it used to start without it).</summary>
+    public bool HeroOnSwitch1083 { get; set; }
+    /// <summary>10.6.2: the artwork behind Home slowly zooms in, as in Steam Big Picture. Off to start with.</summary>
+    public bool HeroZoom { get; set; }
 
     /// <summary>8.5.29: the hero background set once to off for the Switch style, its default.</summary>
     public bool HeroOff8529 { get; set; }
@@ -55,9 +60,11 @@ public sealed class Settings
     public int WallpaperBlur { get; set; }                  // still wallpaper blur radius (same levels as the moving background)
     public string UiFont { get; set; } = "style";           // app-wide font, or "style" for the UI style's own
     public string TileArt { get; set; } = "style";          // home row art: style | square | tall | wide
-    public string TileSize { get; set; } = "style";         // home row size: style | small | medium | large | custom
+    public string TileSize { get; set; } = "style";         // home row size: style | small | medium | large | custom (10.6.0: "style" is small, standard in Big Picture)
     /// <summary>9.1.1: Game art size > Custom, in percent of the standard size (60 to 150).</summary>
     public int TileSizeCustom { get; set; } = 100;
+    /// <summary>10.7.0: a game art size still on the old default (Medium) was moved to Default once.</summary>
+    public bool TileSizeDefault1070 { get; set; }
     // The choices of home button style, button shelf and footer were removed in 6.4.1 (theming is being rebuilt).
     // Kept so older settings files load; always "style" (the UI style's own) and no longer read.
     public string NavButtonStyle { get; set; } = "style";
@@ -70,6 +77,12 @@ public sealed class Settings
     public bool GameBarWidget { get; set; } = true;
     /// <summary>The widget package version SquareDeck last tried to install by itself (so a declined prompt isn't repeated).</summary>
     public string WidgetInstallTried { get; set; } = "";
+    /// <summary>SquareDeck's widget first in Game Bar's compact row: null follows Armoury Crate (first only when it isn't installed).</summary>
+    public bool? WidgetFirst { get; set; }
+    /// <summary>The widget Windows named there before SquareDeck's (the device maker's), put back when this is turned off.</summary>
+    public string WidgetFirstPrevious { get; set; } = "";
+    /// <summary>SquareDeck offered once to take the first place by itself.</summary>
+    public bool WidgetFirstTried { get; set; }
     /// <summary>"Don't ask again" on the start-up offer to install the Game Bar widget.</summary>
     public bool WidgetPromptIgnored { get; set; }
     /// <summary>The Game Bar widget's colors: "squaredeck" (teal), "style" (the UI style's highlight color) or "game" (the running game's art).</summary>
@@ -91,7 +104,7 @@ public sealed class Settings
     };
     /// <summary>The widget's cards that show, in order (Power always shows).</summary>
     public List<string>? WidgetSections { get; set; } = new(WidgetSectionIds);
-    public static readonly string[] WidgetSectionIds = { "game", "live", "ally", "launch", "favorites", "quick" };
+    public static readonly string[] WidgetSectionIds = { "game", "live", "ally", "launch", "favorites", "resume", "quick" };
     public bool WidgetCards917 { get; set; } // 9.0.17: Launch and Favorites joined the cards that can be hidden (on to start with)
     /// <summary>The widget's Close game button (two presses) on the game card.</summary>
     public bool WidgetCloseGame { get; set; } = true;
@@ -138,9 +151,15 @@ public sealed class Settings
     /// <summary>9.0.20: the companion playground left Experimental (on once, with a switch).</summary>
     public bool LabsGraduated9020 { get; set; }
     public bool QuickResumeOn1001 { get; set; }
+    /// <summary>The widget's Quick Resume card was switched on once (it's on by default now).</summary>
+    public bool WidgetResumeCardOn { get; set; }
+    /// <summary>The widget's TDP look was set to the mini dial once (the default now).</summary>
+    public bool WidgetMiniDialOn { get; set; }
     /// <summary>9.2.7: "Trailers in SquareDeck" has been turned on once (it's the default now).</summary>
     public bool TrailersOn927 { get; set; }
     public bool StreamFxOff930 { get; set; }
+    /// <summary>10.6.3: the streaming service filters were switched off once more (no filter anywhere until you choose one).</summary>
+    public bool StreamFxOff1063 { get; set; }
     public bool NavSwitch2_903 { get; set; }
     public bool PlayerStats913 { get; set; }  // 9.0.13: Player stats on game details is on by default
     /// <summary>Explorer's sidebar is open (L1 or F1 folds it away).</summary>
@@ -265,6 +284,8 @@ public sealed class Settings
     /// <summary>Controller rumble strength, 0 (off) to 100. -1 means "not set yet" (older settings files).</summary>
     public int RumbleStrength { get; set; } = -1;
     public bool Rumble917 { get; set; } // 9.0.17: interface rumble on by default
+    /// <summary>10.8.1: a vibration strength still on the old default (60%) was lowered to the new one (20%) once.</summary>
+    public bool Rumble1081 { get; set; }
 
     /// <summary>Silence Windows notification pop-ups while a game is running.</summary>
     public bool DoNotDisturb { get; set; }
@@ -287,6 +308,8 @@ public sealed class Settings
     public string QuickMenuSide { get; set; } = "left";
     /// <summary>9.0.21: the quick menu takes the focus (and so the controller) from the game while it's open.</summary>
     public bool QuickMenuFocus { get; set; } = true;
+    /// <summary>No longer used (10.6.2: View on Home always opens quick settings; B on the running game's tile quits or suspends it); kept so saved settings still read.</summary>
+    public bool HomeViewQuick { get; set; } = true;
 
     /// <summary>Tint the highlight to match the highlighted game's cover.</summary>
     public bool GameAccent { get; set; }
@@ -394,10 +417,20 @@ public sealed class Settings
     public string SkippedVersion { get; set; } = "";
 
     /// <summary>What shows after the home screen has been idle: "off", "gradient" or "heroes".</summary>
-    public string Screensaver { get; set; } = "off";
+    public string Screensaver { get; set; } = "heroes"; // 10.6.3: on by default, as the game artwork slideshow
 
-    /// <summary>Idle minutes before the screen saver starts.</summary>
-    public int ScreensaverMinutes { get; set; } = 5;
+    /// <summary>Idle minutes before the screen saver starts (on battery, and plugged in too unless that has its own).</summary>
+    public int ScreensaverMinutes { get; set; } = 2; // 10.6.3: 2 minutes on battery
+
+    /// <summary>10.1.0: idle minutes before the screen saver starts while plugged in (0 = the same as on battery).</summary>
+    public int ScreensaverPluggedMinutes { get; set; } = 5; // 10.6.3: 5 minutes plugged in
+
+    /// <summary>10.6.3: the screen saver was switched on once for settings saved before it was on by default.</summary>
+    public bool ScreensaverOn1063 { get; set; }
+
+    /// <summary>The idle minutes that count right now: plugged in's own when it has one and the charger is connected.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int ScreensaverMinutesNow => Math.Max(1, ScreensaverPluggedMinutes > 0 && Battery.IsPluggedIn() ? ScreensaverPluggedMinutes : ScreensaverMinutes);
 
     /// <summary>Optional round buttons on the home screen.</summary>
     public bool ShowBrowserButton { get; set; } = true;
@@ -463,6 +496,14 @@ public sealed class Settings
 
     /// <summary>Closing animation: "logo", "fade", "shrink", "curtain" or "tv".</summary>
     public string ExitStyle { get; set; } = "logo";
+    /// <summary>10.7.0: the animation before the device sleeps (MainWindow.SleepAnimations; "off" for none).</summary>
+    public string SleepAnimation { get; set; } = "crt";
+    /// <summary>10.7.0: what the Ally's stick lights do while an update downloads (LightFx.UpdateEffects; "off" for nothing).</summary>
+    public string UpdateLightFx { get; set; } = "progress";
+    /// <summary>10.7.0: adaptive hibernation (Services/AdaptiveHibernate.cs): off by default, it changes a Windows power setting.</summary>
+    public bool AdaptiveHibernate { get; set; }
+    /// <summary>Windows' own "Hibernate after" on battery (minutes) from before adaptive hibernation was turned on; -1 for none kept.</summary>
+    public int AdaptiveHibernateSaved { get; set; } = -1;
 
     /// <summary>Layout shape: "16:9", "16:10", or "auto" to follow the screen.</summary>
     public string AspectRatio { get; set; } = "16:9";
@@ -508,6 +549,8 @@ public sealed class Settings
     public string AllyLightSpeed { get; set; } = "medium";
     /// <summary>2, 5, 10, 30, 60 or 100 (percent).</summary>
     public int AllyLightPercent { get; set; } = 100;
+    /// <summary>10.6.3: the thumbstick lights are as bright as the screen (off by default).</summary>
+    public bool AllyLightSyncScreen { get; set; }
     /// <summary>The lights pulse red when the battery is low (whatever they're set to).</summary>
     public bool AllyLowBatteryFlash { get; set; } = true;
     /// <summary>The lights react: a gold sweep for an achievement, a green double pulse when a download or update finishes (8.5.49, off).</summary>
@@ -532,6 +575,9 @@ public sealed class Settings
     public bool AllyLightAwakePlugged { get; set; } = true;
     /// <summary>On battery, the rings go dark after a minute without input (and come back at the next touch).</summary>
     public bool AllyLightBatteryIdleOff { get; set; }
+    /// <summary>10.6.0: the stick lights play a short animation when the charger is connected (off unless turned on).</summary>
+    public bool AllyChargeFx { get; set; }
+    public string AllyChargeFxKind { get; set; } = "charge-fill";
     /// <summary>The rings light while it sleeps.</summary>
     public bool AllyLightSleep { get; set; }
     /// <summary>The Xbox button's light (ROG Xbox Ally): "" (leave), "on" or "off".</summary>
@@ -607,6 +653,8 @@ public sealed class Settings
     public Dictionary<string, string> LabValues { get; set; } = new();
     /// <summary>Adrenaline Hook: add new games from the library to AMD Software by themselves.</summary>
     public bool AdrenalineAutoHook { get; set; }
+    /// <summary>10.6.3: a notification when Adrenaline Hook adds a game by itself.</summary>
+    public bool AdrenalineAutoNotify { get; set; } = true;
 
     /// <summary>The update screen's moving background (an id from SilentUpdate.Looks; "random" = a different one each time).
     /// Building blocks to start with (9.1.27; a different one each time before).</summary>
@@ -717,7 +765,9 @@ public sealed class Settings
     public bool DetailsGradient { get; set; } = true;
 
     /// <summary>Switch style: the game's hero artwork, blurred, behind the card at the top of the details page (instead of the plain card color).</summary>
-    public bool DetailsCardHero { get; set; }
+    public bool DetailsCardHero { get; set; } = true;
+    /// <summary>The hero background behind the details card turned on once for everyone, when it became the default.</summary>
+    public bool DetailsHeroOn1004 { get; set; }
 
     /// <summary>Show the game's logo artwork instead of its name at the top of the details page.</summary>
     public bool DetailsLogo { get; set; } = true;
@@ -870,10 +920,18 @@ public sealed class Settings
                         if (s.CloudIntro is null or "random") s.CloudIntro = "switch2"; // the Switch 2 animation is the new default
                         s.CloudIntro8533 = true;
                     }
-                    if (!s.HeroOff8529)
+                    if (!s.DetailsHeroOn1004)
                     {
-                        if (s.UiStyle == "switch") s.HeroBackgrounds = false;
-                        s.HeroOff8529 = true;
+                        s.DetailsCardHero = true; // the new default; it can be turned off again in Settings
+                        s.DetailsHeroOn1004 = true;
+                    }
+                    s.HeroOff8529 = true; // 8.5.29 turned the artwork off for the Switch style once; 10.8.3 starts with it on
+                    // 10.8.3: the Switch style shows the game's artwork behind Home by default (it looked bland without).
+                    // Switched on once, unless a live wallpaper or a wallpaper is what's behind Home.
+                    if (!s.HeroOnSwitch1083)
+                    {
+                        if (s.UiStyle == "switch" && (s.DynamicBackground ?? "").Length == 0 && (s.Wallpaper ?? "").Length == 0) s.HeroBackgrounds = true;
+                        s.HeroOnSwitch1083 = true;
                     }
                     if (!s.PageCycle8516)
                     {
@@ -943,6 +1001,12 @@ public sealed class Settings
                         foreach (var id in new[] { "launch", "favorites" }) if (!s.WidgetSections.Contains(id)) s.WidgetSections.Add(id);
                         s.WidgetCards917 = true;
                     }
+                    // The Quick Resume card is on by default (switched on once; it only shows while a game is suspended).
+                    if (!s.WidgetResumeCardOn)
+                    {
+                        if (!s.WidgetSections.Contains("resume")) s.WidgetSections.Add("resume");
+                        s.WidgetResumeCardOn = true;
+                    }
                     s.SpotifyClientId ??= "";
                     s.MusicService ??= "youtube";
                     s.SpotifyToken ??= "";
@@ -964,21 +1028,51 @@ public sealed class Settings
                     s.PreviousHomeApp ??= "";
                     s.MenuMusic ??= "";
                     s.SkippedVersion ??= "";
-                    s.Screensaver ??= "off";
-                    if (s.ScreensaverMinutes < 1) s.ScreensaverMinutes = 5;
+                    s.Screensaver ??= "heroes";
+                    if (s.ScreensaverMinutes < 1) s.ScreensaverMinutes = 2;
+                    // 10.6.3: on by default (the game artwork slideshow, after 2 minutes on battery and 5 plugged in). Settings saved
+                    // before that with the screen saver never set up (off, at the old times) get the new default once; a screen
+                    // saver or times you chose yourself are left alone.
+                    // 10.7.0: "Default" game art size is small in Cinema (and most layouts), but settings saved before 10.6.0 still
+                    // hold the old default, Medium, which kept Cinema's covers at the larger size. Those move to Default once; Small,
+                    // Large and Custom are choices and stay.
+                    if (!s.TileSizeDefault1070)
+                    {
+                        if (s.TileSize == "medium") s.TileSize = "style";
+                        s.TileSizeDefault1070 = true;
+                    }
+                    if (!s.ScreensaverOn1063)
+                    {
+                        if (s.Screensaver == "off" && s.ScreensaverMinutes == 5 && s.ScreensaverPluggedMinutes == 0)
+                        {
+                            s.Screensaver = "heroes";
+                            s.ScreensaverMinutes = 2;
+                            s.ScreensaverPluggedMinutes = 5;
+                        }
+                        s.ScreensaverOn1063 = true;
+                    }
                     s.BrowserHome ??= "https://www.google.com";
                     s.BrowserSearch ??= "google";
                     if (s.BrowserZoom < 50 || s.BrowserZoom > 300) s.BrowserZoom = 125;
                     s.ExitStyle ??= "logo";
+                    s.SleepAnimation ??= "crt";
+                    s.UpdateLightFx ??= "progress";
                     s.AspectRatio ??= "16:9";
                     s.SetupDone ??= true;                                   // an existing user: don't run first-time setup
-                    if (s.RumbleStrength < 0) s.RumbleStrength = s.Vibration ? 60 : 0;
+                    if (s.RumbleStrength < 0) s.RumbleStrength = s.Vibration ? 20 : 0;
                     if (!s.Rumble917)
                     {
                         // 9.0.17: the controller's little buzzes in the interface are on by default (Settings > Controller turns them off).
-                        if (s.RumbleStrength <= 0) s.RumbleStrength = 60;
+                        if (s.RumbleStrength <= 0) s.RumbleStrength = 20;
                         s.RumbleOnButtons = true;
                         s.Rumble917 = true;
+                    }
+                    // 10.8.1: the default strength is 20% (60% was a little strong while moving around). A strength still at
+                    // the old default moves once; one you set yourself, and off, stay.
+                    if (!s.Rumble1081)
+                    {
+                        if (s.RumbleStrength == 60) s.RumbleStrength = 20;
+                        s.Rumble1081 = true;
                     }
                     s.LaunchChimeFile ??= "";
                     s.SoundSet ??= "classic";
@@ -1000,7 +1094,7 @@ public sealed class Settings
         {
             // Corrupt settings file: fall back to defaults.
         }
-        return new Settings { ThemeMode = "system", SetupDone = false, RumbleStrength = 60, Rumble917 = true };
+        return new Settings { ThemeMode = "system", SetupDone = false, RumbleStrength = 20, Rumble917 = true, Rumble1081 = true };
     }
 
     public void Save()
@@ -1054,7 +1148,8 @@ public sealed class SavedTheme
     /// <summary>Copies this look into the settings (the caller applies and saves).</summary>
     public void ApplyTo(Settings s)
     {
-        s.UiStyle = UiStyles.Find(UiStyle).Id; s.ThemeMode = ThemeMode; // a theme saved with a removed style uses Switch s.ThemePalette = ThemePalette; s.AccentColor = AccentColor;
+        s.UiStyle = UiStyles.Find(UiStyle).Id; s.ThemeMode = ThemeMode; // a theme saved with a removed style uses Switch
+        s.ThemePalette = ThemePalette; s.AccentColor = AccentColor; // 10.6.0: these two had ended up inside the note above, and were never applied
         s.Wallpaper = Wallpaper; s.DynamicBackground = DynamicBackground; s.DynamicBlur = DynamicBlur; s.TileCorner = TileCorner;
         s.SoundSet = SoundSet; s.SoundFolder = SoundFolder; s.MenuMusic = MenuMusic; s.GlyphLook = GlyphLook; s.HeroBackgrounds = HeroBackgrounds;
     }

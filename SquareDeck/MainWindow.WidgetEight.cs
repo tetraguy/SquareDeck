@@ -44,8 +44,9 @@ public partial class MainWindow
         if (!sections.Contains("launch")) on.Remove("wapps");
         if (!sections.Contains("favorites")) on.Remove("wfavorites");
         state["labs"] = new JsonArray(on.Select(x => (JsonNode)x).ToArray());
-        // 9.4.3: the Quick Resume card, with the setting on and the card turned on in Widget cards (off to start with).
-        if (QuickResume.On && sections.Contains("resume"))
+        // 9.4.3: the Quick Resume card, with the setting on and the card turned on in Widget cards (on to start with).
+        // 10.7.0: and only while a game is suspended: with none, the card isn't shown at all (it was an empty card).
+        if (QuickResume.On && sections.Contains("resume") && QuickResume.Games.Any())
             state["qrkey"] = string.Join("|", QuickResume.Games.Select(e => e.Key));
         if (on.Count == 0) return;
         if (Labs.On("ws2"))
@@ -68,10 +69,16 @@ public partial class MainWindow
         string? order = preset?["order"]?.GetValue<string>() ?? (key != null && Labs.On("wgameaware") ? NullIfEmpty(Labs.Get("w.order:" + key)) : null) ?? NullIfEmpty(Labs.Get("w.order"));
         string? hidden = preset?["hidden"]?.GetValue<string>() ?? (key != null && Labs.On("wgameaware") && Labs.Has("w.hidden:" + key) ? Labs.Get("w.hidden:" + key) : null) ?? Labs.Get("w.hidden");
         string? live = preset?["live"]?.GetValue<string>() ?? (key != null && Labs.On("wgameaware") ? NullIfEmpty(Labs.Get("w.live:" + key)) : null) ?? NullIfEmpty(Labs.Get("w.live"));
-        if (Labs.On("wcards") || Labs.On("wgameaware") || Labs.On("wpresets"))
+        // 10.7.0: while a game is suspended, the Quick Resume card sits right above the Power card, whatever order the
+        // cards are in otherwise (so the layout is sent then even with the card-order features off, in the usual order).
+        bool ownOrder = Labs.On("wcards") || Labs.On("wgameaware") || Labs.On("wpresets");
+        bool resumeShown = state.ContainsKey("qrkey");
+        if (ownOrder || resumeShown)
         {
-            var ids = (order ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Where(WidgetCardIds.Contains).ToList();
+            var ids = (ownOrder ? order ?? "" : "").Split(',', StringSplitOptions.RemoveEmptyEntries).Where(WidgetCardIds.Contains).ToList();
             foreach (var id in WidgetCardIds) if (!ids.Contains(id)) ids.Add(id);
+            if (resumeShown && ids.Contains("power") && ids.Remove("resume")) ids.Insert(ids.IndexOf("power"), "resume");
+            if (!ownOrder) hidden = ""; // cards hidden in the editor stay hidden only while that feature is on, as before
             state["layout"] = new JsonObject
             {
                 ["order"] = new JsonArray(ids.Select(x => (JsonNode)x).ToArray()),
@@ -89,7 +96,7 @@ public partial class MainWindow
         }
         if (Labs.On("wautotdp"))
             state["autotdp"] = new JsonObject { ["on"] = _autoTdpOn, ["target"] = _autoTdpTarget, ["status"] = _autoTdpStatus };
-        if (Labs.On("wpowerlook")) state["powerlook"] = Labs.Has("w.powerlook") ? Labs.Get("w.powerlook") : "dial";
+        if (Labs.On("wpowerlook")) state["powerlook"] = Labs.Has("w.powerlook") ? Labs.Get("w.powerlook") : "mini";
         if (Labs.On("wthermal")) state["templimit"] = Settings.TdpTempLimit > 0 ? Settings.TdpTempLimit : 95;
         if (Labs.On("wnotes") && key != null) state["notes"] = Library.Find(key)?.Notes ?? "";
         if (Labs.On("wfavorites"))
@@ -262,7 +269,7 @@ public partial class MainWindow
         if (!_autoTdpOn || !Labs.On("wautotdp")) { if (_autoTdpCounting) StopAutoTdp(); return; }
         if (running == null) { _autoTdpStatus = "Waiting for a game"; return; }
         if (!TdpControl.Ready || TdpControl.Chip is not { } chip) { _autoTdpStatus = "Needs TDP control (Settings > Power)"; return; }
-        if (!FrameCounter.Available) { _autoTdpStatus = "Needs the frame counter (Settings > Performance overlay)"; return; }
+        if (!FrameCounter.Ready) { _autoTdpStatus = "Needs the frame counter (Settings > Performance overlay)"; return; }
         if (!_autoTdpCounting)
         {
             _autoTdpCounting = true;
@@ -275,7 +282,7 @@ public partial class MainWindow
                 _autoTdpAt = DateTime.UtcNow; // give it a moment before judging
             }
         }
-        FrameCounter.Retry(); // PresentMon quit or wasn't allowed at first: try again now and then
+        FrameCounter.Retry(); // nothing counting yet: try again now and then
         // Paused by SquareDeck: no frames to judge, so leave the power where it is.
         if (IsSuspended(running)) { _autoTdpSteady = 0; _autoTdpAt = DateTime.UtcNow; return; }
         var (pid, _) = PerfOverlay.ForegroundApp();

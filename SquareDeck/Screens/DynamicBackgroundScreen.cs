@@ -8,7 +8,7 @@ namespace SquareDeck.Screens;
 
 /// <summary>
 /// Settings > Appearance > Moving background: the bundled videos as tiles (the highlighted one plays), Off,
-/// your own videos (added from here, kept in SquareDeck's data folder), and how strongly to blur it.
+/// your own videos (added from here, or downloaded from MoeWalls, kept in SquareDeck's data folder), and how strongly to blur it.
 /// Changes apply straight away, behind this page too.
 /// </summary>
 public sealed class DynamicBackgroundScreen : GridScreen
@@ -24,13 +24,47 @@ public sealed class DynamicBackgroundScreen : GridScreen
     public static string UserFolder => Path.Combine(Settings.DataDir, "backgrounds");
     private static readonly string[] VideoTypes = { ".mp4", ".m4v", ".mov", ".wmv", ".avi", ".mkv", ".webm" };
 
-    public DynamicBackgroundScreen() : base("Moving background", "{Select}  Use this      {Options}  Remove your video      {Back}  Back")
+    private static bool CanDelete(Button b) => b.DataContext is string id && id.StartsWith("mine:");
+
+    // The Delete hint shows only while a tile that can be deleted is selected (or under the pointer).
+    private const string PlainHints = "{Select}  Use this      {Back}  Back", DeleteHints = "{Select}  Use this      {Options}  Delete      {Back}  Back";
+    private bool _deleteShown;
+
+    private void WatchForDelete()
     {
+        void Show(object? over)
+        {
+            bool can = false;
+            for (var d = over as DependencyObject; d != null && !can; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            {
+                if (d is Button b) { can = CanDelete(b); break; }
+            }
+            if (can == _deleteShown) return;
+            _deleteShown = can;
+            SetHints(can ? DeleteHints : PlainHints);
+        }
+        GotKeyboardFocus += (_, e) => Show(e.NewFocus);
+        MouseMove += (_, e) => Show(e.OriginalSource is DependencyObject d && IsOverButton(d) ? e.OriginalSource : System.Windows.Input.Keyboard.FocusedElement);
+    }
+
+    private static bool IsOverButton(DependencyObject d)
+    {
+        for (; d != null; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is Button) return true;
+        return false;
+    }
+
+    public DynamicBackgroundScreen() : base("Moving background", PlainHints)
+    {
+        WatchForDelete();
         _preview.MediaEnded += (_, _) => { _preview.Position = TimeSpan.Zero; _preview.Play(); };
         if (Switch2Pages.ThemePages) UseSwitch2Grid("Moving background", "\uE714"); // the Switch style: video tiles with the rimmed highlight
     }
 
     public override void OnShown() => Build();
+
+    /// <summary>Back from MoeWalls (or a pop-up): what was downloaded meanwhile is in the list.</summary>
+    public override void OnResumed() => Build();
 
     /// <summary>A section title: the bar-and-name kind with the Switch style.</summary>
     private static UIElement Heading(string text) => Switch2Pages.ThemePages ? Switch2Settings.Header(text) : Ui.Header(text);
@@ -90,6 +124,10 @@ public sealed class DynamicBackgroundScreen : GridScreen
         var mine = new WrapPanel();
         var add = AddTile(GlyphFace("\uE710", "Add a video"), "Add your own…", W, () => _ = ImportAsync(), into: mine);
         add.DataContext = "add";
+        // MoeWalls: a site of live wallpapers; what you download there lands here, ready to use.
+        var moe = AddTile(MoeWallsFace(), "Download more live wallpapers from MoeWalls", W,
+            () => Host.Push(StoreWebScreen.Open(StoreWebScreen.MoeWalls)), into: mine);
+        moe.DataContext = "moewalls";
         foreach (var file in UserVideos())
         {
             string path = file;
@@ -186,6 +224,27 @@ public sealed class DynamicBackgroundScreen : GridScreen
         Build();
     }
 
+    /// <summary>The MoeWalls tile: its logo on the site's own dark grey (the "MOE" in it is white).</summary>
+    private static Grid MoeWallsFace()
+    {
+        var grid = new Grid { Width = W, Height = H, ClipToBounds = true, Clip = new RectangleGeometry(new Rect(0, 0, W, H), 12, 12) };
+        grid.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(0x23, 0x26, 0x2C)) });
+        var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        string logo = Path.Combine(AppContext.BaseDirectory, "StoreLogos", "moewalls-wordmark.png");
+        if (File.Exists(logo) && ImageLoader.FromFile(logo, 444) is { } picture)
+            stack.Children.Add(new Image { Source = picture, Width = 190, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center });
+        else
+            stack.Children.Add(new TextBlock { Text = "MoeWalls", FontSize = 30, FontWeight = FontWeights.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
+        var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
+        var glyph = new TextBlock { Text = "\uE896", FontFamily = Ui.IconFont, FontSize = 14, VerticalAlignment = VerticalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x8C, 0xC6, 0x3F)), Margin = new Thickness(0, 0, 8, 0) };
+        line.Children.Add(glyph);
+        line.Children.Add(new TextBlock { Text = "Live wallpapers", FontSize = 14, Foreground = new SolidColorBrush(Color.FromRgb(0xC8, 0xCC, 0xD2)), VerticalAlignment = VerticalAlignment.Center });
+        stack.Children.Add(line);
+        grid.Children.Add(stack);
+        return grid;
+    }
+
     private static Grid GlyphFace(string glyph, string label)
     {
         var grid = new Grid { Width = W, Height = H, ClipToBounds = true, Clip = new RectangleGeometry(new Rect(0, 0, W, H), 12, 12) };
@@ -227,7 +286,7 @@ public sealed class DynamicBackgroundScreen : GridScreen
         }
         else
         {
-            var icon = Ui.Text("", 40, "SubtleBrush");
+            var icon = Ui.Text("\uE711", 40, "SubtleBrush");
             icon.FontFamily = Ui.IconFont;
             icon.HorizontalAlignment = HorizontalAlignment.Center;
             icon.VerticalAlignment = VerticalAlignment.Center;

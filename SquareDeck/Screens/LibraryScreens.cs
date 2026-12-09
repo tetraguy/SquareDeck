@@ -1525,10 +1525,10 @@ public sealed partial class DetailsScreen : Screen
         int inCollections = Host.Library.Collections.Count(c => c.Games.Contains(_game.Key));
         Pill("\uE8F1", inCollections == 0 ? "Collections" : $"Collections ({inCollections})",
             inCollections == 0 ? "Add to a collection" : $"In {inCollections} {(inCollections == 1 ? "collection" : "collections")}", () => _ = CollectionsAsync());
+        if (_details is { Trailers.Count: > 0 }) Pill("\uE714", "Trailer", "Watch the trailer", WatchTrailer);
         // Experimental: Game Genie, questions and answers about the game by Google Gemini.
         if (Labs.On("gamegenie") && _game.IsGame)
             Pill("", Ask.Button, Ask.UseCompanion ? "Questions and answers about this game, found by " + CompanionArt.Name : "Questions and answers about this game, by Game Genie", () => Host.Push(new GameGenieScreen(_game, _details, _wiki)), wand: true);
-        if (_details is { Trailers.Count: > 0 }) Pill("\uE714", "Trailer", "Watch the trailer", WatchTrailer);
         Pill("\uE734", "Notebook", "Notebook, rating and status", () => Host.Push(new GameNotesScreen(_game)));
         if (_storeId > 0) Pill("\uE719", "Store", _game.IsSteam ? "Open the Steam store page" : "Open its page on the Steam store", () => ProcessUtil.Open("steam://store/" + _storeId));
         if (_wiki?.Url is { Length: > 0 } wikiUrl) Pill("\uE774", "Wikipedia", "Read the full article", () => Host.Push(BrowserScreen.Open(Host, wikiUrl)));
@@ -1701,6 +1701,16 @@ public sealed partial class DetailsScreen : Screen
         if (minutes >= 1) Stat("\uE823", minutes < 60 ? $"{minutes:0} min" : $"{minutes / 60:0.#} h", "Time played");
         var last = _game.LastPlayed ?? (_game.RecentAt.Year > 2000 ? _game.RecentAt : null);
         if (last is DateTime played) Stat("\uE787", Ui.Ago(played), "Last played");
+        // The last session SquareDeck measured: how long, and what the frame rate, battery and heat did.
+        if (SessionLog.For(_game.Key).FirstOrDefault() is { } session)
+        {
+            string length = session.Minutes < 60 ? $"{session.Minutes:0} min" : $"{(int)(session.Minutes / 60)} h {(int)(session.Minutes % 60)} m";
+            var facts = SessionLog.Facts(session);
+            Stat("\uE916", length, "Last session  \u00B7  " + (facts.Count > 0 ? string.Join("  \u00B7  ", facts) : Ui.Ago(session.Start)));
+        }
+        // Where its saves are kept: Steam Cloud, the Xbox account, or only this device.
+        if (CloudSaves.For(_game, _details) is { } saves)
+            Stat(saves.Safe ? "\uE753" : "\uE7BA", saves.Value, "Saves  \u00B7  " + saves.Detail);
         if (_progress is { Total: > 0 } p)
             Stat("\uE734", $"{p.Unlocked} / {p.Total}", $"Achievements  ·  {100.0 * p.Unlocked / p.Total:0}%", (double)p.Unlocked / p.Total);
         else if (_details is { AchievementTotal: > 0 })
@@ -3283,7 +3293,7 @@ public sealed partial class LibraryScreen : Screen
     // ---------------------------------------------------------------- collections
 
     /// <summary>Icons a collection can use instead of a picture.</summary>
-    private static readonly (string Name, string Glyph)[] CollectionIcons =
+    internal static readonly (string Name, string Glyph)[] CollectionIcons =
     {
         ("Folder", "\uE8F1"), ("Star", "\uE734"), ("Heart", "\uEB52"), ("Controller", "\uE7FC"), ("Trophy", "\uE7C1"),
         ("People (co-op)", "\uE716"), ("Clock (backlog)", "\uE823"), ("Flag (finished)", "\uE7C1"), ("Globe (online)", "\uE774"),
@@ -4391,7 +4401,8 @@ public sealed class AddCustomGameScreen : ListScreen
     {
         AddHeader("Game");
         AddRow("Title", _title.Length > 0 ? _title : "Not set", "\uE8AC", click: EditTitle);
-        AddRow("Game program", _program.Length > 0 ? Path.GetFileName(_program) : "Not set", "\uE7FC", click: ChooseProgram);
+        AddRow("Game program", _program.Length > 0 ? Path.GetFileName(_program) : "Not set", "\uE7FC", click: ChooseProgram,
+            subtitle: "A program (.exe), a shortcut or link (.lnk, .url) or a script (.bat, .cmd)");
 
         AddHeader("Square image (1:1)");
         AddRow("Custom: choose an image file…", glyph: "\uE8E5", click: ChooseImageFile);

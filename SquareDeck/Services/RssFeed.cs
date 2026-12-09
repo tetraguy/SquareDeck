@@ -16,6 +16,7 @@ public static class RssFeed
     public const string Eurogamer = "https://www.eurogamer.net/feed";
     public const string NintendoLife = "https://www.nintendolife.com/feeds/latest";
     public const string XboxWire = "https://news.xbox.com/en-us/feed/";
+    public const string RogAllyLife = "https://rogallylife.com/feed/"; // 10.0.3: WordPress feed, shown on an ROG Ally
 
     // One connection for every feed and refresh (a new one each time left sockets waiting to close).
     private static readonly HttpClient Http = MakeClient();

@@ -60,7 +60,7 @@ public sealed partial class ExplorerScreen
             int index = i;
             bool current = i == _tabIndex;
             var row = new DockPanel { Margin = new Thickness(12, 0, 6, 0) };
-            var glyph = Ui.Text(RecycleBin.Is(tab.Folder) ? "" : tab.Folder == null ? "" : "", 14, current ? "AccentBrush" : "SubtleBrush");
+            var glyph = Ui.Text(RecycleBin.Is(tab.Folder) ? "\uE74D" : tab.Folder == null ? "\uE7F8" : "\uE8B7", 14, current ? "AccentBrush" : "SubtleBrush");
             glyph.FontFamily = Ui.IconFont;
             glyph.VerticalAlignment = VerticalAlignment.Center;
             glyph.Margin = new Thickness(0, 0, 8, 0);
@@ -71,7 +71,7 @@ public sealed partial class ExplorerScreen
                 var close = new Button
                 {
                     Style = Ui.StyleOf("BareButton"), Focusable = false, Width = 26, Height = 26, Margin = new Thickness(6, 0, 0, 0), ToolTip = "Close tab",
-                    Content = new TextBlock { Text = "", FontFamily = Ui.IconFont, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                    Content = new TextBlock { Text = "\uE711", FontFamily = Ui.IconFont, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
                 };
                 ((TextBlock)close.Content).SetResourceReference(TextBlock.ForegroundProperty, "SubtleBrush");
                 close.Click += (_, e) => { e.Handled = true; CloseTab(index); };
@@ -108,7 +108,7 @@ public sealed partial class ExplorerScreen
             var add = new Button
             {
                 Style = Ui.StyleOf("BareButton"), Focusable = true, Width = 40, Height = 40, ToolTip = "New tab (Ctrl+T)",
-                Content = new TextBlock { Text = "", FontFamily = Ui.IconFont, FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                Content = new TextBlock { Text = "\uE710", FontFamily = Ui.IconFont, FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
             };
             ((TextBlock)add.Content).SetResourceReference(TextBlock.ForegroundProperty, "FgBrush");
             add.Click += (_, _) => NewTab(_folder);
@@ -326,8 +326,8 @@ public sealed partial class ExplorerScreen
         {
             string folder = other.Folder!;
             var paths = targets.Select(t => t.Path).ToList();
-            actions.Add(($"Move to the \"{TabName(folder)}\" tab", "", () => RunAsync("Moving…", () => FileOps.Transfer(paths, folder, true, CancellationToken.None))));
-            actions.Add(($"Copy to the \"{TabName(folder)}\" tab", "", () => RunAsync("Copying…", () => FileOps.Transfer(paths, folder, false, CancellationToken.None))));
+            actions.Add(($"Move to the \"{TabName(folder)}\" tab", "\uE8DE", () => RunAsync("Moving…", () => FileOps.Transfer(paths, folder, true, CancellationToken.None))));
+            actions.Add(($"Copy to the \"{TabName(folder)}\" tab", "\uE8C8", () => RunAsync("Copying…", () => FileOps.Transfer(paths, folder, false, CancellationToken.None))));
         }
     }
 
@@ -355,13 +355,13 @@ public sealed partial class ExplorerScreen
         {
             var paths = targets.Select(t => t.Path).ToList();
             string what = targets.Count == 1 ? targets[0].Name : $"{targets.Count} items";
-            actions.Add(("Restore", "", () => RunAsync("Restoring…", () => RecycleBin.Restore(paths))));
-            actions.Add(("Delete for good", "", async () =>
+            actions.Add(("Restore", "\uE777", () => RunAsync("Restoring…", () => RecycleBin.Restore(paths))));
+            actions.Add(("Delete for good", "\uE74D", async () =>
             {
                 if (await Host.AskAsync("Delete " + what + " for good?", "This can't be undone.", "Cancel", "Delete") != 1) return;
                 await RunAsync("Deleting…", () => RecycleBin.DeleteForever(paths));
             }));
-            actions.Add((_checked.Contains(targets[0].Path) && targets.Count == 1 ? "Unselect" : "Select", "", () => { foreach (var t in targets) ToggleCheck(t); return Task.CompletedTask; }));
+            actions.Add((_checked.Contains(targets[0].Path) && targets.Count == 1 ? "Unselect" : "Select", "\uE73A", () => { foreach (var t in targets) ToggleCheck(t); return Task.CompletedTask; }));
         }
         AddRecycleMenu(actions);
         string title = targets.Count == 1 ? targets[0].Name : targets.Count > 1 ? $"{targets.Count} items selected" : "Recycle Bin";
@@ -373,11 +373,17 @@ public sealed partial class ExplorerScreen
     {
         if (_entries.Count == 0) return;
         var all = _entries.Select(e => e.Path).ToList();
-        actions.Add(("Restore everything", "", () => RunAsync("Restoring…", () => RecycleBin.Restore(all))));
-        actions.Add(("Empty the Recycle Bin", "", async () =>
-        {
-            if (await Host.AskAsync("Empty the Recycle Bin?", $"{_entries.Count:N0} items are deleted for good. This can't be undone.", "Cancel", "Empty") != 1) return;
-            await RunAsync("Emptying…", RecycleBin.Empty);
-        }));
+        actions.Add(("Restore everything", "\uE777", () => RunAsync("Restoring…", () => RecycleBin.Restore(all))));
+        actions.Add(("Empty the Recycle Bin", "\uE74D", EmptyRecycleBinAsync));
+    }
+
+    /// <summary>Empties the Recycle Bin after asking (its Actions menu, and View while you're in it).</summary>
+    private async Task EmptyRecycleBinAsync()
+    {
+        if (!RecycleBin.Is(_folder) || _entries.Count == 0) return;
+        string count = _entries.Count == 1 ? "1 item is" : $"{_entries.Count:N0} items are";
+        if (await Host.AskAsync("Empty the Recycle Bin?", count + " deleted for good. This can't be undone.", "Cancel", "Empty") != 1) return;
+        await RunAsync("Emptying…", RecycleBin.Empty);
+        UpdatePasteHint();
     }
 }

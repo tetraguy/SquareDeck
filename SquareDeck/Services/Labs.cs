@@ -51,7 +51,7 @@ public static partial class Labs
         new("recomp", "Recomp Zone", "Native PC versions of console games, rebuilt from their code: browse, install, update and play them (from the recomplauncher.com list), on the Stores page", "\uE7FC", Stores),
         new("freegames", "Free games tracker", "Epic, Prime Gaming and Steam giveaways in one place, on the Stores page", "\uE719", Stores),
         new("leaderboard", "Friends leaderboard", "Hours played recently by you and your Steam friends, and the games you share", "\uE716", Stores),
-        new("uilayout", "UI layout", "Arrange the whole app another way: Cinema besides Classic. Home, the Game library, Settings, Stores, Multimedia, Captures and the other pages all follow", "\uE8A1", Looks),
+        new("uilayout", "Home UI layout", "Arrange the home screen another way: Big Picture, Katana, Shelf and the others besides Classic", "\uE8A1", Looks),
         new("settingsview", "Settings view style", "Choose from five layouts for the Settings page: single column, wide, side drawer, two panes or tiles", "\uE8A9", Looks),
         new("styleschedule", "Style schedule", "A different style for mornings and nights or weekends, or a random Advanced style each day", "\uE823", Looks),
         new("wallpaperengine", "Wallpaper Engine import", "Use a Wallpaper Engine video wallpaper you own as the moving background", "\uE91B", Looks),
@@ -302,12 +302,32 @@ public static partial class Labs
             settings.QuickResumeOn1001 = true;
             settings.Save();
         }
+        // The widget's Power card shows the TDP as the mini dial by default: set once, for anyone who hasn't picked a
+        // look of their own (a look already chosen, the full dial included, is kept).
+        if (!settings.WidgetMiniDialOn)
+        {
+            if (!Has("w.powerlook"))
+            {
+                Put("w.powerlook", "mini");
+                if (!settings.Labs.Contains("wpowerlook")) settings.Labs.Add("wpowerlook");
+            }
+            settings.WidgetMiniDialOn = true;
+            settings.Save();
+        }
         // 9.3.0: Streaming service filters are off by default (off once; the switch stays in Settings, with a look for
         // each service).
         if (!settings.StreamFxOff930)
         {
             settings.Labs.Remove("streamfx");
             settings.StreamFxOff930 = true;
+            settings.Save();
+        }
+        // 10.6.3: and once more: DeckTube, Netflix and the rest start with no filter. Each service's own page (and
+        // DeckTube's settings) has the choice.
+        if (!settings.StreamFxOff1063)
+        {
+            settings.Labs.Remove("streamfx");
+            settings.StreamFxOff1063 = true;
             settings.Save();
         }
         // 9.2.7: trailers play in SquareDeck by default (on once; its switch stays in Settings).

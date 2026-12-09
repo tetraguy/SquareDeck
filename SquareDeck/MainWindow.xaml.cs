@@ -36,7 +36,8 @@ public partial class MainWindow : Window
     private readonly Game _libraryTile = new() { Kind = ItemKind.LibraryTile, Name = "Game library", OriginalName = "Game library" };
 
     /// <summary>How many recent games the home row shows before the "Game library" tile.</summary>
-    private const int HomeGameCount = 10;
+    /// <summary>How many recent games Home shows. 10.6.0: fifteen in the Shelf layout, so the shelf looks full.</summary>
+    private static int HomeGameCount => UiLayouts.Current == "shelf" ? 15 : 10;
     private readonly Dictionary<int, DateTime> _stoppedAt = new();
     private readonly HashSet<int> _stoppedByUs = new();     // Steam games we closed; see PollRunning
 
@@ -180,8 +181,22 @@ public partial class MainWindow : Window
             // The greeting by the profile picture, once the intro has cleared.
             if (Settings.WelcomeMessage)
             {
-                var greet = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Settings.StartupIntro ? 2600 : 700) };
-                greet.Tick += (_, _) => { greet.Stop(); if (Settings.SetupDone == true) ShowWelcome(); };
+                // 10.7.0: it waits for the startup animation to be gone from the screen (whatever its length: a built-in
+                // one, the Armoury Crate video or your own video, plus the second it now stays), then half a second more
+                // for Home to settle. It used to go by a fixed time and could come and go behind the animation.
+                var started = DateTime.UtcNow;
+                DateTime? clear = null;
+                var greet = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+                greet.Tick += (_, _) =>
+                {
+                    var now = DateTime.UtcNow;
+                    bool waited = (now - started).TotalSeconds > 60; // never held back for good
+                    if (IntroLayer.Children.Count > 0 && !waited) { clear = null; return; }
+                    clear ??= now;
+                    if ((now - clear.Value).TotalMilliseconds < 500 || (now - started).TotalMilliseconds < 700) return;
+                    greet.Stop();
+                    if (Settings.SetupDone == true) ShowWelcome();
+                };
                 greet.Start();
             }
             // After a silent update: say whether it worked.

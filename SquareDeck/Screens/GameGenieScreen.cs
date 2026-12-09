@@ -261,7 +261,7 @@ public sealed class GameGenieScreen : Screen
             Show(keep: true);
         }
         catch (OperationCanceledException) { }
-        catch (GameGenie.GenieException ex) { _writing = null; ShowProblem(ex.Message); }
+        catch (GameGenie.GenieException ex) { _writing = null; ShowProblem(ex.Message, ex.KeyProblem); }
         catch (Exception ex) { _writing = null; CrashLog.Write("Game Genie", ex); ShowProblem("Something went wrong: " + ex.Message); }
         finally { _busy = false; _writing = null; }
     }
@@ -532,9 +532,16 @@ public sealed class GameGenieScreen : Screen
         if (_sheet == null) { _summary.Text = ""; _facts.Children.Clear(); }
     }
 
-    private void ShowProblem(string message)
+    private void ShowProblem(string message, bool keyProblem = false)
     {
-        if (_sheet != null) { Show(); Host.ShowToast("Game Genie", Ask.Who + " couldn't answer", message, "", "info"); return; }
+        if (_sheet != null)
+        {
+            Show();
+            // 10.7.0: the key ran out (or was refused): say so and offer a key of your own, instead of only a notice.
+            if (keyProblem) _ = OfferOwnKeyAsync(message);
+            else Host.ShowToast("Game Genie", Ask.Who + " couldn't answer", message, "", "info");
+            return;
+        }
         _list.Children.Clear();
         var t = Ui.Text(message, 18, "FgBrush");
         t.TextWrapping = TextWrapping.Wrap;
@@ -545,7 +552,81 @@ public sealed class GameGenieScreen : Screen
         retry.Margin = new Thickness(0, 0, 0, 10);
         retry.Click += (_, _) => _ = MakeAsync();
         _list.Children.Add(retry);
+        if (keyProblem)
+        {
+            var own = Ui.PanelButton("\uE8D7", "Use my own Gemini key");
+            own.HorizontalAlignment = HorizontalAlignment.Left;
+            own.Margin = new Thickness(0, 0, 0, 10);
+            own.Click += (_, _) => _ = UseOwnKeyAsync();
+            _list.Children.Add(own);
+        }
         FocusLater(retry);
+    }
+
+    // ---------------------------------------------------------------- your own Gemini key (10.7.0)
+
+    private bool _keyPageOpen;   // Google's key page was opened from here: ask for the key when you come back
+    private bool _keyAsking;
+
+    /// <summary>The Genie couldn't answer because of its key, with answers already on the page: ask what to do.</summary>
+    private async Task OfferOwnKeyAsync(string message)
+    {
+        if (_keyAsking) return;
+        _keyAsking = true;
+        int choice;
+        try
+        {
+            choice = await Host.AskAsync(Ask.Who + " couldn't answer",
+                message + " You can keep going with a Gemini API key of your own: Google gives one out free with a Google account.", "Not now", "Use my own key");
+        }
+        finally { _keyAsking = false; }
+        if (choice == 1) await UseOwnKeyAsync();
+    }
+
+    /// <summary>
+    /// Your own key: Google's page for making one opens in SquareDeck's browser; coming back, the key is asked for (one
+    /// you copied there is offered, without showing it). The key itself is never put on the screen.
+    /// </summary>
+    private async Task UseOwnKeyAsync()
+    {
+        int choice = await Host.AskAsync("Use your own Gemini key",
+            "Google AI Studio opens here. Sign in with your Google account, choose \"Create API key\" and copy the key. Then press Back to return, and SquareDeck asks for it.",
+            "Open Google AI Studio", "I already have a key", "Cancel");
+        if (choice == 0)
+        {
+            _keyPageOpen = true;
+            Host.Push(StoreWebScreen.Open(new StoreWebScreen.KeyStore("Google AI Studio", GameGenie.KeyPage, "\uE8D7", Hosts: "google.com")));
+        }
+        else if (choice == 1) await EnterOwnKeyAsync();
+    }
+
+    public override void OnResumed()
+    {
+        base.OnResumed();
+        if (!_keyPageOpen) return;
+        _keyPageOpen = false;
+        _ = EnterOwnKeyAsync();
+    }
+
+    private async Task EnterOwnKeyAsync()
+    {
+        string copied = "";
+        try { if (System.Windows.Clipboard.ContainsText()) copied = System.Windows.Clipboard.GetText().Trim(); } catch (Exception) { }
+        string? key = null;
+        if (GameGenie.LooksLikeKey(copied))
+        {
+            int use = await Host.AskAsync("Use the key you copied?", "There's a Gemini API key on the clipboard (ending in " + copied[^4..] + ").", "Use it", "Type another", "Cancel");
+            if (use == 0) key = copied;
+            else if (use != 1) return;
+        }
+        if (key == null)
+        {
+            key = (await Host.PromptAsync("Gemini API key", "Paste or type the key from Google AI Studio. It's kept on this device only.", "", "Save"))?.Trim();
+            if (string.IsNullOrEmpty(key)) return;
+        }
+        GameGenie.UseOwnKey(key);
+        Host.ShowToast("Game Genie", "Your own key is in use", "Change it any time in Settings > Library and stores > Service keys.", "", "success", remember: false);
+        if (_sheet == null) await MakeAsync(); // the page that couldn't be made: try it again with the new key
     }
 
     // ---------------------------------------------------------------- asking
@@ -563,7 +644,7 @@ public sealed class GameGenieScreen : Screen
             Show(answer);
         }
         catch (OperationCanceledException) { }
-        catch (GameGenie.GenieException ex) { ShowProblem(ex.Message); }
+        catch (GameGenie.GenieException ex) { ShowProblem(ex.Message, ex.KeyProblem); }
         catch (Exception ex) { CrashLog.Write("Game Genie", ex); ShowProblem("Something went wrong: " + ex.Message); }
         finally { _busy = false; }
     }
@@ -588,7 +669,7 @@ public sealed class GameGenieScreen : Screen
             if (more.Count == 0) Host.ShowToast("Game Genie", "No new questions this time", "Try again in a moment.", "", "info");
         }
         catch (OperationCanceledException) { }
-        catch (GameGenie.GenieException ex) { _arriving = null; ShowProblem(ex.Message); }
+        catch (GameGenie.GenieException ex) { _arriving = null; ShowProblem(ex.Message, ex.KeyProblem); }
         catch (Exception ex) { _arriving = null; CrashLog.Write("Game Genie", ex); ShowProblem("Something went wrong: " + ex.Message); }
         finally { _busy = false; _arriving = null; }
     }

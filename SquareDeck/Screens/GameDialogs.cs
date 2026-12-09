@@ -749,7 +749,7 @@ public sealed class GameUpdateScreen : Screen
     public override void OnShown()
     {
         // Already downloading? Follow it straight away.
-        if (_game.UpdateText.StartsWith("Updating", StringComparison.Ordinal)) _poll.Start();
+        if (_game.UpdateTextRaw.StartsWith("Updating", StringComparison.Ordinal)) _poll.Start();
     }
 
     public override void OnResumed() => _first.Focus();

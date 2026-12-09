@@ -379,7 +379,7 @@ public sealed class OnboardingScreen : Screen
     private FrameworkElement LayoutPage()
     {
         var (page, body) = Page("Layout", "How Home and the rest of SquareDeck are arranged. Every layout has the same things in it: your games, " +
-                                          "their details, the buttons and the status icons, just in different places. The Game library, Settings and the other pages follow it.");
+                                          "their details, the buttons and the status icons, just in different places. The Game library has its own layout, chosen under it.");
         var wrap = new WrapPanel();
         string current = UiLayouts.Current;
         foreach (var layout in UiLayouts.All)
@@ -396,7 +396,28 @@ public sealed class OnboardingScreen : Screen
             }, "layout:" + l.Id, l.About));
         }
         body.Children.Add(wrap);
-        body.Children.Add(Note("Classic is the layout SquareDeck has always had. Change it any time in Settings > Home screen > UI layout."));
+        body.Children.Add(Note("Classic is the layout SquareDeck has always had. Change it any time in Settings > Home screen > Home UI layout."));
+
+        // 10.6.2: the Game library's layout too (Default, Big Picture or Desktop), with the same small drawings as in Settings.
+        body.Children.Add(Section("Game library"));
+        var library = new WrapPanel();
+        string libraryNow = UiLayouts.LibraryDesign;
+        foreach (var design in UiLayouts.LibraryDesigns)
+        {
+            var d = design;
+            // (Only one card on the page can be "the current one" for where the highlight starts: the home layout's.)
+            var card = Card(LibraryUiLayoutScreen.Preview(d.Id), 236, 133, d.Name, d.Id == libraryNow, () =>
+            {
+                if (d.Id == UiLayouts.LibraryDesign) return;
+                UiSound.Select();
+                UiLayouts.LibraryDesign = d.Id;
+                Go(_step, keep: true);
+            }, "library:" + d.Id, d.About);
+            card.Tag = "library:" + d.Id;
+            library.Children.Add(card);
+        }
+        body.Children.Add(library);
+        body.Children.Add(Note("How the Game library is arranged. Default is the one SquareDeck has always had. Change it any time in Settings > Themes > Library UI layout."));
         return page;
     }
 
@@ -598,6 +619,16 @@ public sealed class OnboardingScreen : Screen
         var restore = Ui.PanelButton("\uE74E", "Restore from a backup");
         restore.Click += (_, _) => Host.Push(new BackupScreen());
         row.Children.Add(restore);
+        // 10.1.0: the language, now that SquareDeck speaks more than one (only when there's one to choose).
+        if (Loc.Available.Length > 1)
+        {
+            var language = Ui.PanelButton("\uE774", Loc.NativeName(Loc.Current));
+            Loc.SetKeep(language, true);
+            language.Margin = new Thickness(10, 0, 0, 0);
+            language.ToolTip = "Language";
+            language.Click += (_, _) => _ = ChooseLanguageAsync();
+            row.Children.Add(language);
+        }
         column.Children.Add(row);
         var note = Ui.Text("Everything here can be changed later in Settings, and this setup can be run again from Settings > Updates, backup and reset.", 14, "SubtleBrush");
         note.HorizontalAlignment = HorizontalAlignment.Center;
@@ -611,6 +642,27 @@ public sealed class OnboardingScreen : Screen
         _helloIndex = 0;
         _helloTimer.Start();
         return grid;
+    }
+
+    /// <summary>
+    /// SquareDeck's language, from the first page. It restarts to change (setup isn't finished yet, so it opens here
+    /// again, in the new language).
+    /// </summary>
+    private async Task ChooseLanguageAsync()
+    {
+        var s = Host.Settings;
+        var langs = Loc.Available;
+        var options = new List<string> { Loc.F("Automatic ({0})", Loc.NativeName(Loc.Detected)) };
+        options.AddRange(langs.Select(l => l.Native));
+        int choice = await Host.AskAsync("Language", "SquareDeck restarts to change its language, and setup starts again in it.", options.ToArray());
+        if (choice < 0) return;
+        string code = choice == 0 ? "" : langs[choice - 1].Code;
+        if (code == s.Language) return;
+        s.Language = code;
+        Host.SaveEverything();
+        if ((code.Length == 0 ? Loc.Detected : code) == Loc.Current) return;
+        if (await Host.AskAsync("Restart SquareDeck?", "The new language shows after SquareDeck restarts.", "Restart now", "Later") == 0)
+            Host.RestartWithoutSaving(); // everything was just saved
     }
 
     /// <summary>The greeting changes language: the old word lifts away and the next rises into place.</summary>
@@ -745,6 +797,25 @@ public sealed class OnboardingScreen : Screen
         row.Children.Add(hi);
         preview.Child = row;
         body.Children.Add(preview);
+
+        // 10.8.1: the animated pictures first, as on Settings > Profile (they were missing here).
+        body.Children.Add(Section("Animated"));
+        var moving = Wrap(940);
+        for (int i = 0; i < AnimatedAvatars.All.Length; i++)
+        {
+            string id = "anim:" + i;
+            bool chosen = s.Avatar == id;
+            var face = new Grid();
+            face.Children.Add(Avatars.Build(id, 84));
+            if (chosen) face.Children.Add(Tick(26, new Thickness(0, -4, -4, 0)));
+            var b = Ui.Tile(face);
+            b.Margin = new Thickness(0, 0, 6, 6);
+            b.Tag = chosen ? "current" : "avatar:anim" + i;
+            b.Click += (_, _) => { s.Avatar = id; s.Save(); Host.ApplyAvatar(); Go(_step, keep: true); };
+            moving.Children.Add(b);
+        }
+        body.Children.Add(moving);
+        body.Children.Add(Section("Pictures"));
 
         var pictures = Wrap(940);
         for (int i = 0; i < 16; i++)
@@ -911,10 +982,51 @@ public sealed class OnboardingScreen : Screen
 
     // ================================================================ home screen
 
+    /// <summary>
+    /// 10.8.1: five of your covers as a small home row, in the game art (square, tall or rectangle), cover shape and
+    /// pose chosen so far. Drawn again each time something on the page is picked.
+    /// </summary>
+    private FrameworkElement HomeRowPreview()
+    {
+        var s = Host.Settings;
+        string art = s.TileArt is "square" or "tall" or "wide" ? s.TileArt
+            : UiLayouts.TallByDefault ? "tall" : UiLayouts.WideByDefault ? "wide" : "square"; // "Default": what the layout uses
+        (double w, double h) = art switch { "tall" => (88.0, 132.0), "wide" => (196.0, 92.0), _ => (116.0, 116.0) };
+        bool styled = CoverStyles.On;
+        var look = CoverStyles.Read("home");
+        var covers = Host.AllGames.Where(g => g.IsGame && !g.UsesIcon).Select(g => g.Cover).OfType<BitmapSource>().Take(5).ToList();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Height = 132 + 44, Margin = new Thickness(6, 0, 0, 10) };
+        for (int i = 0; i < 5; i++)
+        {
+            FrameworkElement tile;
+            if (covers.Count > 0) tile = new Image { Source = covers[i % covers.Count], Stretch = Stretch.UniformToFill, Width = w, Height = h };
+            else
+            {
+                var block = new Border { Width = w, Height = h, Opacity = 1 - i * 0.14 };
+                block.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+                tile = block;
+            }
+            tile.Clip = (styled ? CoverStyles.Outline(look.Shape, w, h, 12) : null) ?? new RectangleGeometry(new Rect(0, 0, w, h), 12, 12);
+            // The clip is on the picture; the pose turns a holder round it, so the corners aren't cut by the turn.
+            var holder = new Grid { Width = w, Height = h, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0), RenderTransformOrigin = new Point(0.5, 0.5) };
+            holder.Children.Add(tile);
+            if (styled && look.Pose != "flat")
+            {
+                try { if (CoverStyles.PoseFor(look, i, -1) is { } pose) holder.RenderTransform = pose; } catch (Exception) { }
+            }
+            row.Children.Add(holder);
+        }
+        return row;
+    }
+
     private FrameworkElement HomePage()
     {
         var s = Host.Settings;
         var (page, body) = Page("Your home screen", "How your games look on the home row, and what's behind them.");
+
+        // 10.8.1: the home row as it will look, from your own covers: it changes with every choice below (choosing
+        // tall or rectangle art, or how the covers sit, used to change nothing you could see on this page).
+        body.Children.Add(HomeRowPreview());
 
         // Game art: square covers, tall posters or wide headers.
         body.Children.Add(Section("Game art"));
@@ -1246,6 +1358,33 @@ public sealed class OnboardingScreen : Screen
                     await Host.InstallWidgetWithScreenAsync(bundled, update: installed != null);
                 }));
         }
+        // 10.1.0: SquareDeck's widget where Armoury Crate's Command Center sits (one administrator prompt).
+        if (installed != null && GameBarFirst.OurId() != null)
+        {
+            bool first = GameBarFirst.IsOurs();
+            play.Children.Add(Action("\uE8D0", "First widget in Game Bar", "SquareDeck's widget at the start of Game Bar's compact row. Windows asks an administrator.",
+                first ? "On" : "Off", first, async () =>
+                {
+                    string? problem = null;
+                    await Host.RunBusyAsync(!first ? "Putting SquareDeck first in Game Bar" : "Putting the first widget back", async () => problem = await GameBarFirst.SetAsync(s, !first));
+                    if (problem != null) { await Host.AskAsync("Couldn't change the first widget", problem, "OK"); return; }
+                    s.WidgetFirst = !first;
+                    s.WidgetFirstTried = true;
+                    s.Save();
+                }));
+        }
+        // 10.1.0: FPS in the performance overlay needs one administrator prompt, once: offered here, so the overlay just works later.
+        {
+            bool ready = FrameCounter.Ready;
+            play.Children.Add(Action("\uE7EF", "Frame counter", "FPS and 1% lows in the performance overlay, counted by SquareDeck itself. Set up once; Windows asks an administrator.",
+                ready ? "Ready" : "Set up", ready, async () =>
+                {
+                    if (ready) return;
+                    string? error = null;
+                    await Host.RunBusyAsync("Setting up the frame counter", async () => error = await FrameCounter.SetUpAsync());
+                    if (error != null) await Host.AskAsync("Frame counter", "It didn't work: " + error, "OK");
+                }));
+        }
         play.Children.Add(Toggle("\uE8EC", "Sale alerts", "A notification when a game on your Steam wishlist goes on sale.", s.SaleAlerts, () => s.SaleAlerts = !s.SaleAlerts));
         body.Children.Add(play);
 
@@ -1265,6 +1404,10 @@ public sealed class OnboardingScreen : Screen
         comfort.Children.Add(Toggle("\uE916", "Reduce motion", "Calmer: fewer animations and moving effects.", s.ReduceMotion, () => { s.ReduceMotion = !s.ReduceMotion; Host.ApplySettings(); }));
         body.Children.Add(comfort);
         body.Children.Add(Note("Larger text, high contrast and the rest of accessibility are in Settings > Accessibility."));
+
+        body.Children.Add(Section("Your privacy"));
+        body.Children.Add(Note("SquareDeck doesn't collect anything, doesn't track you and shares nothing with its developer. What you set up here stays on this PC. " +
+                               "The whole of it is in Settings > Privacy."));
         return page;
     }
 
@@ -1293,10 +1436,12 @@ public sealed class OnboardingScreen : Screen
             b.Click += (_, _) => Go(IndexOf(step));
             chips.Children.Add(b);
         }
+        if (Loc.Available.Length > 1) Chosen("\uE774", "Language", Loc.NativeName(Loc.Current), "hello");
         if (Handheld.IsHandheld)
             Chosen("\uE781", "Lights", StyleLights.On ? "Match the UI style" : AllyControl.LightModes.FirstOrDefault(m => m.Id == s.AllyLights).Name ?? "As they are", "device");
         Chosen("\uE790", "Style", UiStyles.Current.Name, "look");
         if (UiLayouts.Available) Chosen("\uE8A1", "Layout", UiLayouts.CurrentLayout.Name, "layout");
+        if (UiLayouts.Available) Chosen("\uE8F1", "Game library", UiLayouts.LibraryDesigns.First(x => x.Id == UiLayouts.LibraryDesign).Name, "layout"); // 10.6.2
         Chosen("\uE767", "Sound", !s.UiSounds ? "Silent" : s.NavSoundSet.Length > 0 ? UiSound.SetName(s.NavSoundSet) : UiSound.SetName(s.SoundSet), "sound");
         Chosen("\uE8D6", "Music", BackgroundMusic.NameOf(s.MenuMusic), "sound");
         Chosen("\uE80F", "Covers", CoverStyles.On ? CoverStyles.Shapes.FirstOrDefault(x => x.Id == CoverStyles.Read("home").Shape).Name ?? "Rounded" : "Rounded", "home");
@@ -1356,6 +1501,10 @@ public sealed class OnboardingScreen : Screen
         Place("\uE7F4", "Recomp Zone", "Native PC ports of console classics, installed in a press.");
         Place("\uE7FC", "Retro Lounge", "Your retro games with shaders, bezels and box art.");
         Place("\uE790", "Style gallery", "Every style previewed live, in Settings > Themes.");
+        Place("\uE8F1", "Collections", "Your own shelves of games, in the Game library.");
+        Place("\uE8D6", "Media", "Spotify, your music, streaming services and your captures.");
+        Place("\uE91B", "More wallpapers and music", "Download live wallpapers, wallpapers and background music from the pickers.");
+        Place("\uE9D9", "Performance overlay", "FPS, power and temperatures over your game, your way.");
         body.Children.Add(places);
 
         if (!Theme.ReduceMotion) page.Loaded += (_, _) => Confetti(page);

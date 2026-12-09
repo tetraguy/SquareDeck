@@ -435,6 +435,7 @@ public sealed class Gamepad
             {
                 foreach (var (left, right, ms) in steps)
                 {
+                    NoteRumble(Math.Max(left, right) / 100.0 * level, ms);
                     var v = new XInputVibration { LeftMotor = Scale(left), RightMotor = Scale(right) };
                     XInputSetState(index, ref v);
                     await Task.Delay(ms).ConfigureAwait(false);
@@ -450,6 +451,18 @@ public sealed class Gamepad
         });
     }
 
+    private static double _rumbleLevel;
+    private static long _rumbleUntil;
+
+    private static void NoteRumble(double level, int milliseconds)
+    {
+        Volatile.Write(ref _rumbleLevel, Math.Clamp(level, 0, 1));
+        Volatile.Write(ref _rumbleUntil, Environment.TickCount64 + Math.Max(milliseconds, 60));
+    }
+
+    /// <summary>10.1.0: how hard SquareDeck itself is shaking the controller right now, 0 to 1 (the Earthquake lights follow it).</summary>
+    public static double RumbleNow => Environment.TickCount64 <= Volatile.Read(ref _rumbleUntil) ? Volatile.Read(ref _rumbleLevel) : 0;
+
     /// <summary>A short, light rumble on the controller last seen by <see cref="Poll"/>.</summary>
     /// <param name="percent">Strength, 1 to 100.</param>
     public void Pulse(int milliseconds = 45, int percent = 60)
@@ -458,6 +471,7 @@ public sealed class Gamepad
         // Squared so the low end of the slider is gentle; 60 lands on the original strength.
         double level = Math.Clamp(percent, 1, 100) / 100.0;
         ushort strength = (ushort)(65535 * level * level * 0.6);
+        NoteRumble(level, milliseconds);
         int token = Interlocked.Increment(ref _rumbleToken);
         uint index = _index;
         // Timed away from the screen's own thread (see Taps): a busy page can't hold the motors on.

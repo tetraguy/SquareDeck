@@ -110,7 +110,7 @@ public partial class MainWindow
         all.AddRange(game.OtherStores);
         var options = all.Select(g =>
         {
-            string store = g.IsSteam ? "Steam" : g.Source == "Epic" ? "Epic Games" : g.Subtitle == "Game Pass" ? "Xbox (PC Game Pass)" : "Xbox";
+            string store = g.IsSteam ? "Steam" : g.Source == "Epic" ? "Epic Games" : g.SubtitleRaw == "Game Pass" ? "Xbox (PC Game Pass)" : "Xbox";
             string glyph = g.IsSteam ? "\uE7FC" : g.Source == "Epic" ? "\uE719" : "\uE990";
             return ($"Install from {store}", glyph);
         }).ToArray();

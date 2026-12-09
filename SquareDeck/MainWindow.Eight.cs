@@ -119,6 +119,8 @@ public partial class MainWindow
     /// <summary>At start: a cap left behind by a SquareDeck that closed mid-game (saved on disk) is lifted.</summary>
     private void LiftCapFromLastTime()
     {
+        // 10.1.0: and the AMD switches a game's profile changed.
+        if (Labs.Get("amdbefore").Length > 0 && !AllGames.Any(g => g.IsRunning)) _ = Task.Run(AmdGraphics.Restore);
         string saved = Labs.Get("capbefore");
         if (saved.Length == 0 || AllGames.Any(g => g.IsRunning)) return;
         var parts = saved.Split('|');

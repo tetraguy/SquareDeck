@@ -56,7 +56,7 @@ public sealed partial class SettingsScreen
                 {
                     new("mode", "Operating Mode", "Silent, Performance or Turbo, and SquareDeck's own TDP limit on top"),
                     new("stats", "System Stats", "Live readings, and how each game does on battery"),
-                    new("gpu", "GPU Settings", "Memory assigned to the graphics"),
+                    new("gpu", "GPU Settings", "Memory assigned to the graphics, and AMD's Radeon features"),
                     new("cpu", "CPU Settings", "CPU boost, speed, energy preference, cores and the Windows power mode"),
                     new("fans", "Fans", "Fan curves, your own curve, and the fans now"),
                     new("advanced", "Advanced", "The TDP helper (RyzenAdj)"),
@@ -99,6 +99,11 @@ public sealed partial class SettingsScreen
                 new("devices", "Devices", "\uE772", "Other controllers, Bluetooth devices and the Game Bar widget", new AllyTab[]
                 {
                     new("devices", "Devices", "Other controllers, Bluetooth devices and the Game Bar widget"),
+                }),
+                // 10.6.3: ASUS's own account page, opened inside SquareDeck (its tile opens it straight away).
+                new("account", "My ASUS Account", "\uE77B", "Sign in to your ASUS account: registered products, warranty and rewards", new AllyTab[]
+                {
+                    new("account", "My ASUS Account", "Sign in to your ASUS account: registered products, warranty and rewards"),
                 }),
             };
         }
@@ -157,6 +162,10 @@ public sealed partial class SettingsScreen
         if (tab != null && info.Tabs.Any(t => t.Id == tab)) return tab;
         return info.Tabs.FirstOrDefault(t => t.Id == "lighting")?.Id ?? info.Tabs[0].Id;
     }
+
+    /// <summary>10.6.3: ASUS's account sign-in page in SquareDeck's own browser page (it keeps you signed in, like the stores).</summary>
+    public const string AsusAccountUrl = "https://account.asus.com/us/loginform.aspx";
+    private static Screen AsusAccountPage() => StoreWebScreen.Open(new StoreWebScreen.KeyStore("My ASUS Account", AsusAccountUrl, "\uE77B"));
 
     /// <summary>Opens one of the device's pages, on a tab.</summary>
     public static SettingsScreen AllyPage(string page, string? tab = null) => new(tab, page);
@@ -256,7 +265,7 @@ public sealed partial class SettingsScreen
                 Background = new SolidColorBrush(Color.FromArgb(0x1C, fg.R, fg.G, fg.B)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, fg.R, fg.G, fg.B)),
             };
-            tile.Click += (_, _) => Host.Push(AllyPage(id));
+            tile.Click += (_, _) => Host.Push(id == "account" ? AsusAccountPage() : AllyPage(id));
             grid.Children.Add(tile);
         }
         Rows.Children.Add(grid);
@@ -379,6 +388,55 @@ public sealed partial class SettingsScreen
     }
 
     /// <summary>Builds a part of the old section and keeps only the named groups of it.</summary>
+    /// <summary>
+    /// 10.1.0: AMD Software's graphics switches (the ones Armoury Crate shows under GPU Settings, and AMD FSR
+    /// Upscaling), each with its amount where it has one. They're the driver's own settings, so AMD Software shows
+    /// the same. One that can't run beside another is turned off by the driver; the page shows what's on afterwards.
+    /// </summary>
+    private void BuildAmdGraphics()
+    {
+        AddHeader("AMD graphics");
+        if (!AmdAdlx.Available)
+        {
+            AddNote("AMD's graphics driver didn't answer, so these can't be changed from here. They need an AMD GPU with AMD Software (or the ASUS graphics driver) installed.");
+            return;
+        }
+        foreach (var feature in AmdGraphics.Features)
+        {
+            var f = feature;
+            bool? on = AmdAdlx.IsOn(f.Id);
+            if (on == null)
+            {
+                AddRow(f.Name, "Not available here", "\uE7F4", subtitle: f.About);
+                continue;
+            }
+            AddRow(f.Name, on.Value ? "On" : "Off", "\uE7F4", click: async () =>
+            {
+                bool ok = await Task.Run(() => AmdAdlx.SetOn(f.Id, !on.Value));
+                if (!ok) Host.ShowToast("AMD", "Couldn't change it", f.Name, "", "info");
+                Rebuild();
+            }, subtitle: f.About);
+            if (!on.Value) continue;
+            AmdLevelRow(f, second: false);
+            if (f.Level2Name != null) AmdLevelRow(f, second: true);
+        }
+        AddNote("These are AMD Software's own settings for every game. A game can have its own in its game profile (Options on the game > Game profile).");
+    }
+
+    private void AmdLevelRow(AmdGraphics.Feature f, bool second)
+    {
+        string? name = second ? f.Level2Name : f.LevelName;
+        if (name == null || AmdAdlx.Level(f.Id, second) is not { } level) return;
+        AddRow(name, level.Value + f.Unit, "", click: async () =>
+        {
+            int[] choices = AmdGraphics.Choices(level);
+            int choice = await Host.AskAsync(f.Name, name, choices.Select(c => c + f.Unit).ToArray());
+            if (choice < 0) return;
+            await Task.Run(() => AmdAdlx.SetLevel(f.Id, choices[choice], second));
+            Rebuild();
+        });
+    }
+
     private void Keep(Action build, params string[] groups)
     {
         int start = Rows.Children.Count;
@@ -445,7 +503,7 @@ public sealed partial class SettingsScreen
                 AddRow("Battery and performance by game", null, "\uE859", click: () => Host.Push(new BatteryInsightScreen()), subtitle: "How long a full battery lasts in each game, and at what TDP");
                 AddRow("Device health", null, "\uE95E", click: () => Host.Push(new DeviceHealthScreen()), subtitle: "What's in control of the lights, TDP and buttons, and one-press fixes");
                 break;
-            case "performance/gpu": NotAlly(); Keep(hardware, "Graphics memory (VRAM)"); break;
+            case "performance/gpu": NotAlly(); Keep(hardware, "Graphics memory (VRAM)"); BuildAmdGraphics(); break;
             case "performance/cpu": Keep(tdp, "Processor tuning"); Keep(hardware, "Processor cores"); break;
             case "performance/fans": NotAlly(); Keep(hardware, "Fans and temperature"); break;
             case "performance/advanced":
@@ -554,6 +612,13 @@ public sealed partial class SettingsScreen
             case "shortcuts/back": NotAlly(); Keep(hardware, "Back buttons"); break;
             case "shortcuts/claw": BuildClawButtons(s); break;
 
+            // ---- My ASUS Account (10.6.3): reached from search; the tile itself opens the page straight away
+            case "account/account":
+                AddHeader("My ASUS Account");
+                AddRow("Open My ASUS Account", "account.asus.com", "\uE77B", click: () => Host.Push(AsusAccountPage()),
+                    subtitle: "ASUS's own sign-in page, opened right here. You type your password yourself; SquareDeck never sees it");
+                break;
+
             // ---- Devices
             case "devices/devices":
                 Keep(hardware, "External controller");
@@ -601,7 +666,7 @@ public sealed partial class SettingsScreen
     private void CalibrateRow(CalibrationScreen.Kind kind)
     {
         if (!IsAlly) return;
-        if (!Rows.Children.OfType<TextBlock>().Any(t => t.Tag as string == "group" && t.Text == "Calibration")) AddHeader("Calibration");
+        if (!Rows.Children.OfType<TextBlock>().Any(t => t.Tag as string == "group" && (t.Text == "Calibration" || t.Text == Loc.T("Calibration")))) AddHeader("Calibration");
         AddRow("Recalibrate " + CalibrationScreen.NameOf(kind).ToLowerInvariant(), null, "\uE7C9", click: () => Host.Push(new CalibrationScreen(kind)),
             subtitle: "Measures drift and reach, and sets the dead zone and travel to match");
     }

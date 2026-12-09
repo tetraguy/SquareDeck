@@ -83,7 +83,7 @@ public partial class MainWindow
             if (guid != ConsoleDisplayState) return IntPtr.Zero;
             int state = Marshal.ReadInt32(lParam, 20); // 0 off, 1 on, 2 dimmed
             if (state == 0) CompanionNapStart();
-            else if (state == 1) CompanionNapResumed();
+            else if (state == 1) { CompanionNapResumed(); if (_sleepCoverLimit != null) EndSleepCover(); } // 10.7.0: awake again: the sleep animation's black goes
         }
         catch (Exception) { }
         return IntPtr.Zero;

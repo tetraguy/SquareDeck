@@ -108,10 +108,17 @@ public sealed class Game : INotifyPropertyChanged
     private ImageSource? _continueLogo;
     public bool HasContinueLogo => _continueLogo != null;
 
+    /// <summary>10.6.3: true while the Continue tile's picture is the game's wide hero art (false: the cover standing in until it's found).</summary>
+    public bool ContinueHasHero { get; set; }
+    /// <summary>10.6.3: the hero art is being looked for now.</summary>
+    public bool ContinueArtLoading { get; set; }
+    /// <summary>10.6.3: the hero art was looked for and there is none (not asked again until the art is restored).</summary>
+    public bool ContinueHeroTried { get; set; }
+
     /// <summary>The "Continue" tile's details line: total play time, achievements, status and the last note.</summary>
     public string ContinueDetail
     {
-        get => _continueDetail;
+        get => Services.Loc.T(_continueDetail); // Shown through a binding, so translated here
         set { _continueDetail = value; Changed(); Changed(nameof(HasContinueDetail)); }
     }
     private string _continueDetail = "";
@@ -129,12 +136,18 @@ public sealed class Game : INotifyPropertyChanged
 
     public string Subtitle
     {
-        get => _subtitle;
+        get => Services.Loc.T(_subtitle);
         set { _subtitle = value; Changed(); }
     }
 
+    /// <summary>The subtitle as it was set (English), for comparing.</summary>
+    public string SubtitleRaw => _subtitle;
+
     /// <summary>Width of the tile on the home row. Must match what MainWindow uses for scrolling.</summary>
-    public double TileWidth => Wide ? WideWidth : Portrait ? PortraitWidth : IsContinueTile ? 540 : 270;
+    public double TileWidth => IsContinueTile && BannerFirst ? 540 : Wide ? WideWidth : Portrait ? PortraitWidth : IsContinueTile ? 540 : 270;
+
+    /// <summary>10.5.0, Big Picture: "where you left off" stays the wide banner even when the other covers are tall.</summary>
+    public static bool BannerFirst { get; set; }
 
     /// <summary>Home row in wide "header capsule" tiles (460×215 art), instead of square or tall ones.</summary>
     public static bool Wide { get; set; }
@@ -223,7 +236,10 @@ public sealed class Game : INotifyPropertyChanged
     {
         get
         {
-            var image = Wide && _headerCover != null ? _headerCover : Portrait && _portraitCover != null ? _portraitCover : Cover;
+            // 10.6.3: the "Continue where you left off" banner always shows its own picture (the game's wide hero art),
+            // never the tall or header cover the row's other tiles use (Big Picture showed the tall one, zoomed in).
+            var image = IsContinueTile && ShowContinueFace ? Cover
+                : Wide && _headerCover != null ? _headerCover : Portrait && _portraitCover != null ? _portraitCover : Cover;
             return CoverEffect != null && image != null ? CoverEffect(image, () => Changed(nameof(TileImage))) : image;
         }
     }
@@ -232,7 +248,7 @@ public sealed class Game : INotifyPropertyChanged
     public static Func<ImageSource, Action, ImageSource>? CoverEffect;
 
     /// <summary>The wide "Continue where you left off" face (not in poster styles: the tile is too narrow for it).</summary>
-    public bool ShowContinueFace => IsContinueTile && !Portrait && !Wide;
+    public bool ShowContinueFace => IsContinueTile && (BannerFirst || (!Portrait && !Wide));
 
     /// <summary>The style changed between square and poster tiles.</summary>
     public void RefreshShape()
@@ -251,7 +267,7 @@ public sealed class Game : INotifyPropertyChanged
     public string Name
     {
         get => _name;
-        set { _name = value; Changed(); Changed(nameof(TitleName)); }
+        set { _name = value; Services.Loc.Protect(value); Changed(); Changed(nameof(TitleName)); } // Game names stay as they are
     }
 
     private ImageSource? _titleLogo;
@@ -368,10 +384,13 @@ public sealed class Game : INotifyPropertyChanged
 
     public bool HasAnimatedCover => _animatedCover != null;
 
+    /// <summary>The update text as it was set (English), for comparing.</summary>
+    public string UpdateTextRaw => _updateText;
+
     /// <summary>"Update queued" / "Updating 40%" for Steam games; empty when up to date.</summary>
     public string UpdateText
     {
-        get => _updateText;
+        get => Services.Loc.T(_updateText);
         set
         {
             if (_updateText == value) return;

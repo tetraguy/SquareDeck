@@ -101,10 +101,15 @@ public sealed partial class SettingsScreen
         }
         else AddNote("SquareDeck couldn't reach ASUS's firmware driver (ATKACPI, installed with Armoury Crate SE or the MyASUS drivers), so the operating mode, fans and charge limit can't be changed.");
 
-        // ---- Graphics memory (VRAM): shown here, changed in Armoury Crate SE or the UEFI setup
+        // ---- Graphics memory (VRAM). 10.6.3: changed here through the AMD driver where it offers Variable Graphics Memory
+        // (the driver restarts the device); elsewhere shown here and changed in Armoury Crate SE or the UEFI setup.
         AddHeader("Graphics memory (VRAM)");
-        AddRow("Assigned to the graphics now", AllyVram.CurrentText(), "\uE7F4", click: Rebuild,
-            subtitle: "Auto, 4, 6, 8, 12 or 16 GB depending on the model. More helps texture-heavy games and leaves less for Windows");
+        if (AllyVram.CanChange)
+            AddRow("Memory assigned to the graphics", AllyVram.SettingText(), "\uE7F4", click: async () => { await AllyVram.ChangeAsync(Host); if (Host.IsTop(this)) Rebuild(); },
+                subtitle: "Auto, 4, 6, 8 or 12 GB. More helps texture-heavy games and leaves less for Windows. The device restarts to apply it");
+        else
+            AddRow("Assigned to the graphics now", AllyVram.CurrentText(), "\uE7F4", click: Rebuild,
+                subtitle: "Auto, 4, 6, 8, 12 or 16 GB depending on the model. More helps texture-heavy games and leaves less for Windows");
         AddRow("Change it in Armoury Crate SE", null, "\uE8A7", click: () => ProcessUtil.Open("asusac://"),
             subtitle: "Settings > Operating mode > GPU settings > Memory assigned to GPU. It takes effect after a restart");
         AddRow("Restart into the UEFI setup", null, "\uE777", click: async () =>
@@ -114,7 +119,9 @@ public sealed partial class SettingsScreen
                 if (result.Contains("declined")) Host.ShowToast("ROG ALLY", "Not restarted", result, "", "info");
             },
             subtitle: "The same setting, before Windows starts. Windows asks first");
-        AddNote("SquareDeck doesn't write this one to the firmware itself: on the Ally X and Xbox Allys ASUS hasn't published the values, and a wrong one can stop the Ally from starting.");
+        AddNote(AllyVram.CanChange
+            ? "Changed through the AMD driver, the same way AMD Software does it. The two rows above are the other places the same setting lives."
+            : "The AMD driver on this device doesn't offer this setting to apps (it needs a recent Radeon driver and a processor AMD supports it on), so it's changed in Armoury Crate SE or the UEFI setup. SquareDeck doesn't write it to the firmware itself: a wrong value can stop the Ally from starting.");
 
         // ---- Lights
         AddHeader("Lights");
@@ -142,6 +149,16 @@ public sealed partial class SettingsScreen
             var (fx, one, two) = AllyControl.Surprise();
             s.AllyLights = fx; s.AllyLightColor = one; s.AllyLightColor2 = two;
         }, () => AllyControl.ApplyLights(force: true)), subtitle: "A random effect with two colors that go together. Press again for another");
+        // 10.6.0: an animation on the stick lights when the charger is connected.
+        AddRow("Animation when the charger is connected", OnOff(s.AllyChargeFx), "\uE83E", click: () => AllySave(() => s.AllyChargeFx = !s.AllyChargeFx),
+            subtitle: s.AllyLights.Length == 0 ? "Needs an effect chosen above: SquareDeck leaves the lights alone until then"
+                                               : "The stick lights play a short animation when you plug in the charger, then go back to your effect");
+        if (s.AllyChargeFx)
+        {
+            var charge = LightFx.ChargeEffects.FirstOrDefault(e => e.Id == s.AllyChargeFxKind);
+            AddRow("Charger animation", charge.Name ?? LightFx.ChargeEffects[0].Name, "\uE945", click: () => _ = ChooseChargeAnimationAsync(),
+                subtitle: charge.About ?? LightFx.ChargeEffects[0].About);
+        }
         if (LightFx.UsesColor(s.AllyLights) && s.AllyLights.Length > 0)
         {
             bool sticks = s.AllyLights == "sticks";
@@ -158,8 +175,11 @@ public sealed partial class SettingsScreen
                 click: () => AllySave(() => s.AllyLightSpeed = s.AllyLightSpeed switch { "slow" => "medium", "medium" => "fast", _ => "slow" }, () => AllyControl.ApplyLights(force: true)));
         if (s.AllyLights is not ("" or "off"))
         {
-            AddRow("Brightness", AllyControl.BrightnessPercent(s) + "%", "\uE706",
+            AddRow("Brightness", s.AllyLightSyncScreen ? "Same as the screen" : AllyControl.BrightnessPercent(s) + "%", "\uE706",
                 click: () => AllyPick("Brightness", AllyControl.Brightness, b => b + "%", b => s.AllyLightPercent = b, () => AllyControl.ApplyLights(force: true)));
+            AddRow("Match the screen brightness", OnOff(s.AllyLightSyncScreen), "\uE793",
+                click: () => AllySave(() => s.AllyLightSyncScreen = !s.AllyLightSyncScreen, () => { Brightness.Prefetch(); AllyControl.ApplyLights(force: true); }),
+                subtitle: "The thumbstick lights dim and brighten with the screen, instead of the brightness above");
             AddRow("Off while playing", OnOff(s.AllyLightsOffPlaying), "\uE768",
                 click: () => AllySave(() => s.AllyLightsOffPlaying = !s.AllyLightsOffPlaying, () => AllyControl.ApplyLights(force: true)),
                 subtitle: s.AllyGameLights ? "Game lights are on, so they win: turn those off to use this" : "Saves a little battery; they come back when the game closes");
@@ -533,6 +553,24 @@ public sealed partial class SettingsScreen
             return;
         }
         await Host.InstallWidgetWithScreenAsync(package, update: WidgetInstaller.InstalledVersion() != null);
+        Rebuild();
+    }
+
+    /// <summary>10.6.0: which animation plays when the charger is connected. Each choice is shown on the lights once.</summary>
+    private async Task ChooseChargeAnimationAsync()
+    {
+        var s = Host.Settings;
+        var all = LightFx.ChargeEffects;
+        int current = Math.Max(0, Array.FindIndex(all, e => e.Id == s.AllyChargeFxKind));
+        await LightEffectPicker.AskAsync(this, "Charger animation", "Played once on the stick lights when the charger is connected.",
+            all.Select(e => ((string?)e.Id, e.Id, e.Name, e.About)).ToArray(), current, AllyControl.FxInputs(s), choice =>
+            {
+                if (choice < 0 || choice >= all.Length) return Task.CompletedTask;
+                s.AllyChargeFxKind = all[choice].Id;
+                s.Save();
+                LightFx.PlayCharge(s, all[choice].Id);
+                return Task.CompletedTask;
+            });
         Rebuild();
     }
 

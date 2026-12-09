@@ -115,12 +115,20 @@ public sealed partial class SettingsScreen
         // Switch is SquareDeck's look; these are its ready-made styles (UiStyles.ReadyMadeCount counts them) (all with the Switch layout) and yours, each with a little picture of its home screen.
         if (!UiLayouts.StylesLocked) // 9.1.5: a style option, hidden with layouts other than Classic
         AddRow("Match theme, wallpaper, sounds and music to the style", OnOff(s.StyleMatching), "\uE790",
-            click: () => Toggle(() => s.StyleMatching = !s.StyleMatching),
+            click: async () =>
+            {
+                // 10.6.0: turning it off is asked about first (what one style brought can stay behind on the next).
+                if (s.StyleMatching && await Host.AskAsync("Turn off style matching?", "With this off, choosing a UI style no longer brings its own theme, wallpaper, live wallpaper, sounds and music. Parts of the style you had before can stay behind on the next one, so the look and the sound may not match.", "Turn it off", "Keep it on") != 0) return;
+                Toggle(() => s.StyleMatching = !s.StyleMatching);
+            },
             subtitle: "Off keeps your own theme, wallpaper, sounds, music and highlight color when you change style");
         // 9.0.34: the layout is a row away from the styles too (its home is Settings > Home screen > Layout).
         if (UiLayouts.Available) // every UI style (9.1.16)
-            AddRow("UI layout", UiLayouts.CurrentLayout.Name, "\uE8A1", click: () => Host.Push(new UiLayoutScreen()),
+            AddRow("Home UI layout", UiLayouts.CurrentLayout.Name, "\uE8A1", click: () => Host.Push(new UiLayoutScreen()),
                 subtitle: "How Home and the rest of SquareDeck are arranged, with any UI style; the style gives it its colors, fonts and sounds");
+        // 10.6.1: the Game library's design.
+        AddRow("Library UI layout", UiLayouts.LibraryDesigns.First(d => d.Id == UiLayouts.LibraryDesign).Name, "\uE8F1", click: () => Host.Push(new LibraryUiLayoutScreen()),
+            subtitle: "How the Game library is arranged: Default, Big Picture or Desktop");
         // 9.4.2: from the old "Your looks": the color theme (the Switch style only; the others bring their own colors) and
         // the tile corners (any style: the style's own, or yours over it).
         if (UiStyles.Current.Id == "switch")
@@ -728,6 +736,9 @@ public sealed partial class SettingsScreen
         AddRow("Moving background", s.DynamicBackground.Length == 0 ? "Off" : System.IO.Path.GetFileNameWithoutExtension(s.DynamicBackground),
             "\uE714", click: () => Host.Push(new DynamicBackgroundScreen()), subtitle: "Waves or blades in motion, with a blur level");
         AddFeature("wallpaperengine");
+        // 10.7.0: Steam's startup movies, as the boot video or a moving background.
+        AddRow("Steam startup movie import", null, "\uE714", click: () => Host.Push(new SteamMoviesScreen()),
+            subtitle: "Use a Steam startup movie you have as SquareDeck's boot video or moving background");
         AddRow("Windows lock screen", glyph: "\uEE3F", click: () => Host.Push(new LockScreenScreen()),
             subtitle: "Use one of SquareDeck's wallpapers, or a picture of your own, when the device is locked");
         AddHeader("Colors");
@@ -754,13 +765,17 @@ public sealed partial class SettingsScreen
         AddRow("Hero background behind the home row", OnOff(s.HeroBackgrounds), "\uEB9F", click: () =>
             Toggle(() => s.HeroBackgrounds = !s.HeroBackgrounds),
             subtitle: s.DynamicBackground.Length > 0 ? "Turned off while a moving background is on" : null);
+        // 10.6.2: a slow zoom on that artwork, as in Steam Big Picture (off to start with).
+        AddRow("Slowly zoom the hero background", OnOff(s.HeroZoom), "\uE8A3", click: () =>
+            Toggle(() => { s.HeroZoom = !s.HeroZoom; Host.StartHeroZoom(); }),
+            subtitle: "The game's artwork behind Home drifts in slowly, then rests. Off in performance mode");
         AddRow("Animated cover on the highlighted game", OnOff(s.AnimatedCovers), "\uE714", click: () =>
             Toggle(() => s.AnimatedCovers = !s.AnimatedCovers));
         AddRow("Color the game details page from the cover art", OnOff(s.DetailsGradient), "\uE790", click: () =>
             Toggle(() => s.DetailsGradient = !s.DetailsGradient));
         AddRow("Hero background behind the game details card", OnOff(s.DetailsCardHero), "\uEB9F", click: () =>
             Toggle(() => s.DetailsCardHero = !s.DetailsCardHero),
-            subtitle: "The game's artwork, softly blurred, behind the Play and Favorite card instead of plain gray");
+            subtitle: "The game's artwork, softly blurred, behind the Play and Favorite card on a game's page, behind the game card in the library and behind the game options pop-up (Y), instead of a plain color");
 
         AddHeader("Font");
         AddRow("Font", UiFonts.FirstOrDefault(f => f.Id == s.UiFont).Name ?? "Match the style", "\uE8D2",
@@ -770,6 +785,13 @@ public sealed partial class SettingsScreen
         Rows.Children.Add(PreviewPickerScreen.Font(s.UiFont));
 
         AddHeader("Top bar");
+        // 10.1.0: the search bar's switch, here with the rest of the top bar (it was under Home touches).
+        AddRow("Show the search bar", OnOff(MainWindow.HomeSearchBar), "\uE721", click: () =>
+        {
+            MainWindow.HomeSearchBar = !MainWindow.HomeSearchBar;
+            Host.ApplySearchBar();
+            Rebuild();
+        }, subtitle: "A search icon beside your profile on Home that opens out into a search bar when highlighted. Start / Menu opens search either way");
         AddRow("Show the clock", OnOff(s.ShowClock), "\uE823", click: () => Toggle(() => s.ShowClock = !s.ShowClock));
         AddRow("Clock", (s.Clock24Hour ? "24-hour" : "12-hour") + (s.ClockSeconds ? ", seconds" : "") + (s.ClockDate ? ", date" : ""),
             "\uE823", click: ClockOptions);
@@ -820,13 +842,7 @@ public sealed partial class SettingsScreen
                 Rebuild();
             }, subtitle: ally ? "The controller icon, a drawing of your handheld, or the ROG logo (white, black, or following your style)" : "The controller icon, or a drawing of your handheld");
         }
-        // 9.3.0: the search bar in the top bar.
-        AddRow("Search bar", OnOff(MainWindow.HomeSearchBar), "\uE721", click: () =>
-        {
-            MainWindow.HomeSearchBar = !MainWindow.HomeSearchBar;
-            Host.ApplySearchBar();
-            Rebuild();
-        }, subtitle: "A search icon beside your profile on Home that opens out into a search bar when highlighted. Start / Menu opens search either way");
+        // (10.1.0: the search bar's switch is with the rest of the top bar, in Look and feel > Top bar.)
         AddFeature("plxcontinue");
         if (Labs.On("plxcontinue"))
             AddRow("Pause the parallax while a game runs", OnOff(MainWindow.ParallaxPausesInGames), "\uE769",
@@ -859,7 +875,7 @@ public sealed partial class SettingsScreen
                 () => s.TileArt, id => PreviewPickerScreen.Art(id, s.TileSize), id => s.TileArt = id),
             subtitle: "Square, tall grid, or rectangle (header capsule)");
         AddRow("Game art size", s.TileSize == "custom" ? $"Custom ({Math.Clamp(s.TileSizeCustom, 60, 150)}%)" : UiStyles.TileSizes.FirstOrDefault(x => x.Id == s.TileSize).Name ?? "Default", "\uE740",
-            click: () => Preview("Game art size", "How big the game art is on Home, in every UI layout. Choose one to use it; Custom lets you set your own with a slider.", UiStyles.TileSizes,
+            click: () => Preview("Game art size", "How big the game art is on Home, in every Home UI layout. Choose one to use it; Custom lets you set your own with a slider.", UiStyles.TileSizes,
                 () => s.TileSize, id => PreviewPickerScreen.Art(s.TileArt == "style" ? "square" : s.TileArt, id), id =>
                 {
                     s.TileSize = id;
@@ -883,7 +899,7 @@ public sealed partial class SettingsScreen
             AddRow("Companion playground button", OnOff(s.ShowPlaygroundButton), "\uE76E", click: () => Toggle(() => s.ShowPlaygroundButton = !s.ShowPlaygroundButton),
                 subtitle: "A button on Home that takes you to your companion's playground");
         AddNote("Home, Favorites, Apps, Captures, Stores, Settings and Power are always shown. The others are all on to start with, and each can be hidden here. " +
-                "Hidden pages can still be opened from Settings, and My Device is at the top of Settings, under Your play time.");
+                "Hidden pages can still be opened from Settings, and My Device has its own section in Settings.");
 
         AddHeader("Animations");
         // Each opens a picker with a live preview of every choice: it plays while the choice is highlighted or hovered.
@@ -907,16 +923,28 @@ public sealed partial class SettingsScreen
         AddNote("Startup and closing animations are further down. Reduce motion (Accessibility) turns all of these off.");
 
         AddHeader("Screen saver");
-        AddRow("Screen saver", MainWindow.Screensavers.FirstOrDefault(x => x.Id == s.Screensaver).Name ?? "Off", "\uE7F4", click: () =>
+        AddRow("Screen saver", MainWindow.Screensavers.FirstOrDefault(x => x.Id == s.Screensaver).Name ?? "Off", "\uE7F4", click: async () =>
         {
-            int index = Array.FindIndex(MainWindow.Screensavers, x => x.Id == s.Screensaver);
-            Toggle(() => s.Screensaver = MainWindow.Screensavers[(index + 1) % MainWindow.Screensavers.Length].Id);
+            // 10.5.0: a list to choose from (it stepped to the next one each press).
+            var all = MainWindow.Screensavers;
+            int pick = await Host.AskWithIconsAsync("Screen saver", "What shows when the home screen has been left alone. Preview it now, below, shows the one you choose.",
+                all.Select(x => (x.Id == s.Screensaver ? Loc.T(x.Name) + "  \u2713" : x.Name, MainWindow.ScreensaverGlyph(x.Id))).ToArray());
+            if (pick >= 0 && all[pick].Id != s.Screensaver) Toggle(() => s.Screensaver = all[pick].Id);
         });
-        AddRow("Start after", s.ScreensaverMinutes == 1 ? "1 minute" : s.ScreensaverMinutes + " minutes", "\uE823", click: () =>
+        // 10.1.0: its own time while plugged in, on a PC with a battery (one row, as before, on a desktop).
+        bool hasBattery = Battery.GetPercent() != null;
+        static string Minutes(int m) => m == 1 ? "1 minute" : Loc.F("{0} minutes", m);
+        AddRow(hasBattery ? "Start after, on battery" : "Start after", Minutes(s.ScreensaverMinutes), "\uE823", click: () =>
         {
             int[] minutes = { 1, 2, 5, 10, 15, 30 };
             Toggle(() => s.ScreensaverMinutes = minutes[(Array.IndexOf(minutes, s.ScreensaverMinutes) + 1) % minutes.Length]);
         });
+        if (hasBattery)
+            AddRow("Start after, plugged in", s.ScreensaverPluggedMinutes > 0 ? Minutes(s.ScreensaverPluggedMinutes) : "Same as on battery", "\uE945", click: () =>
+            {
+                int[] minutes = { 0, 1, 2, 5, 10, 15, 30, 60 };
+                Toggle(() => s.ScreensaverPluggedMinutes = minutes[(Array.IndexOf(minutes, s.ScreensaverPluggedMinutes) + 1) % minutes.Length]);
+            });
         if (s.Screensaver != "off")
             AddRow("Preview it now", glyph: "\uE768", click: () =>
             {
@@ -925,7 +953,7 @@ public sealed partial class SettingsScreen
                 Host.StartScreensaver();
             });
         AddNote("It appears when the home screen has been left alone, never over a game. The slideshow shows wide artwork and " +
-                "the logo of games in your library.");
+                "the logo of games in your library; the cover wall shows their covers. Black screen shows nothing at all, for an OLED screen.");
 
         AddHeader("Starting and closing");
         AddRow("Startup chime and animation", OnOff(s.StartupIntro), "\uE7E8", click: () =>
@@ -944,6 +972,9 @@ public sealed partial class SettingsScreen
             Toggle(() => s.ExitAnimation = !s.ExitAnimation));
         AddRow("Closing animation style", MainWindow.ExitStyles.FirstOrDefault(x => x.Id == s.ExitStyle).Name ?? "Logo goodbye", "\uE8FC",
             click: ChooseExitStyle);
+        // 10.7.0
+        AddRow("Sleep animation", MainWindow.SleepAnimations.FirstOrDefault(x => x.Id == s.SleepAnimation).Name ?? "Old TV switch-off", "\uE708",
+            click: ChooseSleepAnimation, subtitle: "Plays before the device sleeps or hibernates from SquareDeck's power menu");
 
         AddHeader("Covers and companion");
         AddFeature("coverstyle");

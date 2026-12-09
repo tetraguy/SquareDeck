@@ -36,7 +36,7 @@ public sealed class ThemeScreen : ListScreen
             string details = (p.Mode switch { "dark" => "Dark", "oled" => "Black", _ => "Light" }) + ", " +
                              Theme.CornerStyles.First(c => c.Radius == p.Corner).Name.ToLowerInvariant() + " tiles, " +
                              UiSound.Sets.First(x => x.Id == p.Sounds).Name.ToLowerInvariant() + " sounds";
-            AddRow(p.Name, details, "", click: () =>
+            AddRow(p.Name, details, "\uE771", click: () =>
             {
                 s.ThemeMode = p.Mode;
                 s.DarkTheme = p.Mode != "light";
@@ -58,17 +58,17 @@ public sealed class ThemeScreen : ListScreen
             return;
         }
         AddHeader("Make your own");
-        AddRow("Wallpaper", WallpaperLabel(s.Wallpaper), "", click: () => Host.Push(new WallpaperScreen()));
+        AddRow("Wallpaper", WallpaperLabel(s.Wallpaper), "\uEB9F", click: () => Host.Push(new WallpaperScreen()));
         AddRow("Color theme", Theme.Palettes.TryGetValue(s.ThemePalette, out var pal) ? pal.Name : "Standard", "\uE790",
             click: () => Host.Push(new ColorThemeScreen()), subtitle: "Background and button colors (styles with their own colors keep them)");
-        AddRow("Tile corners", Theme.CornerStyles.FirstOrDefault(c => c.Radius == s.TileCorner).Name ?? "Custom", "", click: () =>
+        AddRow("Tile corners", Theme.CornerStyles.FirstOrDefault(c => c.Radius == s.TileCorner).Name ?? "Custom", "\uE739", click: () =>
         {
             // Square -> Rounded -> Round -> Square
             int index = Array.FindIndex(Theme.CornerStyles, c => c.Radius == s.TileCorner);
             s.TileCorner = Theme.CornerStyles[(index + 1) % Theme.CornerStyles.Length].Radius;
             Apply();
         });
-        AddRow("Sound set", UiSound.SetName(s.SoundSet), "", click: ChooseSounds);
+        AddRow("Sound set", UiSound.SetName(s.SoundSet), "\uE767", click: ChooseSounds);
         if (s.SoundSet == "custom")
             AddNote("Custom sounds come from " + (s.SoundFolder.Length > 0 ? s.SoundFolder : "(no folder chosen)") +
                     ". Put WAV files there named " + string.Join(", ", UiSound.CustomFiles) +
@@ -83,6 +83,8 @@ public sealed class ThemeScreen : ListScreen
             i >= 0 && i < Theme.Wallpapers.Length) return Theme.Wallpapers[i].Name;
         if (setting.StartsWith("image:", StringComparison.Ordinal))
             return Theme.PictureWallpapers.FirstOrDefault(w => w.File == setting[6..]).Name ?? "Picture";
+        if (setting.StartsWith(WallpaperScreen.DownloadFolder, StringComparison.OrdinalIgnoreCase))
+            return Path.GetFileNameWithoutExtension(setting);
         return "Custom image";
     }
 
@@ -208,17 +210,61 @@ public sealed class ColorThemeScreen : GridScreen
     }
 }
 
-/// <summary>Background for the home screen.</summary>
+/// <summary>Background for the home screen. Pictures downloaded from 4K Wallpapers are listed too (Y removes one).</summary>
 public sealed class WallpaperScreen : GridScreen
 {
     private readonly WrapPanel _blur = new() { Margin = new Thickness(0, 0, 0, 12) };
+    private readonly StackPanel _downloads = new();
 
-    public WallpaperScreen() : base("Wallpaper")
+    /// <summary>Where pictures downloaded from 4K Wallpapers are kept, in SquareDeck's data folder.</summary>
+    public static string DownloadFolder => Path.Combine(Settings.DataDir, "wallpapers");
+
+    /// <summary>Makes a picture the wallpaper (live wallpaper and game artwork off), from anywhere.</summary>
+    public static void Use(MainWindow host, string setting)
     {
+        host.Settings.Wallpaper = setting;
+        host.Settings.Save();
+        host.WallpaperChosen();
+        host.ApplyLook();
+    }
+
+    private static bool CanDelete(Button b) => b.Tag is string id && id.StartsWith("dl:");
+
+    // The Delete hint shows only while a tile that can be deleted is selected (or under the pointer).
+    private const string PlainHints = "{Select}  Use this      {Back}  Back", DeleteHints = "{Select}  Use this      {Options}  Delete      {Back}  Back";
+    private bool _deleteShown;
+
+    private void WatchForDelete()
+    {
+        void Show(object? over)
+        {
+            bool can = false;
+            for (var d = over as DependencyObject; d != null && !can; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            {
+                if (d is Button b) { can = CanDelete(b); break; }
+            }
+            if (can == _deleteShown) return;
+            _deleteShown = can;
+            SetHints(can ? DeleteHints : PlainHints);
+        }
+        GotKeyboardFocus += (_, e) => Show(e.NewFocus);
+        MouseMove += (_, e) => Show(e.OriginalSource is DependencyObject d && IsOverButton(d) ? e.OriginalSource : System.Windows.Input.Keyboard.FocusedElement);
+    }
+
+    private static bool IsOverButton(DependencyObject d)
+    {
+        for (; d != null; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is Button) return true;
+        return false;
+    }
+
+    public WallpaperScreen() : base("Wallpaper", PlainHints)
+    {
+        WatchForDelete();
         if (Switch2Pages.ThemePages) UseSwitch2Grid("Wallpaper", "\uE7F9");
         Body.Children.Insert(0, _blur);
         BuildBlur();
-        AddTile(GlyphBox(208, 117, ""), "None", 208, () => Pick(""));
+        AddTile(GlyphBox(208, 117, "\uE711"), "None", 208, () => Pick(""));
         for (int i = 0; i < Theme.Wallpapers.Length; i++)
         {
             string setting = "preset:" + i;
@@ -235,13 +281,137 @@ public sealed class WallpaperScreen : GridScreen
             var swatch = new Border { Width = 208, Height = 117, Background = new System.Windows.Media.ImageBrush(thumb) { Stretch = System.Windows.Media.Stretch.UniformToFill } };
             AddTile(swatch, name, 208, () => Pick(setting));
         }
-        AddTile(GlyphBox(208, 117, ""), "Choose image…", 208, Browse);
+        AddTile(GlyphBox(208, 117, "\uE8E5"), "Choose image…", 208, Browse);
+        // 4K Wallpapers: a site of wallpapers; what you download there is added below, ready to use.
+        AddTile(FourKFace(), "Download more wallpapers from 4K Wallpapers", 208,
+            () => Host.Push(StoreWebScreen.Open(StoreWebScreen.FourKWallpapers)));
+        // 10.6.3: ASUS's own ROG wallpapers page, the same way.
+        AddTile(RogFace(), "Download official ROG Wallpapers", 208,
+            () => Host.Push(StoreWebScreen.Open(StoreWebScreen.RogWallpapers)));
+        Body.Children.Add(_downloads);
     }
 
     public override void OnShown()
     {
         base.OnShown();
         BuildBlur();
+        BuildDownloads();
+    }
+
+    private List<string> _shown = new();
+
+    /// <summary>Back from 4K Wallpapers: what was downloaded meanwhile is in the list.</summary>
+    public override void OnResumed()
+    {
+        if (!Downloaded().SequenceEqual(_shown)) BuildDownloads();
+    }
+
+    private static IEnumerable<string> Downloaded()
+    {
+        try
+        {
+            return Directory.Exists(DownloadFolder)
+                ? new DirectoryInfo(DownloadFolder).GetFiles().Where(f => StoreWebScreen.IsWallpaperPicture(f.Name))
+                    .OrderByDescending(f => f.LastWriteTime).Select(f => f.FullName).ToList()
+                : Enumerable.Empty<string>();
+        }
+        catch (Exception) { return Enumerable.Empty<string>(); }
+    }
+
+    /// <summary>The pictures downloaded from 4K Wallpapers, newest first.</summary>
+    private void BuildDownloads()
+    {
+        _downloads.Children.Clear();
+        var files = Downloaded().ToList();
+        _shown = files;
+        if (files.Count == 0) return;
+        _downloads.Children.Add(Switch2Pages.ThemePages ? Switch2Settings.Header("Downloaded") : Ui.Header("Downloaded"));
+        var row = new WrapPanel();
+        string current = Host?.Settings.Wallpaper ?? "";
+        foreach (var file in files)
+        {
+            string path = file;
+            var swatch = new Border { Width = 208, Height = 117 };
+            swatch.SetResourceReference(Border.BackgroundProperty, "TileBrush");
+            _ = Task.Run(() => { var t = ImageLoader.FromFile(path, 420); t?.Freeze(); return t; })
+                .ContinueWith(t => { if (t.Result != null) swatch.Background = new System.Windows.Media.ImageBrush(t.Result) { Stretch = System.Windows.Media.Stretch.UniformToFill }; },
+                    TaskScheduler.FromCurrentSynchronizationContext());
+            bool chosen = string.Equals(current, path, StringComparison.OrdinalIgnoreCase);
+            AddTile(swatch, Path.GetFileNameWithoutExtension(path) + (chosen ? "   ✓" : ""), 208, () => Pick(path), tag: "dl:" + path, into: row);
+        }
+        _downloads.Children.Add(row);
+    }
+
+    /// <summary>Y on a downloaded picture: removes it (asks first).</summary>
+    public override bool OnAction(NavAction action)
+    {
+        if (action == NavAction.Y && System.Windows.Input.Keyboard.FocusedElement is Button { Tag: string id } && id.StartsWith("dl:"))
+        {
+            _ = RemoveAsync(id[3..]);
+            return true;
+        }
+        return base.OnAction(action);
+    }
+
+    private async Task RemoveAsync(string path)
+    {
+        if (await Host.AskAsync("Remove this wallpaper?", Path.GetFileName(path) + "\nIt's deleted from SquareDeck's folder.", "Remove", "Cancel") != 0) return;
+        if (string.Equals(Host.Settings.Wallpaper, path, StringComparison.OrdinalIgnoreCase)) Use(Host, "");
+        try { File.Delete(path); } catch (Exception) { }
+        BuildDownloads();
+    }
+
+    /// <summary>The Official ROG Wallpapers tile: the ROG mark on black, with a download mark.</summary>
+    private static Grid RogFace()
+    {
+        const double w = 208, h = 117;
+        var grid = new Grid { Width = w, Height = h, ClipToBounds = true,
+            Clip = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, w, h), 10, 10) };
+        grid.Children.Add(new Border { Background = System.Windows.Media.Brushes.Black });
+        string logo = Path.Combine(AppContext.BaseDirectory, "StoreLogos", "rog-wallpapers.png");
+        if (File.Exists(logo) && ImageLoader.FromFile(logo, 624) is { } picture)
+            grid.Children.Add(new Image { Source = picture, Stretch = System.Windows.Media.Stretch.UniformToFill, Margin = new Thickness(0, -8, 0, 8) });
+        else
+            grid.Children.Add(new TextBlock { Text = "ROG", FontSize = 40, FontWeight = FontWeights.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF5, 0x33, 0x41)) });
+        var under = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 7) };
+        var glyph = Ui.Glyph("\uE896", 13, "AccentBrush");
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        glyph.Margin = new Thickness(0, 0, 6, 0);
+        under.Children.Add(glyph);
+        under.Children.Add(new TextBlock { Text = "Download", FontSize = 13, Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC8, 0xCC, 0xD2)), VerticalAlignment = VerticalAlignment.Center });
+        grid.Children.Add(under);
+        return grid;
+    }
+
+    /// <summary>The 4K Wallpapers tile: its name on a dark panel, with a download mark.</summary>
+    private static Grid FourKFace()
+    {
+        const double w = 208, h = 117;
+        var grid = new Grid { Width = w, Height = h, ClipToBounds = true,
+            Clip = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, w, h), 10, 10) };
+        grid.Children.Add(new Border { Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1B, 0x1D, 0x22)) });
+        var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        string logo = Path.Combine(AppContext.BaseDirectory, "StoreLogos", "4kwallpapers-wordmark.png");
+        if (File.Exists(logo) && ImageLoader.FromFile(logo, 360) is { } picture)
+            stack.Children.Add(new Image { Source = picture, Width = 160, Stretch = System.Windows.Media.Stretch.Uniform });
+        else
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            line.Children.Add(new TextBlock { Text = "4K", FontSize = 34, FontWeight = FontWeights.Black, Foreground = System.Windows.Media.Brushes.White, VerticalAlignment = VerticalAlignment.Center });
+            line.Children.Add(new TextBlock { Text = " Wallpapers", FontSize = 20, Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC8, 0xCC, 0xD2)),
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
+            stack.Children.Add(line);
+        }
+        var under = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+        var glyph = Ui.Glyph("\uE896", 13, "AccentBrush");
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        glyph.Margin = new Thickness(0, 0, 6, 0);
+        under.Children.Add(glyph);
+        under.Children.Add(new TextBlock { Text = "Download", FontSize = 13, Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC8, 0xCC, 0xD2)), VerticalAlignment = VerticalAlignment.Center });
+        stack.Children.Add(under);
+        grid.Children.Add(stack);
+        return grid;
     }
 
     /// <summary>How soft the wallpaper is, as a row of choices (the same levels as the moving background's).</summary>
@@ -275,10 +445,7 @@ public sealed class WallpaperScreen : GridScreen
 
     private void Pick(string setting)
     {
-        Host.Settings.Wallpaper = setting;
-        Host.Settings.Save();
-        Host.WallpaperChosen(); // 9.3.0: the wallpaper is what you see: live wallpaper and game artwork off
-        Host.ApplyLook();
+        Use(Host, setting); // 9.3.0: the wallpaper is what you see: live wallpaper and game artwork off
         Host.Pop(this);
     }
 

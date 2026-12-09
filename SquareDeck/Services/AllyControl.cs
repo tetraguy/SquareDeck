@@ -13,6 +13,11 @@ public static class AllyControl
 {
     public static readonly (string Id, string Name, string About)[] LightModes =
     {
+        // 10.1.0: first in the list. Its two colors are its own (your colors stay as they are for the other effects).
+        ("switch", "Switch", "Neon blue on the left stick, neon red on the right"),
+        // 10.1.0: shakes when the controller does. SquareDeck's own vibration is followed exactly; a game's can't be read
+        // by another app on Windows, so in a game it follows the hits in the game's sound, which is when games rumble.
+        ("earthquake", "Earthquake", "Your color, shaking with the rumble: SquareDeck's own vibration, and the hits and explosions in your game"),
         ("", "Leave as it is", "Armoury Crate SE (or the last setting) decides"),
         ("off", "Off", ""),
         ("solid", "One color", ""),
@@ -187,7 +192,17 @@ public static class AllyControl
     public static int EffectivePercent(Settings s) =>
         _playing && !_gameBrightnessSkipped && _runningProfile?.LightPercent is int lp
             ? Brightness.OrderBy(b => Math.Abs(b - lp)).First()
-            : BrightnessPercent(s);
+            : ScreenSynced(s) ?? BrightnessPercent(s);
+
+    /// <summary>
+    /// 10.6.3: "Match the screen brightness": the screen's level in steps of 5 (never under 5, so the rings stay
+    /// visible), or null when it's off or the screen's brightness can't be read.
+    /// </summary>
+    public static int? ScreenSynced(Settings s) =>
+        s.AllyLightSyncScreen && SquareDeck.Services.Brightness.Last is int screen
+            ? Math.Clamp((int)Math.Round(screen / 5.0) * 5, 5, 100)
+            : null;
+    private static int _syncTicks;
 
     /// <summary>The quick menu's brightness button was used while playing: Settings' brightness wins until the game closes.</summary>
     public static void SkipGameBrightness() { if (_playing) _gameBrightnessSkipped = true; }
@@ -254,6 +269,7 @@ public static class AllyControl
     private static string _lastLights = "";
 
     private static bool? _isAlly;
+    private static bool _wasPlugged = Battery.IsPluggedIn();
 
     /// <summary>This is an ROG Ally (recognized, chosen in Settings, or its button device is there). Checked once.</summary>
     public static bool IsAlly => AllyButtons.ModelOverride.Length > 0 || (_isAlly ??= AllyButtons.Model.Length > 0 || AllyButtons.IsSupported);
@@ -611,6 +627,7 @@ public static class AllyControl
                 case "rainbow": key = $"rainbow{speed}{pct}"; apply = () => Lights(HardwareLevel(pct), AllyHid.AuraMode.Rainbow, one, one, speed); break;
                 case "wheel": key = $"wheel{speed}{pct}"; apply = () => Lights(HardwareLevel(pct), AllyHid.AuraMode.Wheel, one, one, speed); break;
                 case "sticks": key = $"sticks{one}{two}{pct}"; apply = () => AllyHid.SetBrightness(3) & AllyHid.SetSticks(D(one), D(two)); break;
+                case "switch": key = $"switch{pct}"; apply = () => AllyHid.SetBrightness(3) & AllyHid.SetSticks(D(LightFx.SwitchBlue), D(LightFx.SwitchRed)); break;
                 case "accent":
                     var accent = Vivid(CurrentAccent() ?? one);
                     key = $"accent{accent}{pct}";
@@ -770,6 +787,7 @@ public static class AllyControl
         _running = game;
         _runningProfile = profile;
         _playing = playing;
+        LightFx.InGame = playing;
         ApplyGameVisual(playing ? profile : null);
         if (newGame)
         {
@@ -976,6 +994,13 @@ public static class AllyControl
     private static void IdleTick()
     {
         var s = _settings;
+        if (s != null && s.AllyLightSyncScreen && s.AllyLights is not ("" or "off"))
+        {
+            // The screen's brightness can change outside SquareDeck (Windows, the Game Bar, a hardware key): read it
+            // every 2 seconds when that's a cheap call, every 10 when it has to go through PowerShell.
+            if (SquareDeck.Services.Brightness.ReadsDirect || ++_syncTicks % 5 == 0) SquareDeck.Services.Brightness.Refresh();
+            ApplyLights(); // only writes to the controller when the level has changed
+        }
         // Only over an effect SquareDeck set ("leave as it is" has no brightness to come back to).
         bool want = s != null && s.AllyLightBatteryIdleOff && s.AllyLights is not ("" or "off") && !Battery.IsPluggedIn() && IdleSeconds() >= 60;
         if (want == _idleDark) return;
@@ -987,7 +1012,16 @@ public static class AllyControl
     private static void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
         // Plugged in or unplugged: "awake" may differ between the two.
-        if (e.Mode == Microsoft.Win32.PowerModes.StatusChange) { ApplyLightPower(); ApplyLights(); return; }
+        if (e.Mode == Microsoft.Win32.PowerModes.StatusChange)
+        {
+            ApplyLightPower();
+            // 10.6.0: the charger was just connected: its animation plays once (the lights go back to your effect after).
+            bool plugged = Battery.IsPluggedIn(), was = _wasPlugged;
+            _wasPlugged = plugged;
+            if (plugged && !was && _settings is { AllyChargeFx: true, AllyLights.Length: > 0 } s) LightFx.PlayCharge(s, s.AllyChargeFxKind ?? "");
+            else ApplyLights();
+            return;
+        }
         if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
         Task.Run(async () =>
         {

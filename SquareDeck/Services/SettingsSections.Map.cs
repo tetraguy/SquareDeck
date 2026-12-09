@@ -52,7 +52,7 @@ public static partial class SettingsSections
             ["Animations"] = new[] { "ButtonAnimationStyle", "ButtonAnimations", "PageTransition", "PunchIn", "TileHighlight" },
             ["Buttons under the games"] = new[] { "ShowBrowserButton", "ShowExplorerButton", "ShowFriendsButton", "ShowMusicButton", "ShowNewsButton" },
             ["Home row and buttons"] = new[] { "ContinueTile", "TileArt", "TileSize" },
-            ["Screen saver"] = new[] { "Screensaver", "ScreensaverMinutes" },
+            ["Screen saver"] = new[] { "Screensaver", "ScreensaverMinutes", "ScreensaverPluggedMinutes" },
             ["Starting and closing"] = new[] { "ExitAnimation", "StartupIntro", "WelcomeMessage" },
         },
         ["look"] = new()

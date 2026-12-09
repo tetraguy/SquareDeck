@@ -50,6 +50,7 @@ public sealed partial class SettingsScreen
         AddRow("Sound output device", glyph: "\uE7F5", click: () => Host.Push(new PcSettingsScreen()));
         AddFeaturePage("squareeq", "SquareDeck EQ");
         AddRow("Volume, brightness and radios", glyph: "\uE9E9", click: () => Host.Push(new QuickSettingsScreen()));
+        // 10.6.2: the "View button on Home opens quick settings" switch is gone: View on Home always opens them, and B on the running game's tile quits or suspends it.
 
         AddHeader("Multimedia page");
         AddRow("Streaming opening animation", StreamingIntro.Styles.FirstOrDefault(c => c.Id == s.StreamingIntro).Name ?? "Surprise me", "\uE714",
@@ -167,6 +168,13 @@ public sealed partial class SettingsScreen
                 subtitle: bundled != null ? "From the Widget folder where SquareDeck is installed. The first time, Windows asks an administrator to trust its certificate"
                     : "Put the widget package (from Visual Studio's Create App Packages) in a Widget folder next to SquareDeck");
         }
+        if (WidgetInstaller.InstalledVersion() != null)
+        {
+            bool first = GameBarFirst.IsOurs();
+            AddRow("First widget in Game Bar", OnOff(first), "\uE8D0", click: () => _ = ToggleWidgetFirstAsync(!first),
+                subtitle: "SquareDeck's widget at the start of Game Bar's compact row, where Armoury Crate's Command Center or MSI's Quick Settings sit. " +
+                          "On by itself when Armoury Crate isn't installed. Windows asks an administrator");
+        }
         AddFeature("wtheme", "Widget: match my style");
         AddFeature("wcompanion", "Widget: companion");
         AddFeature("wfpsslider", "Widget: frame cap slider");
@@ -253,10 +261,20 @@ public sealed partial class SettingsScreen
                 "SquareDeck is in the background, it always stops drawing and gives the game its CPU and graphics time.");
         AddHeader("Performance overlay");
         AddRow("Performance overlay", OnOff(s.OsdEnabled), "\uE9D9",
-            click: () => Toggle(() => s.OsdEnabled = !s.OsdEnabled),
+            click: () =>
+            {
+                Toggle(() => s.OsdEnabled = !s.OsdEnabled);
+                // Turned on with the frame counter still to set up: offered there and then, so FPS isn't left at "n/a".
+                if (s.OsdEnabled && !FrameCounter.Ready) _ = SetUpFrameCounterAsync(ask: true);
+            },
             subtitle: "FPS, CPU and GPU use, CPU speed, memory, TDP and battery, floating over your games");
         if (s.OsdEnabled)
         {
+            // 10.1.0: right under the switch while it's still to do (it was at the bottom of the page, easy to miss:
+            // the overlay just said "n/a" for FPS).
+            if (!FrameCounter.Ready)
+                AddRow("Set up the frame counter", "Set up", "\uE7EF", click: () => _ = SetUpFrameCounterAsync(ask: false),
+                    subtitle: "FPS says n/a until this is done, once. Windows only lets an administrator count a game's frames, so this adds a Windows task that lets SquareDeck do it (one administrator prompt)");
             string Name<T>(IEnumerable<T> list, Func<T, string> id, Func<T, string> name, string current) => list.Where(x => id(x) == current).Select(name).FirstOrDefault() ?? name(list.First());
             AddRow("Show it", s.OsdWhen == "always" ? "All the time" : "In full-screen games", "\uE7FC",
                 click: () => Toggle(() => s.OsdWhen = s.OsdWhen == "always" ? "games" : "always"),
@@ -288,26 +306,44 @@ public sealed partial class SettingsScreen
                 click: () => Toggle(() => s.OsdSize = s.OsdSize switch { "small" => "medium", "medium" => "large", _ => "small" }));
             AddRow("Opacity", $"{Math.Clamp(s.OsdOpacity, 30, 100)}%", "\uE706",
                 click: () => Toggle(() => s.OsdOpacity = s.OsdOpacity >= 100 ? 40 : Math.Min(100, s.OsdOpacity + 10)));
-            if (FrameCounter.Available && !FrameCounter.Permitted)
-                AddRow("Allow the FPS reading", "Allow", "\uE7EF", click: async () =>
-                {
-                    var error = await FrameCounter.AllowAsync();
-                    await Host.AskAsync("FPS reading", error == null
-                        ? "Done. Sign out of Windows and back in (or restart) once, and the overlay shows FPS from then on."
-                        : "It didn't work: " + error, "OK");
-                    Rebuild();
-                }, subtitle: "FPS is blank because Windows doesn't let PresentMon read frame rates for your account. This adds it to Windows' \"Performance Log Users\" group (asks for administrator permission once)");
-            else if (FrameCounter.Problem is string problem)
-                AddNote("FPS isn't showing: " + problem + ". SquareDeck tries again every 15 seconds.");
-            AddNote(FrameCounter.Available
-                ? "FPS comes from PresentMon in SquareDeck's Tools folder. It needs SquareDeck to run as administrator, or your account in Windows' \"Performance Log Users\" group."
-                : "To show FPS, put Intel's PresentMon (free, github.com/GameTechDev/PresentMon) in SquareDeck's Tools\\PresentMon folder. Everything else works without it.");
+            if (FrameCounter.Ready)
+            {
+                if (FrameCounter.Problem is string problem)
+                    AddNote("FPS isn't showing: " + problem + ". SquareDeck tries again every 10 seconds.");
+                if (FrameCounter.SetUp)
+                    AddRow("Frame counter", "Set up", "\uE73E", click: async () =>
+                    {
+                        if (await Host.AskAsync("Remove the frame counter's task?", "FPS goes blank until it's set up again. Windows asks an administrator.", "Remove", "Cancel") != 0) return;
+                        string? error = null;
+                        await Host.RunBusyAsync("Removing the frame counter's task", async () => error = await FrameCounter.RemoveAsync());
+                        if (error != null) await Host.AskAsync("Frame counter", error, "OK");
+                        Rebuild();
+                    }, subtitle: "SquareDeck counts frames itself, from Windows' own graphics events. Select to remove its Windows task");
+            }
+            AddNote("FPS is counted by SquareDeck itself, from the same Windows events Xbox Game Bar's counter reads: nothing else to install. Everything else in the overlay works without it.");
             AddNote("The overlay shows over borderless and windowed games. Games in exclusive full-screen mode draw over everything, so switch them to borderless to see it.");
         }
         // TDP and processor tuning: on a handheld they live in its own section of Settings, so there is one place for them.
         // 9.2.0: Processor power and Processor are no longer in Gaming; they're in the handheld's own section only.
 
 
+    }
+
+    /// <summary>
+    /// The frame counter's one-time setup (one administrator prompt), from its row or offered as the overlay is turned
+    /// on. Says how it went.
+    /// </summary>
+    private async Task SetUpFrameCounterAsync(bool ask)
+    {
+        if (ask && await Host.AskAsync("One more step for FPS",
+                "Windows only lets an administrator count a game's frames. Set that up now? Windows asks once, and after that the overlay shows FPS by itself. " +
+                "Until it's done FPS says n/a; everything else in the overlay works.", "Set up now", "Later") != 0) return;
+        string? error = null;
+        await Host.RunBusyAsync("Setting up the frame counter", async () => error = await FrameCounter.SetUpAsync());
+        await Host.AskAsync("Frame counter", error == null
+            ? "Done. The overlay shows FPS from now on, with no more questions from Windows."
+            : "It didn't work: " + error, "OK");
+        Rebuild();
     }
 
     /// <summary>
@@ -497,5 +533,20 @@ public sealed partial class SettingsScreen
             s.TdpMethod = methods[choice];
             SaveTdp();
         }, subtitle: about);
+    }
+
+    /// <summary>The first place in Game Bar's compact row, taken or given back (one administrator prompt).</summary>
+    private async Task ToggleWidgetFirstAsync(bool on)
+    {
+        var s = Host.Settings;
+        string? problem = null;
+        await Host.RunBusyAsync(on ? "Putting SquareDeck first in Game Bar" : "Putting the first widget back", async () => problem = await GameBarFirst.SetAsync(s, on));
+        if (problem != null) { await Host.AskAsync("Couldn't change the first widget", problem, "OK"); return; }
+        s.WidgetFirst = on;
+        s.WidgetFirstTried = true;
+        s.Save();
+        Build();
+        await Host.AskAsync(on ? "SquareDeck is the first widget" : "The first widget is back as it was",
+            "Game Bar was closed so it picks this up. Open it again with Win + G or the Xbox button.", "OK");
     }
 }

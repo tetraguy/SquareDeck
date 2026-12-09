@@ -15,7 +15,8 @@ public static class AppFonts
     public static FontFamily Family(string? font)
     {
         if (string.IsNullOrWhiteSpace(font)) return new FontFamily("Segoe UI");
-        if (!font.StartsWith("file:", StringComparison.Ordinal)) return new FontFamily(font);
+        // Segoe UI after any font, for letters it doesn't have (Japanese, Chinese, Korean).
+        if (!font.StartsWith("file:", StringComparison.Ordinal)) return new FontFamily(font.Contains("Segoe UI") ? font : font + ", Segoe UI");
         var parts = font[5..].Split('#');
         string file = parts[0];
         if (parts.Length < 2 || !File.Exists(Path.Combine(Folder, file))) return new FontFamily("Segoe UI");

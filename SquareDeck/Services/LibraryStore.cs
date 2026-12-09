@@ -75,6 +75,9 @@ public sealed class GameProfile
     /// <summary>9.4.1: the chime as this game starts (an id from UiSound.LaunchChimes; null = Settings').</summary>
     public string? LaunchChime { get; set; }
 
+    /// <summary>10.1.0: AMD's graphics switches while this game runs (an id from AmdGraphics.Features: on or off; not listed = left as it is). Put back when the game closes.</summary>
+    public Dictionary<string, bool>? Amd { get; set; }
+
     /// <summary>Adrenaline Hook: AMD Software's performance metrics overlay shows while this game runs.</summary>
     public bool AmdMetricsOverlay { get; set; }
 
@@ -98,7 +101,8 @@ public sealed class GameProfile
     public bool IsEmpty => Width == 0 && RefreshRate == 0 && Hdr == null && PowerPlanId == null && AudioDeviceId == null && !HasPower
                            && Lights == null && LightColor == null && LightColor2 == null && LightPercent == null && LaunchAnimation == null && LaunchChime == null && !AmdMetricsOverlay
                            && FanCurve == null && Vibration == null && XboxLightOff == null && ControllerMode == null && WidgetQuick == null
-                           && VisualMode == null && VisualTemperature == null && Eq == null && Shader == null && ShaderAmount == null;
+                           && VisualMode == null && VisualTemperature == null && Eq == null && Shader == null && ShaderAmount == null
+                           && Amd is not { Count: > 0 };
 }
 
 /// <summary>A game the user added by hand: any program on the PC.</summary>

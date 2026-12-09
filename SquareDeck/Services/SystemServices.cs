@@ -479,8 +479,36 @@ public static class Audio
         }
     }
 
+    private static IAudioMeterInformation? _meterBackground;
+
+    /// <summary>
+    /// 10.1.0: how loud the PC's output is right now, for readers that aren't on the screen's own thread (the lights'
+    /// timer). It keeps a meter of its own, made on those threads, so the visualizer's is never shared across them.
+    /// </summary>
+    public static float GetPeakBackground()
+    {
+        try
+        {
+            if (_meterBackground == null)
+            {
+                var enumerator = (IMMDeviceEnumerator)new DeviceEnumerator();
+                const int Render = 0, Multimedia = 1, ClsCtxAll = 23;
+                if (enumerator.GetDefaultAudioEndpoint(Render, Multimedia, out var device) != 0) return 0;
+                var iid = typeof(IAudioMeterInformation).GUID;
+                if (device.Activate(ref iid, ClsCtxAll, IntPtr.Zero, out var instance) != 0) return 0;
+                _meterBackground = (IAudioMeterInformation)instance;
+            }
+            return _meterBackground.GetPeakValue(out var peak) == 0 ? peak : 0;
+        }
+        catch (Exception)
+        {
+            _meterBackground = null;
+            return 0;
+        }
+    }
+
     /// <summary>Forget the cached meter (call after the default output changes).</summary>
-    public static void ResetMeter() => _meter = null;
+    public static void ResetMeter() { _meter = null; _meterBackground = null; }
 
     private static IAudioEndpointVolume? Endpoint()
     {
@@ -550,6 +578,9 @@ public static class Brightness
 
     /// <summary>Reads the level in the background (at start), so it's ready when the quick settings open.</summary>
     public static void Prefetch() => _ = Task.Run(GetAsync);
+
+    /// <summary>True while the level is read straight from the display (cheap), not through PowerShell.</summary>
+    public static bool ReadsDirect => !_directFailed;
 
     /// <summary>0–100, or null when the display's brightness can't be controlled.</summary>
     public static async Task<int?> GetAsync()

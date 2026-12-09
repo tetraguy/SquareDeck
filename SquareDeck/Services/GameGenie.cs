@@ -38,7 +38,36 @@ public static class GameGenie
         public DateTime Made { get; set; }
     }
 
-    public sealed class GenieException(string message) : Exception(message);
+    /// <summary>
+    /// Why the Genie couldn't answer. <see cref="KeyProblem"/> (10.7.0): the Gemini key is what stopped it (its limit is
+    /// used up, Google refused it, or there's none), so the page offers to use a key of your own.
+    /// </summary>
+    public sealed class GenieException(string message, bool keyProblem = false) : Exception(message)
+    {
+        public bool KeyProblem { get; } = keyProblem;
+    }
+
+    /// <summary>Where a Gemini API key is made (Google AI Studio's own page).</summary>
+    public const string KeyPage = "https://aistudio.google.com/app/apikey";
+
+    /// <summary>True for text that has the shape of a Gemini API key ("AIza…" or the newer "AQ.…"), with nothing else around it.</summary>
+    public static bool LooksLikeKey(string? text)
+    {
+        text = text?.Trim() ?? "";
+        if (text.Length is < 30 or > 200 || text.Any(char.IsWhiteSpace)) return false;
+        if (text == ApiKeys.Gemini) return false; // the built-in key is never offered back or shown, not even in part
+        return text.StartsWith("AIza", StringComparison.Ordinal) || text.StartsWith("AQ.", StringComparison.Ordinal);
+    }
+
+    /// <summary>Saves your own key for the Genie ("" goes back to the built-in one). The built-in key typed in isn't stored as yours.</summary>
+    public static void UseOwnKey(string key)
+    {
+        if (_settings == null) return;
+        key = key.Trim();
+        _settings.GeminiApiKey = key == ApiKeys.Gemini ? "" : key;
+        _settings.Save();
+        _working = null; // the route that worked belonged to the other key
+    }
 
     /// <summary>The order the categories show in.</summary>
     public static readonly string[] Categories = { "Getting started", "Tips", "Story", "Secrets", "Completion", "Technical", "Your questions" };
@@ -286,7 +315,7 @@ public static class GameGenie
     private static async Task<string> GenerateAsync(string prompt, CancellationToken ct, Action<string>? partial = null)
     {
         string key = Key;
-        if (key.Length == 0) throw new GenieException("Game Genie needs a Google Gemini API key. Add your own in Settings > Library and stores > Service keys.");
+        if (key.Length == 0) throw new GenieException("Game Genie needs a Google Gemini API key. Add your own in Settings > Library and stores > Service keys.", keyProblem: true);
         // Speed: these are look-up answers, not puzzles, so the model's "thinking" (which can take longer than the answer
         // itself) is turned down to the least each model allows. A model that refuses the setting is asked again without it.
         string Body(string model, bool thinking)
@@ -317,7 +346,8 @@ public static class GameGenie
         // Keep the most useful reason when nothing answers: a key or quota problem says more than "model not found".
         string best = "";
         int bestRank = -1;
-        void Note(int rank, string text) { if (rank > bestRank) { bestRank = rank; best = text; } }
+        bool bestKey = false;
+        void Note(int rank, string text, bool keyProblem = false) { if (rank > bestRank) { bestRank = rank; best = text; bestKey = keyProblem; } }
 
         for (int r = 0; r < routes.Count; r++)
         {
@@ -373,10 +403,10 @@ public static class GameGenie
                     case 400 when message.Contains("API key", StringComparison.OrdinalIgnoreCase):
                     case 401:
                     case 403:
-                        Note(vertex ? 4 : 5, "Google didn't accept the Gemini API key for " + where + (message.Length > 0 ? ": " + message : "."));
+                        Note(vertex ? 4 : 5, "Google didn't accept the Gemini API key for " + where + (message.Length > 0 ? ": " + message : "."), keyProblem: true);
                         break;
                     case 429:
-                        Note(6, "The Gemini API key has reached its limit for now. Try again in a minute." + (message.Contains("limit: 0") ? " (Google says this key's free quota is 0: it may need billing turned on.)" : ""));
+                        Note(6, "The Gemini API key has reached its limit for now. Try again in a minute." + (message.Contains("limit: 0") ? " (Google says this key's free quota is 0: it may need billing turned on.)" : ""), keyProblem: true);
                         break;
                     default:
                         Note(2, "Gemini answered with an error (" + code + (message.Length > 0 ? ": " + message : "") + ").");
@@ -385,7 +415,7 @@ public static class GameGenie
                 if (code == 429) break; // the same key everywhere: no point trying the rest now
             }
         }
-        throw new GenieException(best.Length > 0 ? best : "Gemini didn't answer. Try again.");
+        throw new GenieException(best.Length > 0 ? best : "Gemini didn't answer. Try again.", bestKey);
     }
 
     /// <summary>

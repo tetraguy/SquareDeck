@@ -105,11 +105,11 @@ public static class SessionLog
     }
 
     /// <summary>A game closed: its session is kept (when it ran for at least two minutes).</summary>
-    public static void Finish(string key, string name, DateTime started, double seconds)
+    public static PlaySession? Finish(string key, string name, DateTime started, double seconds)
     {
         Running? r;
         lock (Gate) { Live.Remove(key, out r); }
-        if (seconds < 120) return;
+        if (seconds < 120) return null;
         var session = new PlaySession
         {
             Key = key, Name = name, Start = started, Minutes = Math.Round(seconds / 60, 1),
@@ -127,6 +127,22 @@ public static class SessionLog
             if (All.Count > 400) All.RemoveRange(0, All.Count - 400);
         }
         _ = Task.Run(Save);
+        return session;
+    }
+
+    /// <summary>
+    /// A session in a few words, for the summary after a game and the game's page: "58 FPS (41 low)", "31% battery",
+    /// "17 W", "71 °C peak". Only what was measured.
+    /// </summary>
+    public static List<string> Facts(PlaySession s)
+    {
+        var facts = new List<string>();
+        if (s.Fps is double fps) facts.Add($"{fps:0} FPS" + (s.MinFps is double low && low < fps - 3 ? $" ({low:0} low)" : ""));
+        if (s.Plugged) facts.Add("plugged in");
+        else if (s.BatteryStart is int from && s.BatteryEnd is int to && from - to >= 1) facts.Add($"{from - to}% battery");
+        if (s.Watts is double w) facts.Add($"{w:0} W");
+        if (s.MaxTemp is int peak && peak > 0) facts.Add($"{peak} \u00B0C peak");
+        return facts;
     }
 
     public static List<PlaySession> For(string key)

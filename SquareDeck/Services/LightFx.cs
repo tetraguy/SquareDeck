@@ -10,6 +10,9 @@ namespace SquareDeck.Services;
 /// </summary>
 public static partial class LightFx
 {
+    /// <summary>The "Switch" effect's two colors: neon blue on the left stick, neon red on the right.</summary>
+    public static readonly Color SwitchBlue = Color.FromRgb(0x00, 0xB4, 0xFF), SwitchRed = Color.FromRgb(0xFF, 0x28, 0x20);
+
     /// <summary>The effects SquareDeck plays itself (the rest are the Ally's own, or a single color it sets).</summary>
     public static readonly HashSet<string> Software = new(StringComparer.Ordinal)
     {
@@ -34,6 +37,8 @@ public static partial class LightFx
         "current", "quasar", "magnet", "vinyl", "ufo",
         // 9.0.3
         "interactive",
+        // 10.1.0
+        "earthquake",
     };
 
     /// <summary>The effects drawn LED by LED for eight zones (Frame8); on four-zone Allys each has its own version (Frame4, 9.0.12).</summary>
@@ -63,7 +68,7 @@ public static partial class LightFx
     private static readonly DateTime SessionStart = DateTime.Now;
 
     /// <summary>The effects that use the first color (and the second).</summary>
-    public static bool UsesColor(string mode) => mode is "" or "solid" or "breathing" or "sticks" or "strobe" or "heartbeat" or "comet" or "swap"
+    public static bool UsesColor(string mode) => mode is "" or "solid" or "breathing" or "sticks" or "strobe" or "heartbeat" or "comet" or "swap" or "earthquake"
         or "gradient" or "wave" or "cycle" or "sparkle" or "ripple"
         or "orbit" or "twin" or "radar" or "pinwheel" or "fillup" or "snake" or "gradientring" or "pulsering" or "yinyang" or "eyes"
         or "metronome" or "dualspin" or "figure8"
@@ -77,7 +82,7 @@ public static partial class LightFx
 
     /// <summary>The effects with a speed to choose.</summary>
     public static bool UsesSpeed(string mode) => mode is "breathing" or "rainbow" or "wheel" || (IsSoftware(mode) && mode is not ("temperature" or "gradient" or "cpu" or "clock" or "ambilight" or "batteryring" or "cpuring"
-        or "clockhands" or "moodring" or "focustimer" or "interactive"));
+        or "clockhands" or "moodring" or "focustimer" or "interactive" or "earthquake"));
 
     /// <summary>How fast: 0.6 slow, 1 medium, 1.6 fast.</summary>
     public static double SpeedFactor(string? speed) => speed switch { "slow" => 0.6, "fast" => 1.6, _ => 1.0 };
@@ -93,11 +98,25 @@ public static partial class LightFx
         public Color[]? Screen { get; init; }
         /// <summary>Where the sticks point (read while Interactive plays): left x, left y, right x, right y, each -1 to 1 (up is +y).</summary>
         public double[]? Sticks { get; init; }
+        /// <summary>How hard things are shaking right now, 0 to 1 (read while Earthquake plays).</summary>
+        public double? Shake { get; init; }
     }
 
     /// <summary>The four zones' colors: left outer, left inner, right inner, right outer.</summary>
     public static Color[] Frame(string mode, double t, Inputs i)
     {
+        if (mode.StartsWith("progress-", StringComparison.Ordinal))
+        {
+            // 10.7.0: the other update animations, drawn for eight LEDs; on four zones each half ring takes the brighter of its two.
+            var p = ProgressFrame(mode, t, i);
+            return new[] { Brighter(p[0], p[1]), Brighter(p[2], p[3]), Brighter(p[4], p[5]), Brighter(p[6], p[7]) };
+        }
+        if (mode.StartsWith("charge-", StringComparison.Ordinal))
+        {
+            // 10.6.0: the charger animations, drawn for eight LEDs; on four zones each half ring is its two LEDs' mix.
+            var e = ChargeFrame(mode, t, i);
+            return new[] { Mix(e[0], e[1], 0.5), Mix(e[2], e[3], 0.5), Mix(e[4], e[5], 0.5), Mix(e[6], e[7], 0.5) };
+        }
         // 9.0.12: the effects drawn for the X20's eight LEDs each have a four-zone version for the other Allys.
         if (Native8.Contains(mode)) return Frame4(mode, t, i);
         double s = i.Speed;
@@ -110,6 +129,7 @@ public static partial class LightFx
             case "accent": return Same(i.Accent);
             case "game": return Same(i.Game);
             case "sticks": return new[] { i.One, i.One, i.Two, i.Two };
+            case "switch": return new[] { SwitchBlue, SwitchBlue, SwitchRed, SwitchRed };
             case "battery":
             {
                 var c = AllyControl.BatteryColorFor(i.Battery);
@@ -125,6 +145,20 @@ public static partial class LightFx
             {
                 double h = t * 90 * s;
                 return new[] { Hue(h), Hue(h + 90), Hue(h + 180), Hue(h + 270) };
+            }
+
+            case "earthquake":
+            {
+                // 10.1.0: a calm glow of your color that shakes with the rumble: the two halves of each ring flash
+                // against each other, harder and brighter the stronger the shake, and settle as it dies away. With
+                // nothing to read (the preview), a tremor every couple of seconds.
+                double shake = i.Shake ?? Math.Max(0, 1 - (t % 2.4) / 0.8);
+                const double rest = 0.32;
+                if (shake <= 0) return Same(Mix(Colors.Black, i.One, rest));
+                bool flip = ((long)(t * 22)) % 2 == 0; // side to side, 11 times a second
+                double high = rest + (1 - rest) * shake, low = rest * (1 - shake * 0.9);
+                Color a = Mix(Colors.Black, i.One, flip ? high : low), b = Mix(Colors.Black, i.One, flip ? low : high);
+                return new[] { a, b, a, b };
             }
 
             // ---- SquareDeck's own
@@ -306,6 +340,8 @@ public static partial class LightFx
     /// </summary>
     public static Color[] Frame8(string mode, double t, Inputs i)
     {
+        if (mode.StartsWith("charge-", StringComparison.Ordinal)) return ChargeFrame(mode, t, i);
+        if (mode.StartsWith("progress-", StringComparison.Ordinal)) return ProgressFrame(mode, t, i);
         if (!Native8.Contains(mode))
         {
             var f = Frame(mode, t, i);
@@ -1589,6 +1625,8 @@ public static partial class LightFx
                 "cpu" => 150,
                 "ambilight" => 125,
                 "interactive" => 30, // follows the sticks without a lag you can feel
+                "earthquake" => 30, // and the rumble
+                "charge-fill" or "charge-pulse" or "charge-bolt" => 40, // 10.6.0: short and quick
                 _ => 90,
             };
             _timer?.Dispose();
@@ -1615,14 +1653,115 @@ public static partial class LightFx
     /// <summary>While true, SquareDeck's own light settings leave the lights alone (an update is showing its progress).</summary>
     public static bool ProgressHold { get; private set; }
 
-    /// <summary>Shows a download's progress on the stick lights (ROG Ally only): a loading bar round the sticks.</summary>
+    /// <summary>
+    /// 10.7.0: what the stick lights do while SquareDeck downloads an update (Settings > About and updates > Update
+    /// screen). "progress" is the first one (9.3.5); "off" leaves the lights as they are.
+    /// </summary>
+    public static readonly (string Id, string Name, string About)[] UpdateEffects =
+    {
+        ("progress", "Loading bar", "Fills LED by LED from the left stick round to the right, in your highlight color"),
+        ("progress-rings", "Two rings", "Both rings fill together, a quarter at a time"),
+        ("progress-meet", "Meet in the middle", "Fills from the outside of each stick toward the middle"),
+        ("progress-rainbow", "Rainbow bar", "The loading bar with every LED its own slowly turning color"),
+        ("progress-spin", "Spinner", "A light circles each ring, faster and greener as the download goes"),
+        ("progress-pulse", "Heartbeat", "Both rings breathe, brighter, quicker and greener toward the end"),
+        ("off", "Off", "The lights stay as you set them"),
+    };
+
+    /// <summary>The effect to play for a setting ("off" and anything unknown aside).</summary>
+    private static string? UpdateMode(Settings s) =>
+        s.UpdateLightFx == "off" ? null : UpdateEffects.Any(e => e.Id == s.UpdateLightFx) ? s.UpdateLightFx : "progress";
+
+    /// <summary>What the picker draws for a choice: the effect itself, or nothing lit for "off".</summary>
+    public static string UpdatePreviewMode(string id) => id == "off" ? "progress-off" : id == "progress" ? "progress-bar" : id;
+
+    private const double ProgressDemoLoop = 5.4; // seconds, when no real progress is given: four of filling, then full
+
+    /// <summary>The update animations other than the loading bar. Progress under 0 runs by itself (the picker, and trying one).</summary>
+    private static Color[] ProgressFrame(string mode, double t, Inputs i)
+    {
+        var c = new Color[8];
+        if (mode == "progress-off") return c;
+        double x = t % ProgressDemoLoop;
+        double p = i.Progress < 0 ? (x < 4 ? x / 4 : 1) : Math.Clamp(i.Progress, 0, 1);
+        var done = Color.FromRgb(0x20, 0xE0, 0x60);
+        if (p >= 1) { for (int z = 0; z < 8; z++) c[z] = done; return c; }
+        // How lit an LED is when the bar has reached "level" (in LEDs): full behind it, breathing where it is, a faint glow ahead.
+        double Lit(double level, int k)
+        {
+            double v = Math.Clamp(level - k, 0, 1);
+            if (k == (int)Math.Floor(level)) v = Math.Max(v, 0.25 + 0.5 * Wave(t, 1.2));
+            return Math.Max(0.04, v);
+        }
+        switch (mode)
+        {
+            case "progress-rings":
+                for (int k = 0; k < 4; k++) c[k] = c[4 + k] = Scale(i.Accent, Lit(p * 4, k));
+                break;
+            case "progress-meet":
+                // Left ring from its outer side (0) inward, right ring from its outer side (7) inward.
+                for (int k = 0; k < 4; k++) c[k] = c[7 - k] = Scale(i.Accent, Lit(p * 4, k));
+                break;
+            case "progress-rainbow":
+                for (int z = 0; z < 8; z++) c[z] = Scale(Hue(z * 45 + t * 40), Lit(p * 8, z));
+                break;
+            case "progress-bar": // the first one (the "progress" effect), running by itself for the picker
+                for (int z = 0; z < 8; z++) c[z] = Scale(i.Accent, Lit(p * 8, z));
+                break;
+            case "progress-spin":
+            {
+                var col = Mix(i.Accent, done, p);
+                double phase = t * (0.5 + 1.7 * p);
+                for (int k = 0; k < 4; k++)
+                {
+                    double behind = Frac(phase - k / 4.0), behindRight = Frac(phase - (3 - k) / 4.0); // the right ring turns the other way
+                    double v = Math.Max(0, 1 - behind * 2.4), w = Math.Max(0, 1 - behindRight * 2.4);
+                    c[k] = Scale(col, Math.Max(0.05, v * v));
+                    c[4 + k] = Scale(col, Math.Max(0.05, w * w));
+                }
+                break;
+            }
+            default: // progress-pulse
+            {
+                var col = Mix(i.Accent, done, p);
+                double v = 0.1 + (0.25 + 0.65 * p) * Wave(t, 0.5 + p);
+                for (int z = 0; z < 8; z++) c[z] = Scale(col, v);
+                break;
+            }
+        }
+        return c;
+    }
+
+    /// <summary>Shows a download's progress on the stick lights (ROG Ally only), with the animation chosen in Settings.</summary>
     public static void ShowProgress(Settings s, double fraction)
     {
-        if (!AllyControl.IsAlly) return;
+        if (!AllyControl.IsAlly || UpdateMode(s) is not { } mode) return;
         try
         {
             if (!ProgressHold) { ProgressHold = true; AllyHid.SetBrightness(3); }
-            Play("progress", AllyControl.FxInputs(s) with { Progress = Math.Clamp(fraction, 0, 1) }, 100);
+            Play(mode, AllyControl.FxInputs(s) with { Progress = Math.Clamp(fraction, 0, 1) }, 100);
+        }
+        catch (Exception) { }
+    }
+
+    private static int _progressDemo;
+
+    /// <summary>Settings: plays one update animation on the lights from empty to full, once, then puts back what was set.</summary>
+    public static void TryProgress(Settings s, string id)
+    {
+        if (!AllyControl.IsAlly || id == "off" || !UpdateEffects.Any(e => e.Id == id)) { if (ProgressHold && _mode.StartsWith("progress", StringComparison.Ordinal)) EndProgress(); return; }
+        try
+        {
+            ProgressHold = true;
+            AllyHid.SetBrightness(3);
+            Stop(); // so it starts from empty
+            // The loading bar itself has no self-running version: its two-ring cousin's timing, drawn as the bar.
+            Play(id == "progress" ? "progress-bar" : id, AllyControl.FxInputs(s) with { Progress = -1 }, 100);
+            int run = ++_progressDemo;
+            Task.Delay((int)(ProgressDemoLoop * 1000) - 150).ContinueWith(_ =>
+            {
+                if (run == _progressDemo && _mode.StartsWith("progress", StringComparison.Ordinal)) EndProgress();
+            });
         }
         catch (Exception) { }
     }
@@ -1636,10 +1775,117 @@ public static partial class LightFx
         AllyControl.ApplyLights(force: true);
     }
 
+    // ---------------------------------------------------------------- 10.6.0: an animation when the charger is connected
+
+    /// <summary>The animations to choose from (Settings > the Ally's lights). Each lasts about three seconds.</summary>
+    public static readonly (string Id, string Name, string About)[] ChargeEffects =
+    {
+        ("charge-fill", "Fill up", "Both rings fill in green, LED by LED, then glow twice"),
+        ("charge-pulse", "Pulse", "Three soft pulses in your highlight color"),
+        ("charge-bolt", "Bolt", "A spark races round each ring, then a bright flash"),
+    };
+
+    private const double ChargeLoop = 3.4; // seconds: the animation, then a short dark pause (the preview repeats it)
+
+    private static Color[] ChargeFrame(string mode, double t, Inputs i)
+    {
+        var c = new Color[8];
+        double x = t % ChargeLoop;
+        switch (mode)
+        {
+            case "charge-pulse":
+            {
+                double v = x < 3 ? Math.Pow(Wave(x, 1.0), 1.4) : 0;
+                for (int z = 0; z < 8; z++) c[z] = Scale(i.Accent, v);
+                break;
+            }
+            case "charge-bolt":
+            {
+                var spark = Color.FromRgb(0xFF, 0xF0, 0x90);
+                if (x < 1.7)
+                {
+                    // A bright point going round each ring, faster as it goes, with a short tail behind it.
+                    double phase = x * x * 1.6;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        double d = Frac(phase - k / 4.0); // how far behind the point this LED is, in turns
+                        double v = Math.Max(0, 1 - d * 2.6);
+                        c[k] = c[4 + k] = Scale(spark, v * v);
+                    }
+                }
+                else
+                {
+                    double v = x < 1.95 ? 1 : Math.Max(0, 1 - (x - 1.95) / 1.0);
+                    for (int z = 0; z < 8; z++) c[z] = Scale(Mix(spark, Colors.White, x < 1.95 ? 0.6 : 0), v);
+                }
+                break;
+            }
+            default: // charge-fill
+            {
+                var green = Color.FromRgb(0x30, 0xE0, 0x70);
+                double level = Math.Clamp(x / 1.4 * 4, 0, 4);
+                double glow = x < 1.4 ? 1 : x < 2.6 ? 0.45 + 0.55 * Wave(x - 1.4, 1.0 / 0.6) : Math.Max(0, 1 - (x - 2.6) / 0.4);
+                for (int k = 0; k < 4; k++) c[k] = c[4 + k] = Scale(green, Math.Clamp(level - k, 0, 1) * glow);
+                break;
+            }
+        }
+        return c;
+    }
+
+    private static int _chargeRun;
+
+    /// <summary>
+    /// Plays a charger animation once on the stick lights, then puts back what was set. Not while an update is showing
+    /// its progress on them.
+    /// </summary>
+    public static void PlayCharge(Settings s, string kind)
+    {
+        if (!AllyControl.IsAlly || (ProgressHold && !_mode.StartsWith("charge-", StringComparison.Ordinal))) return;
+        if (!ChargeEffects.Any(e => e.Id == kind)) kind = ChargeEffects[0].Id;
+        try
+        {
+            ProgressHold = true;
+            AllyHid.SetBrightness(3);
+            Stop(); // so it starts from its beginning
+            Play(kind, AllyControl.FxInputs(s), 100);
+            int run = ++_chargeRun;
+            Task.Delay(3200).ContinueWith(_ =>
+            {
+                if (run == _chargeRun && _mode.StartsWith("charge-", StringComparison.Ordinal)) EndProgress();
+            });
+        }
+        catch (Exception) { }
+    }
+
     // ---------------------------------------------------------------- Interactive: the sticks (9.0.3)
 
     private static readonly double[] StickTrail = new double[8];
     private static readonly Gamepad StickReader = new();
+
+    /// <summary>Whether a game is being played (set by the lights' own logic): only then does Earthquake listen to the sound.</summary>
+    public static volatile bool InGame;
+
+    private static double _loudness, _shake;
+
+    /// <summary>
+    /// How hard things are shaking, 0 to 1, for Earthquake. SquareDeck's own vibration is known exactly. What a game
+    /// sends to the motors can't be read by another app on Windows, so in a game the shake comes from its sound: a
+    /// sudden jump above how loud it has been (a hit, a shot, an explosion), which is when games rumble. It dies
+    /// away quickly, like the motors do.
+    /// </summary>
+    private static double ShakeNow()
+    {
+        double hit = 0;
+        if (InGame)
+        {
+            double peak = Audio.GetPeakBackground();
+            hit = Math.Clamp((peak - _loudness * 1.35 - 0.05) * 3.5, 0, 1);
+            _loudness += (peak - _loudness) * 0.04; // how loud it has been over the last second or so
+        }
+        else _loudness = 0;
+        _shake = Math.Max(Math.Max(hit, Gamepad.RumbleNow), _shake * 0.8);
+        return _shake < 0.04 ? 0 : _shake;
+    }
 
     /// <summary>Where the first controller's sticks point, -1 to 1 (it's only read, never taken from a game).</summary>
     private static double[] SticksNow()
@@ -1753,6 +1999,7 @@ public static partial class LightFx
         if (mode is "cpu" or "cpuring") inputs = inputs with { Cpu = CpuNow() };
         if (mode == "ambilight") inputs = inputs with { Screen = ScreenColors() };
         if (mode == "interactive") inputs = inputs with { Sticks = SticksNow() };
+        if (mode == "earthquake") inputs = inputs with { Shake = ShakeNow() };
         try
         {
             // Eight zones on the X20 (four LEDs per stick), four on the other Allys.

@@ -182,7 +182,7 @@ public sealed class StreamingScreen : Screen, IPagePad
             }
             int choice = await host.AskWithIconsAsync($"{open.Service.Name} is open",
                 $"Close {open.Service.Name} and open {service.Name}?",
-                ($"Open {service.Name}", ""), ($"Back to {open.Service.Name}", ""), ("Cancel", ""));
+                ($"Open {service.Name}", "\uE768"), ($"Back to {open.Service.Name}", "\uE72B"), ("Cancel", "\uE711"));
             if (choice == 1) { host.Push(open); return; }
             if (choice != 0) return;
             open.CloseService();
@@ -227,7 +227,7 @@ public sealed class StreamingScreen : Screen, IPagePad
         face.Margin = new Thickness(18, 0, 14, 0);
         face.VerticalAlignment = VerticalAlignment.Center;
         var lockRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var lockGlyph = Ui.Glyph("", 13, "SubtleBrush");
+        var lockGlyph = Ui.Glyph("\uE72E", 13, "SubtleBrush");
         lockGlyph.Margin = new Thickness(0, 0, 8, 0);
         lockGlyph.VerticalAlignment = VerticalAlignment.Center;
         lockRow.Children.Add(lockGlyph);
@@ -252,7 +252,7 @@ public sealed class StreamingScreen : Screen, IPagePad
 
         // "That link goes elsewhere": a note in the top bar for a few seconds (nothing can be drawn over the page).
         var blockedRow = new StackPanel { Orientation = Orientation.Horizontal };
-        var blockedGlyph = Ui.Glyph("", 15, "AccentBrush");
+        var blockedGlyph = Ui.Glyph("\uE8F8", 15, "AccentBrush");
         blockedGlyph.Margin = new Thickness(0, 0, 10, 0);
         blockedRow.Children.Add(blockedGlyph);
         blockedRow.Children.Add(_blockedText);
@@ -355,7 +355,7 @@ public sealed class StreamingScreen : Screen, IPagePad
         NowPlaying = false;
         Changed();
         _ = Run("document.querySelectorAll('video').forEach(function(v){ if(!v.paused){ v.dataset.sdPaused='1'; v.pause(); } });");
-        Host.ShowToast("STREAMING", Service.Name + " is still open", "Paused. Go back to it from Multimedia > Streaming.", "", "info");
+        Host.ShowToast("STREAMING", Service.Name + " is still open", "Paused. Go back to it from Multimedia > Streaming.", "\uE714", "info");
         Sleep(); // paused and asleep: it uses nothing until you go back to it
     }
 
@@ -546,15 +546,15 @@ public sealed class StreamingScreen : Screen, IPagePad
     {
         var options = new List<(string Label, string Glyph, Action Run)>
         {
-            (Service.Name + " home", "", () => _web.CoreWebView2?.Navigate(_tvLayout ? "https://www.youtube.com/tv" : Service.Url)),
-            ("Reload", "", () => _web.Reload()),
-            ("Full screen", "", () => _ = FullScreenAsync()),
+            (Service.Name + " home", "\uE80F", () => _web.CoreWebView2?.Navigate(_tvLayout ? "https://www.youtube.com/tv" : Service.Url)),
+            ("Reload", "\uE72C", () => _web.Reload()),
+            ("Full screen", "\uE740", () => _ = FullScreenAsync()),
         };
         if (Service.Id == "youtube")
-            options.Add((_tvLayout ? "Use the normal YouTube layout" : "Use YouTube's TV layout (made for controllers)", "", ToggleTvLayout));
-        options.Add(("Another service…", "", () => _ = PickAnotherAsync()));
-        options.Add(("Back to the launcher (keep it open)", "", () => Host.Pop(this)));
-        options.Add(("Close " + Service.Name, "", CloseService));
+            options.Add((_tvLayout ? "Use the normal YouTube layout" : "Use YouTube's TV layout (made for controllers)", "\uE7F4", ToggleTvLayout));
+        options.Add(("Another service…", "\uE8B2", () => _ = PickAnotherAsync()));
+        options.Add(("Back to the launcher (keep it open)", "\uE80F", () => Host.Pop(this)));
+        options.Add(("Close " + Service.Name, "\uE711", CloseService));
 
         int choice = await Host.AskWithIconsAsync(Service.Name, _title.Text.Length > 0 ? _title.Text : null,
             options.Select(o => (o.Label, o.Glyph)).ToArray());
@@ -575,7 +575,7 @@ public sealed class StreamingScreen : Screen, IPagePad
     {
         var others = StreamingService.Shown.Where(s => s.Id != Service.Id).ToArray();
         int choice = await Host.AskWithIconsAsync("Open another service", $"{Service.Name} closes.",
-            others.Select(s => (s.Name, "")).ToArray());
+            others.Select(s => (s.Name, "\uE714")).ToArray());
         if (choice < 0) return;
         CloseService();
         Host.Push(new StreamingScreen(others[choice]));
@@ -778,9 +778,9 @@ public sealed class StreamingView : StackPanel
             row.Children.Add(face);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(buttons, Dock.Right);
-            var resume = Ui.PanelButton("", "Resume");
+            var resume = Ui.PanelButton("\uE768", "Resume");
             resume.Click += (_, _) => _ = StreamingScreen.OpenAsync(host, open.Service);
-            var close = Ui.PanelButton("", "Close");
+            var close = Ui.PanelButton("\uE711", "Close");
             close.Margin = new Thickness(10, 0, 0, 0);
             close.Click += (_, _) => { open.CloseService(); Build(); _page.Host.FocusSoon(FirstFocus); };
             buttons.Children.Add(resume);
@@ -850,6 +850,13 @@ public sealed class StreamingView : StackPanel
                 label.Children.Add(pill);
             }
             stack.Children.Add(label);
+            // The filter chosen for it (Options on the tile), when there is one.
+            if (StreamFilters.EffectiveFor(s.Id) is { Length: > 0 } look)
+            {
+                var filter = Ui.Text(StreamFilters.Looks.FirstOrDefault(l => l.Id == look).Name ?? "", 13, "SubtleBrush");
+                filter.Margin = new Thickness(4, 2, 0, 0);
+                stack.Children.Add(filter);
+            }
             var tile = new Button { Style = Ui.StyleOf("TileButton"), Content = stack, Margin = new Thickness(0, 0, 18, 18), Tag = s };
             tile.Click += (_, _) => _ = StreamingScreen.OpenAsync(host, s);
             tiles.Children.Add(tile);

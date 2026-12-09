@@ -22,9 +22,9 @@ public partial class MainWindow
         ("Blades", new[] { "Black Blades", "Green Blades", "Mint Blades", "Blurry Blades", "Fuzzy Blades" }),
         ("Pixel art", new[] { "Lofi City", "City Dawn", "Cyberpunk Rain", "Night River", "Mushroom Forest", "Yellowstone", "Chill Mario",
                               "Ocarina", "Pokee", "Stars and Me", "Witcher", "Gamer Den", "Pixel Forest", "Dark Sunset", "Emerald",
-                              "Pixel Ride", "Midnight", "Sleepy", "Walking By", "Ponder", "Just Vibes" }),
+                              "Pixel Ride", "Midnight", "Sleepy", "Walking By", "Ponder", "Just Vibes", "ROG City" }),
         ("Scenery", new[] { "Aero", "Heaven", "Pasture", "Plague", "Summer Steam", "Fall Blossom", "Dreamcore" }),
-        ("Vaporwave and Y2K", new[] { "La Fuente", "Analog", "Black Bug" }),
+        ("Vaporwave and Y2K", new[] { "La Fuente", "Analog", "Black Bug", "Leonida" }),
         // 9.0.21
         ("Dark and moody", new[] { "Matrix", "Intrusive Thoughts" })
     };
@@ -89,7 +89,7 @@ public partial class MainWindow
         Settings.Save();
         ApplyDynamicBackground();
         if (heroWasOn && !Settings.HeroBackgrounds) ApplySettings(); // clears the artwork now
-        if (UiLayouts.Current is "cinema") ApplyLook(); // their artwork gives way to the live wallpaper, or comes back (9.1.21)
+        if (UiLayouts.Current is "cinema" or "bigpicture" or "deckstation" or "desktop" or "spotlight") ApplyLook(); // their artwork gives way to the live wallpaper, or comes back (9.1.21)
     }
 
     /// <summary>Starts, changes or stops the moving background to match the settings, and sets its blur.</summary>

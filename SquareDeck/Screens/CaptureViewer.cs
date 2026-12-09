@@ -137,13 +137,20 @@ public sealed class CaptureViewerScreen : Screen
         _progressRow.Children.Add(_elapsed);
         _progressRow.Children.Add(track);
         _progressRow.Children.Add(_length);
-        toolbarStack.Children.Add(_progressRow);
         var toolbar = Glass(toolbarStack, new Thickness(0), 34);
         toolbar.HorizontalAlignment = HorizontalAlignment.Center;
         _toolbar = toolbar;
-        if (!Hints.Keyboard) { toolbar.Visibility = Visibility.Collapsed; _caption.Visibility = Visibility.Collapsed; } // the controller: no toolbar
+        // The floating toolbar is off: everything it did is on the controller (LB / RB, LT / RT, Start, Y, X, B).
+        toolbar.Visibility = Visibility.Collapsed;
+        _caption.Visibility = Visibility.Collapsed;
         bottom.Children.Add(toolbar);
         bottom.Children.Add(_caption);
+        // A clip's progress, on its own glass bar now that the toolbar is gone.
+        var progress = Glass(_progressRow, new Thickness(0, 6, 0, 0), 20);
+        progress.HorizontalAlignment = HorizontalAlignment.Center;
+        progress.Width = 520;
+        progress.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = _progressRow });
+        bottom.Children.Add(progress);
         _strip.Margin = new Thickness(0, 14, 0, 0);
         bottom.Children.Add(_strip);
         bottom.Children.Add(new HintBar("LB RB  Previous / next      LT RT  Zoom      Start  Full screen      {Options}  Share      {Details}  Delete      {Back}  Back")
@@ -219,6 +226,7 @@ public sealed class CaptureViewerScreen : Screen
     /// </summary>
     private void ShowToolbar(bool show)
     {
+        show = false; // the toolbar is off for good: the controller does all of it
         if (_toolbar == null) return;
         var v = show ? Visibility.Visible : Visibility.Collapsed;
         if (_toolbar.Visibility == v) return;

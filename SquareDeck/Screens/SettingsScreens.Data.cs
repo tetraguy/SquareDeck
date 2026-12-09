@@ -107,6 +107,10 @@ public sealed partial class SettingsScreen
         // 9.3.5: the developer's site, opened in SquareDeck's own browser.
         AddRow("View developer's page", "squaredeck.net", "\uE774", click: () => Host.Push(new BrowserScreen("https://squaredeck.net")),
             subtitle: "SquareDeck's website: what's new, what's coming and more about the launcher");
+        // 10.1.0: who made it, with their picture (Assets\Developer.png, kept with SquareDeck: nothing is fetched to show it).
+        var developer = DeveloperPicture();
+        AddRow("Developed with love by TetraDev", "github.com/tetraguy", glyph: developer == null ? "\uE77B" : null, icon: developer,
+            click: () => Host.Push(new BrowserScreen("https://github.com/tetraguy?tab=repositories")));
         if (s.SkippedVersion.Length > 0)
             AddRow("Stop ignoring " + s.SkippedVersion, glyph: "\uE7A7", click: () => Toggle(() => s.SkippedVersion = ""));
 
@@ -123,6 +127,11 @@ public sealed partial class SettingsScreen
         AddRow("Update screen vibration", SilentUpdate.Haptics.FirstOrDefault(h => h.Id == s.UpdaterHaptic).Name ?? "A different one each time", "\uE7FC",
             click: () => Pick("Update screen vibration", SilentUpdate.Haptics.Select(h => (h.Id, h.Name, "")).ToArray(), id => s.UpdaterHaptic = id),
             subtitle: s.RumbleStrength > 0 ? "How the controller vibrates during an update" : "Turn on vibration in Controller settings to feel it");
+        // 10.7.0: the stick lights during an update's download (ROG Ally).
+        if (AllyControl.IsAlly)
+            AddRow("Update light animation", LightFx.UpdateEffects.FirstOrDefault(e => e.Id == s.UpdateLightFx).Name ?? LightFx.UpdateEffects[0].Name, "\uE781",
+                click: () => _ = ChooseUpdateLightsAsync(),
+                subtitle: "What the thumbstick lights do while SquareDeck downloads an update");
         AddRow("Try the update screen", glyph: "\uE7B3", click: () => Host.PreviewUpdateScreen(),
             subtitle: "Plays it without installing anything. Press any button to close it");
 
@@ -369,6 +378,38 @@ public sealed partial class SettingsScreen
         if (choice >= 0) Toggle(() => Host.Settings.SummonKey = MainWindow.SummonKeys[choice].Id);
     }
 
+    /// <summary>10.7.0: which animation the stick lights play during an update. Each choice is shown on screen and played on the lights once.</summary>
+    private async Task ChooseUpdateLightsAsync()
+    {
+        var s = Host.Settings;
+        var all = LightFx.UpdateEffects;
+        int current = Math.Max(0, Array.FindIndex(all, e => e.Id == s.UpdateLightFx));
+        await LightEffectPicker.AskAsync(this, "Update light animation", "Played on the thumbstick lights while SquareDeck downloads an update. They turn green when it's done.",
+            all.Select(e => ((string?)e.Id, LightFx.UpdatePreviewMode(e.Id), e.Name, e.About)).ToArray(), current,
+            AllyControl.FxInputs(s) with { Progress = -1 }, choice =>
+            {
+                if (choice < 0 || choice >= all.Length) return Task.CompletedTask;
+                s.UpdateLightFx = all[choice].Id;
+                s.Save();
+                LightFx.TryProgress(s, all[choice].Id);
+                return Task.CompletedTask;
+            });
+        Rebuild();
+    }
+
+    private async void ChooseSleepAnimation()
+    {
+        var all = MainWindow.SleepAnimations;
+        string now = Host.Settings.SleepAnimation;
+        int choice = await Host.AskAsync("Sleep animation",
+            "Plays when you choose Sleep or Hibernate in SquareDeck, then the device sleeps. Picking one shows it once. " +
+            "The power button itself is Windows' own: on handhelds like the ROG Ally it turns the screen off before any app can draw.",
+            all.Select(a => (a.Id == now ? "\u2713  " : "") + a.Name + "  \u00B7  " + a.About).ToArray());
+        if (choice < 0) return;
+        Toggle(() => Host.Settings.SleepAnimation = all[choice].Id);
+        await Host.PreviewSleepAnimationAsync(all[choice].Id);
+    }
+
     private async void ChooseBootAnimation()
     {
         int choice = await Host.AskAsync("Startup animation", "Plays when the launcher opens. A boot video, if one is set, replaces it.",
@@ -406,10 +447,61 @@ public sealed partial class SettingsScreen
     public static async Task ChooseBackgroundMusicAsync(MainWindow host, Action done)
     {
         var tracks = BackgroundMusic.List();
+        // Yours: added to SquareDeck's Music folder, or downloaded from Chosic. Those can be deleted here.
+        var mine = tracks.Where(t => t.File.StartsWith(BackgroundMusic.UserDir, StringComparison.OrdinalIgnoreCase)).ToList();
         var labels = new List<string> { "Off", "Shuffle all" };
-        labels.AddRange(tracks.Select(t => t.Name));
+        labels.AddRange(tracks.Select(t => (t.Id == host.Settings.MenuMusic ? "\u2713  " : "") + t.Name));
+        int download = labels.Count;
+        labels.Add("Download more music from Chosic");
+        int import = labels.Count; // 10.6.3: a sound file of your own, copied into SquareDeck's music folder
+        labels.Add("Import your own\u2026");
+        int delete = mine.Count > 0 ? labels.Count : -1;
+        if (mine.Count > 0) labels.Add("Delete one of your tracks\u2026");
         int choice = await host.AskAsync("Background music", "Plays only while no game is running.", labels.ToArray());
         if (choice < 0) return;
+        if (choice == download) { host.Push(StoreWebScreen.Open(StoreWebScreen.Chosic)); return; }
+        if (choice == import)
+        {
+            var picked = await host.PickFileAsync("Choose a music file", new[] { ".mp3", ".wav", ".wma", ".m4a", ".aac" });
+            if (picked == null) return;
+            try
+            {
+                System.IO.Directory.CreateDirectory(BackgroundMusic.UserDir);
+                string name = System.IO.Path.GetFileName(picked);
+                string dest = System.IO.Path.Combine(BackgroundMusic.UserDir, name);
+                // Already in SquareDeck's music folder (picked from there): used as it is. Another file with that name: kept, this one gets a number.
+                if (!string.Equals(System.IO.Path.GetFullPath(picked), System.IO.Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+                {
+                    dest = StoreDownloads.FreeName(BackgroundMusic.UserDir, name);
+                    await Task.Run(() => System.IO.File.Copy(picked, dest));
+                }
+                string title = System.IO.Path.GetFileNameWithoutExtension(dest);
+                host.Settings.MenuMusic = BackgroundMusic.List().FirstOrDefault(t => string.Equals(t.File, dest, StringComparison.OrdinalIgnoreCase))?.Id ?? "track:" + title;
+                host.Settings.Save();
+                host.RestartMenuMusic();
+                host.ShowToast("BACKGROUND MUSIC", "Imported and playing", title, "", "info", remember: false);
+                done();
+            }
+            catch (Exception ex)
+            {
+                await host.AskAsync("Couldn't import that file", ex.Message, "OK");
+            }
+            return;
+        }
+        if (choice == delete)
+        {
+            int which = await host.AskAsync("Delete which track?", "Only music you added or downloaded is listed.", mine.Select(t => t.Name).ToArray());
+            if (which < 0) return;
+            var gone = mine[which];
+            if (await host.AskAsync("Delete \u201C" + gone.Name + "\u201D?", "It's deleted from SquareDeck's music folder.", "Delete", "Cancel") != 0) return;
+            if (host.Settings.MenuMusic == gone.Id) { host.Settings.MenuMusic = ""; host.Settings.Save(); }
+            host.RestartMenuMusic(); // lets go of the file if it was playing
+            await Task.Delay(300);
+            try { System.IO.File.Delete(gone.File); } catch (Exception) { }
+            done();
+            await ChooseBackgroundMusicAsync(host, done);
+            return;
+        }
         host.Settings.MenuMusic = choice == 0 ? "" : choice == 1 ? "shuffle" : tracks[choice - 2].Id;
         host.Settings.Save();
         host.RestartMenuMusic();
@@ -528,7 +620,30 @@ public sealed partial class SettingsScreen
         }));
     }
 
-    public static readonly (string Id, string Name, string About)[] UiFonts =
+    /// <summary>The fonts to choose from: Windows' own, and those of SquareDeck's whose file is in its Fonts folder (one that's missing isn't offered).</summary>
+    private static System.Windows.Controls.Image? DeveloperPicture()
+    {
+        try
+        {
+            string path = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Developer.png");
+            if (!System.IO.File.Exists(path)) return null;
+            var picture = new System.Windows.Media.Imaging.BitmapImage();
+            picture.BeginInit();
+            picture.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            picture.DecodePixelWidth = 96;
+            picture.UriSource = new Uri(path);
+            picture.EndInit();
+            picture.Freeze();
+            return new System.Windows.Controls.Image { Source = picture };
+        }
+        catch (Exception) { return null; }
+    }
+
+    public static readonly (string Id, string Name, string About)[] UiFonts = EveryUiFont()
+        .Where(f => !f.Id.StartsWith("file:", StringComparison.Ordinal) || System.IO.File.Exists(System.IO.Path.Combine(AppFonts.Folder, f.Id[5..].Split('#')[0])))
+        .ToArray();
+
+    private static (string Id, string Name, string About)[] EveryUiFont() => new (string Id, string Name, string About)[]
     {
         ("style", "Match the style", "Each UI style comes with a font picked to go with it"),
         ("Segoe UI", "Segoe UI", "Windows' clean everyday font"),
@@ -559,6 +674,9 @@ public sealed partial class SettingsScreen
         ("file:HomeVideo-Regular.ttf#Home Video", "Home Video", "A VHS camcorder date stamp"),
         ("file:pixel-it-5x4.ttf#Pixel It! 5x4", "Pixel It", "Tiny blocky pixels, like an old handheld"),
         ("file:Cyber_Gaming.ttf#Cyber Gaming", "Cyber Gaming", "Wide, techy gamer lettering"),
+        // 10.1.0: ASUS's own ROG lettering, added by hand. The font's notice says it may not be released without ASUS's
+        // permission, so the file stays out of the public repo and the releases (the entry is skipped where it's missing).
+        ("file:ROG_Fonts_v1.5_Regular.otf#ROG Fonts v1.5", "ROG", "The angular lettering of ASUS Republic of Gamers"),
         ("file:ForbiddenLove.otf#Forbidden Love", "Forbidden Love", "Thin, tall and elegant"),
         ("file:Sixrow-Thin.ttf#Sixrow#Sixrow Thin", "Sixrow", "Thin, square capitals like a dot-matrix display"),
         ("file:Tindamare.ttf#Tindamare", "Tindamare", "A clean, round geometric sans"),
@@ -711,5 +829,37 @@ public sealed partial class SettingsScreen
         Host.Settings.Save();
         Rebuild();
         _ = Host.ReloadAsync();
+    }
+
+    /// <summary>
+    /// Settings > Privacy: what SquareDeck does with your data, in plain words. Nothing is collected or tracked; what
+    /// it keeps stays on this device; and the features that go online are listed with who they talk to.
+    /// </summary>
+    private void BuildPrivacy()
+    {
+        AddHeader("Your data stays with you");
+        AddNote("SquareDeck doesn't collect any data about you and doesn't track anything you do. There are no analytics, no usage statistics, " +
+                "no advertising and no SquareDeck account. Nothing is sent to SquareDeck's developer.");
+        AddNote("Everything SquareDeck keeps (your settings, favorites, collections, play time, session records, notes and the keys you enter) " +
+                "is saved on this device only, in its own data folder. Removing SquareDeck's data removes all of it.");
+        AddRow("Open SquareDeck's data folder", null, "\uE838", click: () => Host.Push(new ExplorerScreen(Settings.DataDir)), subtitle: Settings.DataDir);
+
+        AddHeader("When SquareDeck goes online");
+        AddNote("Some features need the internet. They ask the service for what they show, and that service sees the request like any website would " +
+                "(your internet address, and what was asked for). SquareDeck adds nothing that identifies you.");
+        AddNote("Updates: GitHub, to see whether there's a new version.");
+        AddNote("Game information and artwork: the Steam store, SteamGridDB, HowLongToBeat and Wikipedia, asked by the game's name or number.");
+        AddNote("News, free games and prices: the sites' own public feeds.");
+        AddNote("The network speed test: public test servers (Cloudflare first), with test data only.");
+        AddNote("Game Genie: your question and the game's name go to Google Gemini, with the key you entered. Only when you use it.");
+        AddNote("Accounts you sign in to (Steam, Epic, Xbox, Spotify, Discord, RetroAchievements, ScreenScraper): SquareDeck talks to that service directly, " +
+                "and your sign-in is kept on this device.");
+        AddNote("Web pages inside SquareDeck (the browser, streaming services, DeckTube, stores, MoeWalls and 4K Wallpapers): those sites work as they do " +
+                "in any browser, with their own cookies and their own privacy policies.");
+
+        AddHeader("Only when you choose to");
+        AddNote("A bug report is sent only if you send it yourself (Updates and data > One-tap bug report): it opens a GitHub issue with the crash log, " +
+                "the version, the style and the device, and no personal details. You see it before it's posted.");
+        AddNote("A backup file holds your settings and the keys you entered. It goes only where you save it, so keep it private.");
     }
 }

@@ -31,7 +31,11 @@ public sealed class Switch2LibraryScreen : Screen
     public static bool On => Labs.On("newlibrary");
 
     /// <summary>The library page in the look chosen in Experimental.</summary>
-    public static Screen Create() => On ? new Switch2LibraryScreen() : new LibraryScreen();
+    /// 10.6.1: the design chosen in Settings > Themes > Library UI layout, when that isn't Default.
+    public static Screen Create() => LayoutLibraryScreen.On ? new LayoutLibraryScreen() : CreateUsual();
+
+    /// <summary>The usual library page (the full one: collections, the wishlist, search and its own views).</summary>
+    public static Screen CreateUsual() => On ? new Switch2LibraryScreen() : new LibraryScreen();
 
     private const int MaxShown = 400;
 
@@ -285,11 +289,14 @@ public sealed class Switch2LibraryScreen : Screen
             b.Click += (_, _) => Host.Push(page());
             _extras.Children.Add(b);
         }
+        Extra(null, "\uE8F1", "Collections", "Your collections", () => new CollectionsScreen());
         Extra(null, "\uE916", "Play time", "Your play time", () => new PlaytimeScreen()); // 9.2.7: moved here from Your profile
         Extra("leaderboard", "\uE716", "Leaderboard", "Friends leaderboard", PlayPages.Leaderboard);
         Extra("boss", "\uE945", "Boss fight", "Backlog Boss fight", PlayPages.Boss);
         Extra("mood", "\uE76E", "Mood", "Mood picker", PlayPages.Mood);
         Extra("passport", "\uE909", "Passport", "Gamer Passport", PlayPages.Passport);
+        // 10.6.2: adding your own game (a program, a shortcut or link, a script), last in the line.
+        Extra(null, "\uE710", "Add a game", "Add your own game: a program, a shortcut or link, or a script", () => new AddCustomGameScreen());
         _extras.Visibility = _extras.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -721,9 +728,15 @@ public sealed class Switch2LibraryScreen : Screen
 
         var stack = new StackPanel { Width = w };
         stack.Children.Add(art);
+        MarqueeText? title = null;
         if (_view != "spotlight")
         {
-            stack.Children.Add(new TextBlock { Text = g.Name, FontSize = kind == "wide" ? 17 : 15, Margin = new Thickness(2, 8, 2, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+            // A long name is cut short with "…", and scrolls to show all of it while the tile is selected.
+            title = new MarqueeText(new TextBlock { Text = g.Name, FontSize = kind == "wide" ? 17 : 15 }, onlyWhenActive: true)
+            {
+                Margin = new Thickness(2, 8, 2, 0), Width = w - 4, HorizontalAlignment = HorizontalAlignment.Left
+            };
+            stack.Children.Add(title);
             // 9.3.5: no play time under the name (the card on the right shows it): just the size when sorted by size, and
             // the discount for a wishlist game on sale.
             string value = _sort == "size" && g.SizeOnDisk > 0 ? Size(g.SizeOnDisk)
@@ -736,9 +749,11 @@ public sealed class Switch2LibraryScreen : Screen
         button.GotKeyboardFocus += (_, _) =>
         {
             _lastGame = g.Key;
+            if (title != null) title.Active = true;
             if (_view == "spotlight") ShowSpotlight(g);
             else QueueDetail(g);
         };
+        button.LostKeyboardFocus += (_, _) => { if (title != null) title.Active = false; };
         return button;
     }
 
@@ -792,9 +807,29 @@ public sealed class Switch2LibraryScreen : Screen
         artGrid.Children.Add(hero);
         art.Child = artGrid;
         art.SizeChanged += (_, e) => art.Clip = new RectangleGeometry(new Rect(e.NewSize), 10, 10);
+        // Settings > hero background behind the game details card: the same artwork, softly blurred, behind this card too.
+        Image? backdrop = Host.Settings.DetailsCardHero ? new Image { Stretch = Stretch.UniformToFill, Margin = new Thickness(-40), Opacity = 0,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 30, KernelType = System.Windows.Media.Effects.KernelType.Gaussian } } : null;
         void FadeIn()
         {
             if (hero.Source == null) return;
+            if (backdrop != null && backdrop.Source == null)
+            {
+                ImageSource small = hero.Source;
+                try
+                {
+                    if (small is System.Windows.Media.Imaging.BitmapSource b && b.PixelWidth > 160)
+                    {
+                        var shrunk = new System.Windows.Media.Imaging.TransformedBitmap(b, new ScaleTransform(160.0 / b.PixelWidth, 160.0 / b.PixelWidth));
+                        shrunk.Freeze();
+                        small = shrunk;
+                    }
+                }
+                catch (Exception) { }
+                backdrop.Source = small;
+                backdrop.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(320)));
+            }
             hero.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(220)));
             cover.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)));
         }
@@ -934,7 +969,28 @@ public sealed class Switch2LibraryScreen : Screen
 
         // 9.3.0: the card always shows whole: on a short window it shrinks to fit instead of cutting off the bottom.
         page.Width = 370;
-        _detail.Child = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Top, Child = page };
+        var fitted = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Top, Child = page };
+        if (backdrop == null)
+        {
+            _detail.Padding = new Thickness(14);
+            _detail.Child = fitted;
+        }
+        else
+        {
+            // The picture fills the card to its rounded edge, with the card color over it so the text stays readable.
+            var layers = new Grid();
+            layers.SizeChanged += (_, e) => layers.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 13, 13);
+            layers.Children.Add(backdrop);
+            var c = Switch2Settings.Card;
+            var wash = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0x78, c.R, c.G, c.B), 0));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0xB4, c.R, c.G, c.B), 0.5));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0xD2, c.R, c.G, c.B), 1));
+            layers.Children.Add(new Border { Background = wash, IsHitTestVisible = false });
+            layers.Children.Add(new Border { Padding = new Thickness(14), Child = fitted });
+            _detail.Padding = new Thickness(0);
+            _detail.Child = layers;
+        }
         page.Opacity = 0;
         page.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(160)));
 

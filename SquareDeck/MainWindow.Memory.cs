@@ -149,8 +149,11 @@ public partial class MainWindow
                 _ = g.UnparkAsync();
             if (_continueTile is { Cover: null, Target: { } target })
             {
+                // 10.6.3: the cover stands in only until the wide hero art is back (it used to stay).
                 if (target.Cover != null) _continueTile.Cover = target.Cover;
-                else _ = LoadContinueArtAsync(_continueTile);
+                _continueTile.ContinueHasHero = false;
+                _continueTile.ContinueHeroTried = false;
+                _ = LoadContinueArtAsync(_continueTile);
             }
             var missing = _view.Where(g => g.Cover == null && !g.Parked && g.Kind is ItemKind.SteamGame or ItemKind.External or ItemKind.Custom).ToList();
             if (missing.Count == 0) return;

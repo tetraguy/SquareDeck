@@ -496,6 +496,31 @@ public static class Ui
     /// <summary>A focusable tile that shows a highlight ring.</summary>
     public static Button Tile(UIElement content) => new() { Style = StyleOf("TileButton"), Content = content };
 
+    /// <summary>
+    /// 10.1.0: a part of a page with timers of its own (a player's clock, live graphs) rests them whenever it can't be
+    /// seen: another page is over it, or SquareDeck is behind a game. The ones that were running start again when it's
+    /// back in sight. Only for timers that draw; anything that must keep happening out of sight isn't given to this.
+    /// </summary>
+    public static void PauseWhileHidden(FrameworkElement owner, params System.Windows.Threading.DispatcherTimer[] timers)
+    {
+        List<System.Windows.Threading.DispatcherTimer>? paused = null;
+        owner.IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is false)
+            {
+                foreach (var timer in timers)
+                    if (timer.IsEnabled) { timer.Stop(); (paused ??= new()).Add(timer); }
+            }
+            else if (paused != null)
+            {
+                var again = paused;
+                paused = null;
+                if (owner.IsLoaded) foreach (var timer in again) timer.Start();
+            }
+        };
+        owner.Unloaded += (_, _) => paused = null; // taken off the page: its own Loaded decides what runs next time
+    }
+
     public static Button Round(string glyph, string brushKey = "FgBrush")
     {
         var b = new Button { Style = StyleOf("RoundButton"), Content = glyph, Focusable = true };
@@ -1263,11 +1288,33 @@ public sealed class MarqueeText : FrameworkElement
         AddVisualChild(_text);
         AddLogicalChild(_text);
         ClipToBounds = true;
-        System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))
-            .AddValueChanged(_text, (_, _) => { _lastOverflow = -1; InvalidateMeasure(); });
-        Unloaded += (_, _) => Stop();
-        Loaded += (_, _) => { _lastOverflow = -1; InvalidateArrange(); };
+        // 10.1.0: it listens for its text changing only while it's on a page. Windows keeps everything that listens this
+        // way alive until it stops listening, and a line of text holds on to the page it's in: a title that never
+        // stopped listening kept every page it had been on (covers and all) in memory after the page closed.
+        EventHandler textChanged = (_, _) => { _lastOverflow = -1; InvalidateMeasure(); };
+        bool listening = false;
+        Unloaded += (_, _) =>
+        {
+            Stop();
+            if (!listening) return;
+            listening = false;
+            TextDescriptor.RemoveValueChanged(_text, textChanged);
+        };
+        Loaded += (_, _) =>
+        {
+            if (!listening)
+            {
+                listening = true;
+                TextDescriptor.AddValueChanged(_text, textChanged);
+            }
+            _lastOverflow = -1;
+            InvalidateMeasure(); // the text may have changed while it wasn't listening
+            InvalidateArrange();
+        };
     }
+
+    private static readonly System.ComponentModel.DependencyPropertyDescriptor TextDescriptor =
+        System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
 
     public TextBlock Text => _text;
     public bool OnlyWhenActive { get; }

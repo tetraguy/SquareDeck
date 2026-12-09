@@ -285,7 +285,8 @@ public partial class MainWindow
             Pop(_screens[^1]);
         if (_screens.Count > 0) return; // something that has to stay is open
         SetMode(HomeView.Games);
-        if (where == "library") Push(new SquareDeck.Screens.LibraryScreen());
+        // 10.6.2: the library you chose (Settings > Themes > Library UI layout), as everywhere else; this used to open the old page.
+        if (where == "library") Push(SquareDeck.Screens.Switch2LibraryScreen.Create());
     }
 
     // ================================================================ ROG Ally buttons
@@ -501,7 +502,7 @@ public partial class MainWindow
                 Settings.Save();
                 PerfOverlay.Apply(Settings);
                 Note(!Settings.OsdEnabled ? "Performance overlay off"
-                    : FrameCounter.Available && !FrameCounter.Permitted ? "Performance overlay on. Windows asks once so it can read the frame rate."
+                    : !FrameCounter.Ready ? "Performance overlay on. For FPS, set up the frame counter in Settings > Performance overlay."
                     : "Performance overlay on");
                 break;
             case "refresh":
@@ -1067,7 +1068,7 @@ public partial class MainWindow
 
             Playtime.AddSession(key, name, started, seconds);
             Playtime.Save();
-            SessionLog.Finish(key, name, started, seconds); // battery and performance for this game
+            if (SessionLog.Finish(key, name, started, seconds) is { } session) _lastSessions[name] = session; // battery and performance for this game
             // 10.0.1: suspended in Quick Resume, not quit: its play time is kept, but no summary, and its launcher stays open.
             bool suspended = QuickResume.IsSuspended(key);
             if (game != null && Labs.On("closelaunchers") && !suspended) _ = CloseLauncherAfterAsync(game);
@@ -1100,6 +1101,8 @@ public partial class MainWindow
         ShowSessionSummary(game.Name, seconds, achievements);
     }
 
+    private readonly Dictionary<string, PlaySession> _lastSessions = new();
+
     private async void ShowSessionSummary(string name, double seconds, int? achievements)
     {
         if (!Settings.SessionSummary || seconds < 20) return;
@@ -1109,6 +1112,9 @@ public partial class MainWindow
         await Task.Delay(700); // after the return animation
         string text = PlaytimeStore.Format(seconds) + " played";
         if (achievements is > 0) text += $"  \u00B7  {achievements} {(achievements == 1 ? "achievement" : "achievements")} earned";
+        // What the session measured: frame rate, battery used, power and the hottest it got.
+        if (_lastSessions.Remove(name, out var measured) && SessionLog.Facts(measured) is { Count: > 0 } facts)
+            text += "  \u00B7  " + string.Join("  \u00B7  ", facts);
 
         var game = AllGames.FirstOrDefault(g => g.Name == name);
         var picture = game == null ? null : await GameIconAsync(game);
@@ -1525,9 +1531,14 @@ public partial class MainWindow
     private MediaElement? _bootVideo;
 
     /// <summary>Plays the user's own video over the home screen at startup. Any input skips it.</summary>
-    private bool TryPlayBootVideo()
+    private bool TryPlayBootVideo() => PlayIntroVideo(Settings.BootVideo);
+
+    /// <summary>10.1.0: the video behind the "Armoury Crate Original" startup animation (SquareDeck's Intros folder).</summary>
+    public static string ArmouryIntroPath => Path.Combine(AppContext.BaseDirectory, "Intros", "ArmouryCrateOriginal.mp4");
+
+    /// <summary>A video as the startup animation, with its own sound: the user's own, or one of SquareDeck's. False when the file isn't there.</summary>
+    private bool PlayIntroVideo(string path)
     {
-        var path = Settings.BootVideo;
         if (path.Length == 0 || !File.Exists(path)) return false;
 
         var video = new MediaElement
@@ -1535,9 +1546,9 @@ public partial class MainWindow
             LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close,
             Stretch = Stretch.Uniform, Source = new Uri(path)
         };
-        video.MediaEnded += (_, _) => EndBootVideo();
         video.MediaFailed += (_, _) => EndBootVideo();
         var cover = new Grid { Background = Brushes.Black };
+        video.MediaEnded += (_, _) => FinishBootVideo(video, cover); // 10.6.3: its last frame stays a second, then it fades to Home
         cover.Children.Add(video);
         IntroLayer.Children.Add(cover);
         _bootVideo = video;
@@ -1548,6 +1559,19 @@ public partial class MainWindow
         limit.Tick += (_, _) => { limit.Stop(); EndBootVideo(); };
         limit.Start();
         return true;
+    }
+
+    /// <summary>
+    /// 10.6.3: the video has played to its end: its last frame stays for a second, then the cover fades away to Home
+    /// (it used to vanish the instant the video ended).
+    /// </summary>
+    private void FinishBootVideo(MediaElement video, Grid cover)
+    {
+        if (!ReferenceEquals(_bootVideo, video)) return;
+        try { video.Pause(); } catch (Exception) { }
+        var fade = new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(450)) { BeginTime = TimeSpan.FromMilliseconds(IntroHoldMs) };
+        fade.Completed += (_, _) => { if (ReferenceEquals(_bootVideo, video)) EndBootVideo(); };
+        cover.BeginAnimation(OpacityProperty, fade);
     }
 
     private void EndBootVideo()
