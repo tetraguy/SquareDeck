@@ -1608,7 +1608,7 @@ public sealed class NotificationsScreen : Screen
 /// Shown from pressing Play until the game is running: the cover large in the middle of the screen, the game's
 /// artwork softly blurred behind it, and "Starting". B hides it early; it gives up after a minute and a half.
 /// </summary>
-public sealed class LaunchSplashScreen : Screen
+public sealed partial class LaunchSplashScreen : Screen
 {
     private static readonly TimeSpan GiveUpAfter = TimeSpan.FromSeconds(90);
 
@@ -1634,6 +1634,20 @@ public sealed class LaunchSplashScreen : Screen
         ("heartbeat", "Heartbeat", "A heart monitor line runs behind the cover as it beats"),
         ("polaroid", "Instant photo", "The cover slides out in a white frame and develops"),
         ("sunrise", "Sunrise", "A warm sun rises behind the cover over a glowing horizon"),
+        // Thirteen more, drawn in LaunchSplashMore.cs.
+        ("vault", "Vault", "Steel doors cover the game; the lock wheel turns and they slide apart"),
+        ("coin", "Insert coin", "Arcade: a coin drops into the cover, it jumps, and player one is ready"),
+        ("comet", "Comet", "A comet streaks in and strikes: a shockwave, sparks, and the cover lands"),
+        ("curtain", "Curtain up", "Red theater curtains across the whole screen draw back for the show"),
+        ("vinyl", "Record", "A record slides out from behind the cover and spins, notes drifting up"),
+        ("radar", "Radar", "A radar sweep turns behind the cover, lighting blips as it passes"),
+        ("fireworks", "Fireworks", "Fireworks go off all around the cover while the game starts"),
+        ("rain", "Digital rain", "Columns of code fall behind the cover"),
+        ("blinds", "Blinds", "Window blinds over the cover turn open, slat by slat"),
+        ("planets", "Solar system", "Planets circle the cover on tilted orbits, among the stars"),
+        ("countdown", "Countdown", "3, 2, 1, GO! Then the cover bursts in"),
+        ("aurora", "Northern lights", "Bands of green, blue and violet drift across the screen"),
+        ("bubbles", "Bubbles", "Underwater: bubbles rise all around and the cover bobs"),
     };
 
     /// <summary>Experimental "Switch-style game boot": every game starts with the Switch boot animation.</summary>
@@ -2744,6 +2758,7 @@ public sealed class LaunchSplashScreen : Screen
             }
             default:
             {
+                if (AnimateMore(root, fx, cover, scale, name, accent)) break; // the newer ones (LaunchSplashMore.cs)
                 // Classic: the cover pops in, then breathes gently while the game loads.
                 var pop = new DoubleAnimation(0.85, 1, Ms(420)) { EasingFunction = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut } };
                 pop.Completed += (_, _) => Breathe(scale);

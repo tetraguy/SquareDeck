@@ -123,7 +123,10 @@ public sealed class Switch2LibraryScreen : Screen
         {
             RealizeSoon();
             // Banners are sized to fit the row: a new width lays them out again.
-            if (GridView && e.WidthChanged && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 40 && Host?.IsTop(this) == true)
+            // (The page's first layout always does, even while it's still sliding in: the covers were sized on a guess
+            // until then, and used to stay that way, a row short.)
+            if (GridView && e.WidthChanged && (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 40 || _roomGuessed) && (_roomGuessed || Host?.IsTop(this) == true)
+                && Math.Abs(RowRoom() - _roomBuilt) > 10)
                 Dispatcher.BeginInvoke(new Action(() => ShowSection(_section, focusRows: _rows.IsKeyboardFocusWithin)));
         };
         _realizeSoon.Tick += (_, _) => Realize();
@@ -695,7 +698,9 @@ public sealed class Switch2LibraryScreen : Screen
     private Button GameTile(Game g)
     {
         string kind = _view switch { "tall" => "tall", "wide" => "wide", _ => "square" };
-        double cell = CellWidth(_view == "spotlight" ? (_folded ? 8 : 6) : (_folded ? 7 : 5));
+        // With the sections hidden the covers stay a good size and one more fits: five to a row (it was meant to be
+        // seven, which made them tiny). Spotlight keeps its smaller ones, eight to a row.
+        double cell = CellWidth(_view == "spotlight" ? (_folded ? 8 : 6) : 5);
         (double w, double h) = kind switch { "tall" => (cell, Math.Round(cell * 1.5)), "wide" => (WideWidth(), WideWidth() * 215 / 460), _ => (cell, cell) };
         var box = GridScreen.ImageBox(w, h, out var picture);
         if (kind == "square" && g.UsesIcon && !g.IconFills) { picture.Stretch = Stretch.Uniform; picture.Margin = new Thickness(w * 0.18); if (g.TileBackground != null) box.Background = g.TileBackground; }
@@ -758,13 +763,36 @@ public sealed class Switch2LibraryScreen : Screen
     }
 
     /// <summary>
-    /// Square icons and tall covers fit five to a row, seven with the sections folded (six and eight in Spotlight): the picture width is the row shared out, less
+    /// Square icons and tall covers fit five to a row with the sections folded (six and eight in Spotlight): the picture width is the row shared out, less
     /// each tile's padding (16) and gap (8), kept between a size that stays readable and one that isn't oversized.
     /// </summary>
     private double CellWidth(int across)
     {
-        double room = _rowScroll.ActualWidth > 300 ? _rowScroll.ActualWidth - 42 : 900;
+        double room = RowRoom();
+        _roomBuilt = room;
         return Math.Clamp(Math.Floor(room / across - 24), 110, 230);
+    }
+
+    private double _roomBuilt;
+    private bool _roomGuessed;
+
+    /// <summary>
+    /// The width the covers have to share: the games' area less the card down the right when this view has one. Worked
+    /// out from the whole area rather than the list's own width, which is still the wider one from before the card
+    /// appears (or nothing at all, the first time the page is built) at the moment the covers are sized.
+    /// </summary>
+    private double RowRoom()
+    {
+        double card = _view != "spotlight" ? _detail.Width + _detail.Margin.Left + _detail.Margin.Right : 0;
+        double area = (_rowScroll.Parent as FrameworkElement)?.ActualWidth ?? 0;
+        _roomGuessed = area <= 300;
+        if (_roomGuessed)
+        {
+            // Not laid out yet: the window's width, less the sections down the left when they're showing.
+            double window = Host is System.Windows.Window w && w.ActualWidth > 600 ? w.ActualWidth : 1280;
+            area = window - (_folded ? 70 : 340);
+        }
+        return Math.Max(360, area - card - 42);
     }
 
     /// <summary>Banners fit two to a row on a handheld and three on a wider screen.</summary>

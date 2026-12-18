@@ -619,7 +619,14 @@ public partial class MainWindow
         Button? on = null;
         if (_topIndex >= 0 && TopButtons() is { } top && _topIndex < top.Count) on = top[_topIndex];
         else if (_buttonIndex >= 0 && _buttonIndex < _buttons.Length) on = _buttons[_buttonIndex];
-        if (on == null) return null;
+        if (on == null)
+        {
+            // The tiles at the end of the row that aren't games (the Game library tile, Add, More apps) have no details
+            // page and no options, and nothing to start: only what A does there shows.
+            if (GameList.SelectedItem is Game { IsActionTile: true } tile)
+                return tile.IsLibraryTile ? "View library" : tile.IsAddTile ? "Add a game or an app" : "See all apps";
+            return null;
+        }
         if (on == AvatarButton) return "Open profile";
         if (on == _searchBar) return "Search";
         if (on == BellButton) return "Open notifications";

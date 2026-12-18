@@ -269,6 +269,19 @@ public partial class MainWindow
     private void ApplyView()
     {
         var selectedKey = (GameList.SelectedItem as Game)?.Key;
+        // Games suspended before SquareDeck was closed (or force-closed) are still suspended, and were still on its
+        // list, but the list was only matched to the library once, at start, before the library had loaded: so they
+        // came back looking like games that weren't running. Matched every time the row is built now.
+        try
+        {
+            bool any = QuickResume.Count > 0;
+            foreach (var g in AllGames)
+            {
+                bool held = any && QuickResume.IsSuspended(g.Key);
+                if (g.IsSuspended != held) g.IsSuspended = held;
+            }
+        }
+        catch (Exception) { }
 
         IEnumerable<Game> items = _mode switch
         {

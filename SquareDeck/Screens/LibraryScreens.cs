@@ -45,6 +45,7 @@ public sealed class ArtPickerScreen : GridScreen
         bool hasPick = SteamGridDbClient.FindChosenArt(item, kind) != null;
         AddTile(GlyphBox(_w, _h, "\uE8E5"), "Choose a file…", _w, Browse);
         AddTile(GlyphBox(_w, _h, "\uE777"), hasPick ? "Use the default" : "Default (in use)", _w, () => Finish(null));
+        ArtTabs.AddSearch(this, item, kind, _w, _h, (box, caption, click) => AddTile(box, caption, _w, click), Body, _note);
     }
 
     public override void OnShown() => _ = LoadAsync();
@@ -233,6 +234,7 @@ public sealed class CoverPickerScreen : GridScreen
 
         AddTile(GlyphBox(TileSize, TileSize, "\uE8E5"), "Choose a file…", TileSize, Browse);
         AddTile(GlyphBox(TileSize, TileSize, "\uE777"), "Use the default", TileSize, () => Finish(null));
+        if (_tab != null) ArtTabs.AddSearch(this, item, _tab, TileSize, TileSize, (box, caption, click) => AddTile(box, caption, TileSize, click), Body, _note);
     }
 
     public override bool OnAction(NavAction action) => _tab != null && ArtTabs.Step(action, Host, this, _item, _tab);
@@ -525,6 +527,70 @@ public static class ArtTabs
     }
 
     /// <summary>Swaps the current tab's page for another's.</summary>
+    /// <summary>
+    /// "Search another game": on every tab of a game's artwork page, a tile that asks for a title, lists SteamGridDB's
+    /// matches, and shows the chosen title's artwork here instead, so a game with poor (or the wrong) artwork can borrow
+    /// another's. What's picked is still saved for the game the page was opened for. With another title showing, a line
+    /// says so and a second tile goes back to the game's own.
+    /// </summary>
+    public static void AddSearch(Screen page, Game item, string tab, double w, double h, Action<UIElement, string, Action> addTile, Panel body, UIElement above)
+    {
+        var other = SteamGridDbClient.BorrowedFor(item);
+        addTile(GridScreen.GlyphBox(w, h, "\uE721"), other == null ? "Search another game…" : "Search again…", () => _ = SearchAsync(page, item, tab));
+        if (other == null) return;
+        addTile(GridScreen.GlyphBox(w, h, "\uE72B"), "Back to its own artwork", () =>
+        {
+            SteamGridDbClient.StopBorrowing(item);
+            Switch(page.Host, page, item, tab);
+        });
+        var line = Ui.Text($"Showing artwork for \u201C{other.Value.Name}\u201D. What you pick is used for {item.Name}.", 16, "AccentBrush", bold: true);
+        line.TextWrapping = TextWrapping.Wrap;
+        line.Margin = new Thickness(4, 0, 0, 8);
+        int at = body.Children.IndexOf(above);
+        body.Children.Insert(at < 0 ? 0 : at, line);
+    }
+
+    private static async Task SearchAsync(Screen page, Game item, string tab)
+    {
+        var host = page.Host;
+        string start = SteamGridDbClient.BorrowedFor(item)?.Name ?? item.Name;
+        var typed = await host.PromptAsync("Search another game", $"Type a game's name to see its artwork here. What you pick is used for {item.Name}.", start, "Search");
+        if (typed == null || typed.Trim().Length == 0 || !host.IsTop(page)) return;
+        List<(int Id, string Name, int Year)> found;
+        try
+        {
+            string key = host.Settings.SteamGridDbApiKey;
+            found = await Task.Run(async () =>
+            {
+                using var client = new SteamGridDbClient(key);
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                return await client.SearchTitlesAsync(typed, cts.Token);
+            });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            await host.AskAsync("Couldn't search", "SteamGridDB rejected the API key. Check it in Settings.", "OK");
+            return;
+        }
+        catch (Exception)
+        {
+            await host.AskAsync("Couldn't search", "SteamGridDB couldn't be reached. Check the internet connection and try again.", "OK");
+            return;
+        }
+        if (!host.IsTop(page)) return;
+        if (found.Count == 0)
+        {
+            int again = await host.AskAsync("Nothing found", $"SteamGridDB has no game called \u201C{typed.Trim()}\u201D. Try a shorter name, or its name in English.", "Search again", "Cancel");
+            if (again == 0 && host.IsTop(page)) await SearchAsync(page, item, tab);
+            return;
+        }
+        int pick = await host.AskAsync("Which game?", "Its artwork shows on every tab of this page, until you go back to the game's own.",
+            found.Select(f => f.Year > 0 ? $"{f.Name}  ({f.Year})" : f.Name).ToArray());
+        if (pick < 0 || pick >= found.Count || !host.IsTop(page)) return;
+        SteamGridDbClient.Borrow(item, found[pick].Id, found[pick].Name);
+        Switch(host, page, item, tab);
+    }
+
     public static void Switch(MainWindow host, Screen current, Game item, string tab)
     {
         var next = Create(item, tab);

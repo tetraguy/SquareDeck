@@ -79,9 +79,7 @@ public sealed class PcSettingsScreen : ListScreen
         {
             if (!AdaptiveHibernate.Available)
             {
-                await Host.AskAsync("Hibernation is turned off in Windows",
-                    "Adaptive hibernation needs Windows' hibernation. Turn it on first: open Terminal as administrator and run \"powercfg /hibernate on\", then come back.", "OK");
-                return;
+                if (!await PowerOptionsScreen.OfferHibernationAsync(Host)) return;
             }
             await AdaptiveHibernate.SetAsync(settings, !settings.AdaptiveHibernate);
             if (Host.IsTop(this)) Rebuild();

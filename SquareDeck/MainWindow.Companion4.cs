@@ -346,7 +346,7 @@ public partial class MainWindow
     {
         "wakeup" => 3.2, "ledge" => 4.2, "paperplane" => 3, "butterfly" => 4, "pushpage" => 3, "hideseek" => 3.4, "trampoline" => 2.8,
         "lasso" => 2.8, "sweep" => 3.2, "balance" => 3.2, "catnap" => 4.5,
-        _ => null,
+        _ => CompanionFiveSeconds(action), // fourteen more (MainWindow.Companion5.cs)
     };
 
     private static string? CompanionPlayMood(string? action) => action switch
@@ -356,7 +356,7 @@ public partial class MainWindow
         "trampoline" or "lasso" or "butterfly" => "dance",
         "ledge" or "paperplane" or "sweep" or "balance" or "hideseek" => "happy",
         "pushpage" => "worried",
-        _ => null,
+        _ => CompanionFiveMood(action),
     };
 
     private static string? CompanionPlaySay(string action) => action switch
@@ -372,7 +372,7 @@ public partial class MainWindow
         "sweep" => new[] { "Tidying up your library.", "So much dust behind these tiles.", "Clean screen, clean mind." }[Random.Shared.Next(3)],
         "balance" => new[] { "Look, no hands!", "Steady… steady…", "Circus audition, take one." }[Random.Shared.Next(3)],
         "catnap" => new[] { "Just resting my eyes…", "Zzz… quick nap…", "Wake me if something shiny happens." }[Random.Shared.Next(3)],
-        _ => null,
+        _ => CompanionFiveSay(action),
     };
 
     /// <summary>The moves and props for the new acts.</summary>

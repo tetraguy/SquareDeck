@@ -751,6 +751,16 @@ public sealed partial class SettingsScreen : ListScreen
         health.Click += (_, _) => Host.Push(new DeviceHealthScreen());
         health.Margin = new Thickness(0, 4, 0, 0);
         Rows.Children.Add(health);
+        // Sleep animation, adaptive hibernation, sleep timers and power plan together (they were spread over Looks and
+        // System, and hard to find).
+        var power = Ui.Row("Power options", null, "\uE7E8", subtitle: "Sleep animation, adaptive hibernation, sleep and screen-off timers, power plan");
+        power.Click += (_, _) => Host.Push(new PowerOptionsScreen());
+        power.Margin = new Thickness(0, 4, 0, 0);
+        Rows.Children.Add(power);
+        var windows = Ui.Row("Open Windows Settings", null, "\uE713", subtitle: "Windows' own Settings app, for anything SquareDeck doesn't cover");
+        windows.Click += (_, _) => ProcessUtil.Open("ms-settings:");
+        windows.Margin = new Thickness(0, 4, 0, 0);
+        Rows.Children.Add(windows);
         // 10.1.0: no Your play time row here any more (it's in the Game library, and under Settings > System).
         // 9.2.7: no My Device row here: it has its own section, listed just above Home.
         Rows.Children.Add(new Border { Height = 4 });

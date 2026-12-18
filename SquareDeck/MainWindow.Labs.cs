@@ -914,7 +914,7 @@ public partial class MainWindow
                     Sparkles("≡", 4, "#AAB4C8");
                     break;
             }
-        if (!reduce) { CompanionExtraAnimate(action); CompanionMoreAnimate(action); CompanionPlayAnimate(action); }
+        if (!reduce) { CompanionExtraAnimate(action); CompanionMoreAnimate(action); CompanionPlayAnimate(action); CompanionFiveAnimate(action); }
         string? say = CompanionTakeLine(action) ?? CompanionExtraSay(action) ?? action switch
         {
             "wave" => new[] { "Hi!", "Welcome back!", "Hello!" }[Random.Shared.Next(3)],
@@ -1096,6 +1096,8 @@ public partial class MainWindow
         if (place is { } p && CompanionMoreFor(screen) is { } more) place = (p.Arrive, p.Idle.Concat(more.Idle).ToArray(), p.Lines.Concat(more.Lines).ToArray());
         // 9.0.17: playing around the launcher.
         if (place is { } q && CompanionPlayFor(screen) is { } play) place = (q.Arrive, q.Idle.Concat(play.Idle).ToArray(), q.Lines.Concat(play.Lines).ToArray());
+        // Fourteen more acts (MainWindow.Companion5.cs).
+        if (place is { } r && CompanionFiveFor(screen) is { } five) place = (r.Arrive, r.Idle.Concat(five.Idle).ToArray(), r.Lines.Concat(five.Lines).ToArray());
         return place;
     }
 

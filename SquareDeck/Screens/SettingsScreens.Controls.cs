@@ -182,7 +182,7 @@ public sealed partial class SettingsScreen
             string look = Labs.On("wpowerlook") && Labs.Has("w.powerlook") ? Labs.Get("w.powerlook") : "dial";
             AddRow("Widget: wattage look", PowerLooks.FirstOrDefault(l => l.Id == look).Name ?? "Full dial", "\uE945",
                 click: () => LabPage("wpowerlook")?.Invoke(),
-                subtitle: $"How the TDP shows in the Power card: {PowerLooks.Length} looks, from the full dial to a gauge, battery cells, a ruler or a slider");
+                subtitle: $"How the TDP shows in the Power card: {PowerLooks.Length} looks, each shown with a preview: dials, bars, a gauge, an equalizer, zones and more");
         }
         AddNote("The widget's cards are all built in now: media controls, frame cap buttons, Auto TDP and the thermal warning in the Power and Live cards, " +
                 "game notes, launch apps and SquareDeck shortcuts, and the card editor (order, hiding, a layout and preset per game).");

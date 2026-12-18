@@ -280,8 +280,10 @@ public sealed class RecompZoneScreen : GridScreen
     private async Task SearchAsync()
     {
         var text = await Host.PromptAsync("Search Recomp Zone", "A game, a recomp, a console, a series or a developer. Spelling and punctuation needn't be exact, and short forms work (oot, sm64, mk64).", _search, "Search");
+        _switchSoon.Stop(); // closing the keyboard can leave the highlight on the sidebar for a moment
         if (text == null) return;
         _search = text.Trim();
+        if (_section != "catalog") { _section = "catalog"; BuildNav(); }
         Rebuild();
     }
 
@@ -397,6 +399,11 @@ public sealed class RecompZoneScreen : GridScreen
     private async void Rebuild()
     {
         int ticket = ++_rebuilds;
+        // While the list is being put together the page is empty, so the highlight falls onto the sidebar's first
+        // row (Home), and moving onto a row shows its section a moment later: a search or a filter used to end up
+        // back on Home that way. The sidebar stays put until the results are up.
+        _holdSectionUntil = DateTime.UtcNow.AddSeconds(2);
+        _switchSoon.Stop();
         _cts.Cancel();
         _lazy.Clear();
         Body.Children.Clear();
@@ -405,10 +412,12 @@ public sealed class RecompZoneScreen : GridScreen
         await Task.Delay(Theme.ReduceMotion ? 0 : 380);
         await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
         if (ticket != _rebuilds) return; // another change came meanwhile
+        _switchSoon.Stop();
         Build();
     }
 
     private int _rebuilds;
+    private DateTime _holdSectionUntil;
 
     /// <summary>A ring turning in the highlight color, with a line saying what's happening, in the middle of the page.</summary>
     private static FrameworkElement Loading(string text)
@@ -701,7 +710,11 @@ public sealed class RecompZoneScreen : GridScreen
             b.DataContext = "nav:" + id;
             string target = id;
             // Moving onto a section shows it after a moment; selecting it goes into it.
-            b.GotKeyboardFocus += (_, _) => { _pendingSection = target; _switchSoon.Stop(); _switchSoon.Start(); };
+            b.GotKeyboardFocus += (_, _) =>
+            {
+                if (DateTime.UtcNow < _holdSectionUntil) return; // results are on their way: see Rebuild
+                _pendingSection = target; _switchSoon.Stop(); _switchSoon.Start();
+            };
             b.Click += (_, _) => ShowSection(target, focusContent: true);
             _nav.Children.Add(b);
         }

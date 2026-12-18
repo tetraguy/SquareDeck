@@ -288,6 +288,40 @@ public sealed class SteamGridDbClient : IDisposable
         }
     }
 
+    // ---------------------------------------------------------------- artwork borrowed from another title
+
+    /// <summary>
+    /// The artwork page can show another title's artwork for a game ("Search another game"): the game's key, and the
+    /// SteamGridDB title its pickers list instead of its own. Kept while SquareDeck is open, across the page's tabs.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Id, string Name)> Borrowed = new();
+
+    /// <summary>The title a game's artwork pickers are showing instead of its own, or null.</summary>
+    public static (int Id, string Name)? BorrowedFor(Game item) => Borrowed.TryGetValue(item.Actual.Key, out var other) ? other : null;
+
+    public static void Borrow(Game item, int id, string name) => Borrowed[item.Actual.Key] = (id, name);
+
+    public static void StopBorrowing(Game item) => Borrowed.TryRemove(item.Actual.Key, out _);
+
+    /// <summary>Titles on SteamGridDB matching what was typed: its id, name and release year (0 when it gives none).</summary>
+    public async Task<List<(int Id, string Name, int Year)>> SearchTitlesAsync(string text, CancellationToken ct)
+    {
+        var found = new List<(int, string, int)>();
+        using var search = await GetJsonAsync("search/autocomplete/" + Uri.EscapeDataString(text.Trim()), ct).ConfigureAwait(false);
+        if (search == null || !search.RootElement.TryGetProperty("data", out var hits) || hits.ValueKind != JsonValueKind.Array) return found;
+        foreach (var hit in hits.EnumerateArray())
+        {
+            if (!hit.TryGetProperty("id", out var idProp) || !idProp.TryGetInt32(out var id)) continue;
+            string name = hit.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+            if (name.Length == 0) continue;
+            int year = hit.TryGetProperty("release_date", out var r) && r.ValueKind == JsonValueKind.Number && r.TryGetInt64(out var unix) && unix > 0
+                ? DateTimeOffset.FromUnixTimeSeconds(unix).Year : 0;
+            found.Add((id, name, year));
+            if (found.Count >= 12) break;
+        }
+        return found;
+    }
+
     /// <summary>Every image SteamGridDB has of one kind ("grids" = tall covers, "heroes", "logos") for a game.</summary>
     public async Task<List<GridImage>> ListArtAsync(Game item, string kind, CancellationToken ct)
     {
@@ -307,6 +341,12 @@ public sealed class SteamGridDbClient : IDisposable
             }
         }
 
+        if (BorrowedFor(item) is { } other)
+        {
+            using var doc = await GetJsonAsync($"{kind}/game/{other.Id}{query}", ct).ConfigureAwait(false);
+            Read(doc);
+            return result;
+        }
         string? endpoint = null;
         if (item.IsSteam) endpoint = $"{kind}/steam/{item.AppId}";
         else if (await FindGameIdAsync(item.OriginalName.Length > 0 ? item.OriginalName : item.Name, ct).ConfigureAwait(false) is int id) endpoint = $"{kind}/game/{id}";
@@ -444,7 +484,9 @@ public sealed class SteamGridDbClient : IDisposable
     {
         var result = new List<GridImage>();
         string endpoint;
-        if (item.IsSteam) endpoint = $"icons/steam/{item.AppId}";
+        bool borrowed = BorrowedFor(item) is not null;
+        if (BorrowedFor(item) is { } other) endpoint = $"icons/game/{other.Id}";
+        else if (item.IsSteam) endpoint = $"icons/steam/{item.AppId}";
         else
         {
             if (await FindGameIdAsync(item.Name, ct).ConfigureAwait(false) is not int gameId) return result;
@@ -464,7 +506,7 @@ public sealed class SteamGridDbClient : IDisposable
 
         using (var doc = await GetJsonAsync(endpoint + IconQuery, ct).ConfigureAwait(false)) Read(doc);
         // A Steam game SteamGridDB doesn't link to its Steam id (or lists no icons under it): look it up by title too.
-        if (result.Count == 0 && item.IsSteam && await FindGameIdAsync(item.OriginalName.Length > 0 ? item.OriginalName : item.Name, ct).ConfigureAwait(false) is int byName)
+        if (result.Count == 0 && !borrowed && item.IsSteam && await FindGameIdAsync(item.OriginalName.Length > 0 ? item.OriginalName : item.Name, ct).ConfigureAwait(false) is int byName)
         {
             using var doc = await GetJsonAsync($"icons/game/{byName}{IconQuery}", ct).ConfigureAwait(false);
             Read(doc);
@@ -477,7 +519,8 @@ public sealed class SteamGridDbClient : IDisposable
     {
         var result = new List<GridImage>();
         string endpoint;
-        if (item.IsSteam)
+        if (BorrowedFor(item) is { } other) endpoint = $"grids/game/{other.Id}";
+        else if (item.IsSteam)
         {
             endpoint = $"grids/steam/{item.AppId}";
         }

@@ -1657,7 +1657,9 @@ public sealed class AddStoresScreen : ListScreen
         foreach (var store in _missing)
         {
             var s = store;
-            var picture = StoreLogos.AppTile(s.Name) is { } app ? new Image { Source = app } : null;
+            // The store's app icon, else its logo (Epic Games, Xbox and Steam have a logo and no app icon: they used
+            // to get the plain download glyph here).
+            var picture = (StoreLogos.AppTile(s.Name) ?? StoreLogos.For(s.Name)) is { } app ? new Image { Source = app } : null;
             AddRow(s.Name, "Not installed", picture == null ? "\uE896" : null, picture, click: () => Install(s));
         }
     }

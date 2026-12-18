@@ -122,6 +122,7 @@ namespace SquareDeck.Widget
             Grid.SetColumn(_chipCustom, 4);
             _lookChips.Children.Add(_chipCustom);
 
+            BuildFiveLooks(body, at); // segmented ring, heat bar, equalizer, zones, tower
             BuildMoreLooks(body, at); // 1.6.20: gauge, battery cells, big stepper, slider, ruler
             body.Children.Insert(at, _lookChips);
             body.Children.Insert(at, _lookNumber);
@@ -138,7 +139,7 @@ namespace SquareDeck.Widget
         }
 
         /// <summary>Every look the widget knows (SquareDeck's Settings lists the same ids).</summary>
-        private static readonly string[] Looks = { "dial", "bar", "mini", "number", "chips", "gauge", "cells", "stepper", "slider", "ruler" };
+        private static readonly string[] Looks = { "dial", "bar", "mini", "number", "chips", "gauge", "cells", "stepper", "slider", "ruler", "ring", "heat", "eq", "zones", "tower" };
 
         /// <summary>Shows the chosen look (one of <see cref="Looks"/>; anything else is the full dial).</summary>
         private void ApplyPowerLook(string look)
@@ -158,6 +159,11 @@ namespace SquareDeck.Widget
             _lookStepper.Visibility = look == "stepper" ? Visibility.Visible : Visibility.Collapsed;
             _lookSlider.Visibility = look == "slider" ? Visibility.Visible : Visibility.Collapsed;
             _lookRuler.Visibility = look == "ruler" ? Visibility.Visible : Visibility.Collapsed;
+            _lookRing.Visibility = look == "ring" ? Visibility.Visible : Visibility.Collapsed;
+            _lookHeat.Visibility = look == "heat" ? Visibility.Visible : Visibility.Collapsed;
+            _lookEq.Visibility = look == "eq" ? Visibility.Visible : Visibility.Collapsed;
+            _lookZones.Visibility = look == "zones" ? Visibility.Visible : Visibility.Collapsed;
+            _lookTower.Visibility = look == "tower" ? Visibility.Visible : Visibility.Collapsed;
             UpdatePowerLooks();
         }
 
@@ -176,6 +182,7 @@ namespace SquareDeck.Widget
             else _miniDial.SetEmpty("–");
             _miniDial.SetAccent(_accent);
             UpdateMoreLooks(text, f);
+            UpdateFiveLooks(text, f);
             foreach (var b in new[] { _barMinus, _barPlus, _numberMinus, _numberPlus, _numberButton }) b.IsEnabled = _tdpReady;
             for (int i = 0; i < 4; i++)
             {
@@ -421,6 +428,219 @@ namespace SquareDeck.Widget
                 _ruler.Children.Add(value);
             }
             foreach (var b in new[] { _gaugeMinus, _gaugePlus, _stepMinus, _stepPlus, _rulerMinus, _rulerPlus }) b.IsEnabled = _tdpReady;
+        }
+
+        // ================================================================ five more looks: ring, heat, equalizer, zones, tower
+
+        private Grid _lookRing, _lookHeat, _lookEq, _lookZones, _lookTower;
+        private readonly Path[] _ringSegs = new Path[24];
+        private readonly Border[] _eqBars = new Border[14];
+        private readonly Border[] _zoneParts = new Border[3];
+        private readonly TextBlock[] _zoneLabels = new TextBlock[3];
+        private readonly Border[] _towerBlocks = new Border[8];
+        private readonly System.Collections.Generic.List<Button> _fiveButtons = new System.Collections.Generic.List<Button>();
+        private TextBlock _ringText, _heatText, _eqText, _zonesText, _towerText;
+        private ColumnDefinition _heatLit, _heatDark, _zoneBefore, _zoneAfter;
+        private static readonly string[] ZoneNames = { "Quiet", "Balanced", "Turbo" };
+        private const double RingSize = 120;
+
+        /// <summary>Minus on the left, plus on the right, <paramref name="middle"/> between them.</summary>
+        private Grid Flanked(FrameworkElement middle, VerticalAlignment buttons)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var minus = SmallButton("", "Less power", () => SetTdp(_watts - 1));
+            minus.VerticalAlignment = buttons;
+            grid.Children.Add(minus);
+            Grid.SetColumn(middle, 1);
+            grid.Children.Add(middle);
+            var plus = SmallButton("", "More power", () => SetTdp(_watts + 1));
+            plus.VerticalAlignment = buttons;
+            Grid.SetColumn(plus, 2);
+            grid.Children.Add(plus);
+            _fiveButtons.Add(minus);
+            _fiveButtons.Add(plus);
+            return grid;
+        }
+
+        /// <summary>A point on the ring, <paramref name="degrees"/> clockwise from the top.</summary>
+        private static Point RingPoint(double degrees, double r)
+        {
+            double a = degrees * Math.PI / 180;
+            return new Point(RingSize / 2 + r * Math.Sin(a), RingSize / 2 - r * Math.Cos(a));
+        }
+
+        private void BuildFiveLooks(StackPanel body, int at)
+        {
+            // Segmented ring: 24 short arcs round a circle, lit clockwise from the top to the watts, the number inside.
+            var ring = new Canvas { Width = RingSize, Height = RingSize };
+            for (int i = 0; i < 24; i++)
+            {
+                double from = i * 15 + 2.5, to = i * 15 + 12.5, r = RingSize / 2 - 8;
+                var figure = new PathFigure { StartPoint = RingPoint(from, r), IsClosed = false };
+                figure.Segments.Add(new ArcSegment { Point = RingPoint(to, r), Size = new Size(r, r), SweepDirection = SweepDirection.Clockwise, IsLargeArc = false });
+                var geometry = new PathGeometry();
+                geometry.Figures.Add(figure);
+                _ringSegs[i] = new Path { Data = geometry, StrokeThickness = 10 };
+                ring.Children.Add(_ringSegs[i]);
+            }
+            _ringText = new TextBlock { FontSize = 24, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Colors.White), Width = RingSize, TextAlignment = TextAlignment.Center };
+            Canvas.SetTop(_ringText, RingSize / 2 - 17);
+            ring.Children.Add(_ringText);
+            _lookRing = Flanked(new Viewbox { Child = ring, Height = 104, HorizontalAlignment = HorizontalAlignment.Center }, VerticalAlignment.Center);
+            _lookRing.Visibility = Visibility.Collapsed;
+            _lookRing.Margin = new Thickness(0, 2, 0, 4);
+
+            // Heat bar: cool blue at the quiet end to red at full power; the part past the watts is covered over.
+            var heat = new Grid { Height = 34, Margin = new Thickness(8, 0, 8, 0) };
+            var colors = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+            colors.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0xFF, 0x3F, 0xA9, 0xF5), Offset = 0 });
+            colors.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0xFF, 0x4C, 0xD9, 0x64), Offset = 0.35 });
+            colors.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0xFF, 0xFF, 0xB3, 0x00), Offset = 0.68 });
+            colors.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0xFF, 0xFF, 0x45, 0x3A), Offset = 1 });
+            heat.Children.Add(new Border { CornerRadius = new CornerRadius(17), Background = colors });
+            var cover = new Grid();
+            _heatLit = new ColumnDefinition { Width = new GridLength(0.5, GridUnitType.Star) };
+            _heatDark = new ColumnDefinition { Width = new GridLength(0.5, GridUnitType.Star) };
+            cover.ColumnDefinitions.Add(_heatLit);
+            cover.ColumnDefinitions.Add(_heatDark);
+            var dark = new Border { CornerRadius = new CornerRadius(0, 17, 17, 0), Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x18, 0x1A, 0x1F)) };
+            Grid.SetColumn(dark, 1);
+            cover.Children.Add(dark);
+            heat.Children.Add(cover);
+            _heatText = new TextBlock { FontSize = 15, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Colors.White) };
+            heat.Children.Add(_heatText);
+            _lookHeat = Flanked(heat, VerticalAlignment.Center);
+            _lookHeat.Visibility = Visibility.Collapsed;
+            _lookHeat.Margin = new Thickness(0, 2, 0, 4);
+
+            // Equalizer: fourteen bars, each taller than the last, lit up to the watts; select a bar to go to that level.
+            var eqStack = new StackPanel();
+            var bars = new Grid { Height = 48 };
+            for (int i = 0; i < 14; i++)
+            {
+                int index = i;
+                bars.ColumnDefinitions.Add(new ColumnDefinition());
+                _eqBars[i] = new Border { Height = 12 + i * 36.0 / 13, CornerRadius = new CornerRadius(3), Margin = new Thickness(1.5, 0, 1.5, 0), VerticalAlignment = VerticalAlignment.Bottom };
+                _eqBars[i].Tapped += (s2, e2) => { if (_tdpReady) SetTdp((int)Math.Round(_min + (_max - _min) * (index + 1) / 14.0)); };
+                Grid.SetColumn(_eqBars[i], i);
+                bars.Children.Add(_eqBars[i]);
+            }
+            eqStack.Children.Add(bars);
+            _eqText = new TextBlock { FontSize = 18, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = _accentBrush };
+            var eqFoot = Flanked(_eqText, VerticalAlignment.Center);
+            eqFoot.Margin = new Thickness(0, 6, 0, 0);
+            eqStack.Children.Add(eqFoot);
+            _lookEq = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 2, 0, 4) };
+            _lookEq.Children.Add(eqStack);
+
+            // Zones: Quiet, Balanced and Turbo side by side, a marker at the watts, and the zone's name beside the number.
+            var zoneStack = new StackPanel();
+            var zoneBar = new Grid { Height = 36 };
+            var parts = new Grid();
+            for (int i = 0; i < 3; i++)
+            {
+                int index = i;
+                parts.ColumnDefinitions.Add(new ColumnDefinition());
+                _zoneLabels[i] = new TextBlock { Text = ZoneNames[i], FontSize = 12, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                _zoneParts[i] = new Border { CornerRadius = new CornerRadius(i == 0 ? 10 : 3, i == 2 ? 10 : 3, i == 2 ? 10 : 3, i == 0 ? 10 : 3), Margin = new Thickness(1.5, 0, 1.5, 0), Child = _zoneLabels[i] };
+                // Selecting a zone goes to the middle of it.
+                _zoneParts[i].Tapped += (s2, e2) => { if (_tdpReady) SetTdp((int)Math.Round(_min + (_max - _min) * (index * 2 + 1) / 6.0)); };
+                Grid.SetColumn(_zoneParts[i], i);
+                parts.Children.Add(_zoneParts[i]);
+            }
+            zoneBar.Children.Add(parts);
+            var markerGrid = new Grid { IsHitTestVisible = false };
+            _zoneBefore = new ColumnDefinition { Width = new GridLength(0.5, GridUnitType.Star) };
+            _zoneAfter = new ColumnDefinition { Width = new GridLength(0.5, GridUnitType.Star) };
+            markerGrid.ColumnDefinitions.Add(_zoneBefore);
+            markerGrid.ColumnDefinitions.Add(_zoneAfter);
+            markerGrid.Children.Add(new Border { Width = 4, CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(Colors.White), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, -3, -2, -3) });
+            zoneBar.Children.Add(markerGrid);
+            zoneStack.Children.Add(zoneBar);
+            _zonesText = new TextBlock { FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = _accentBrush };
+            var zoneFoot = Flanked(_zonesText, VerticalAlignment.Center);
+            zoneFoot.Margin = new Thickness(0, 8, 0, 0);
+            zoneStack.Children.Add(zoneFoot);
+            _lookZones = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 2, 0, 4) };
+            _lookZones.Children.Add(zoneStack);
+
+            // Tower: a stack of eight blocks filling from the bottom, the watts large beside it, plus over minus on the right.
+            _lookTower = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 2, 0, 4) };
+            _lookTower.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _lookTower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _lookTower.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var blocks = new StackPanel { Width = 54, VerticalAlignment = VerticalAlignment.Center };
+            for (int i = 7; i >= 0; i--)
+            {
+                _towerBlocks[i] = new Border { Height = 9, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 1.5, 0, 1.5) };
+                blocks.Children.Add(_towerBlocks[i]); // the top one first: block 0 is the bottom
+            }
+            _lookTower.Children.Add(blocks);
+            var towerMiddle = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            _towerText = new TextBlock { FontSize = 36, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Foreground = _accentBrush };
+            towerMiddle.Children.Add(_towerText);
+            towerMiddle.Children.Add(new TextBlock { Text = "watts", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Subtle) });
+            Grid.SetColumn(towerMiddle, 1);
+            _lookTower.Children.Add(towerMiddle);
+            var upDown = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var up = SmallButton("", "More power", () => SetTdp(_watts + 1));
+            up.Width = 54; up.Height = 42; up.CornerRadius = new CornerRadius(12); up.Margin = new Thickness(0, 0, 0, 6);
+            var down = SmallButton("", "Less power", () => SetTdp(_watts - 1));
+            down.Width = 54; down.Height = 42; down.CornerRadius = new CornerRadius(12);
+            upDown.Children.Add(up);
+            upDown.Children.Add(down);
+            _fiveButtons.Add(up);
+            _fiveButtons.Add(down);
+            Grid.SetColumn(upDown, 2);
+            _lookTower.Children.Add(upDown);
+
+            body.Children.Insert(at, _lookTower);
+            body.Children.Insert(at, _lookZones);
+            body.Children.Insert(at, _lookEq);
+            body.Children.Insert(at, _lookHeat);
+            body.Children.Insert(at, _lookRing);
+        }
+
+        private void UpdateFiveLooks(string text, double f)
+        {
+            if (_lookRing == null) return;
+            double level = _tdpReady ? f : 0;
+            var off = Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF);
+            // Ring.
+            int lit = (int)Math.Ceiling(level * 24 - 0.0001);
+            for (int i = 0; i < 24; i++) _ringSegs[i].Stroke = new SolidColorBrush(i < lit ? _accent : off);
+            _ringText.Text = text;
+            // Heat bar.
+            double shown = Math.Max(0.03, Math.Min(1, level));
+            _heatLit.Width = new GridLength(shown, GridUnitType.Star);
+            _heatDark.Width = new GridLength(1 - shown + 0.0001, GridUnitType.Star);
+            _heatText.Text = text;
+            // Equalizer.
+            int bars = (int)Math.Ceiling(level * 14 - 0.0001);
+            for (int i = 0; i < 14; i++)
+                _eqBars[i].Background = new SolidColorBrush(i < bars ? Color.FromArgb((byte)(130 + i * 9), _accent.R, _accent.G, _accent.B) : off);
+            _eqText.Text = text;
+            // Zones.
+            int zone = level >= 2 / 3.0 ? 2 : level >= 1 / 3.0 ? 1 : 0;
+            for (int i = 0; i < 3; i++)
+            {
+                bool here = _tdpReady && i == zone;
+                _zoneParts[i].Background = new SolidColorBrush(here ? Color.FromArgb(0x70, _accent.R, _accent.G, _accent.B) : Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+                _zoneLabels[i].Foreground = new SolidColorBrush(here ? Colors.White : Subtle);
+            }
+            double mark = Math.Max(0.01, Math.Min(0.99, level));
+            _zoneBefore.Width = new GridLength(mark, GridUnitType.Star);
+            _zoneAfter.Width = new GridLength(1 - mark, GridUnitType.Star);
+            _zonesText.Text = _tdpReady ? text + "  ·  " + ZoneNames[zone] : text;
+            // Tower.
+            int blocks = (int)Math.Ceiling(level * 8 - 0.0001);
+            for (int i = 0; i < 8; i++)
+                _towerBlocks[i].Background = new SolidColorBrush(i < blocks ? Color.FromArgb((byte)(140 + i * 14), _accent.R, _accent.G, _accent.B) : off);
+            _towerText.Text = _tdpReady ? _watts.ToString() : "–";
+            foreach (var b in _fiveButtons) b.IsEnabled = _tdpReady;
         }
     }
 }

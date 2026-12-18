@@ -37,6 +37,19 @@ public static class AdaptiveHibernate
         }
     }
 
+    /// <summary>
+    /// Turns Windows' hibernation on ("powercfg /hibernate on", as administrator: Windows asks first). True when it's on
+    /// afterwards; otherwise what went wrong (the prompt declined, no room for the hibernation file, not supported).
+    /// </summary>
+    public static async Task<(bool On, string Problem)> TurnOnHibernationAsync()
+    {
+        string said;
+        try { said = await Maintenance.RunElevatedAsync("powercfg /hibernate on"); }
+        catch (Exception ex) { said = ex.Message; }
+        if (Available) return (true, "");
+        return (false, string.IsNullOrWhiteSpace(said) || said == "Done." ? "Windows didn't turn hibernation on. This device may not support it." : said);
+    }
+
     public static int MinutesFor(int percent)
     {
         foreach (var (atLeast, minutes) in Bands) if (percent >= atLeast) return minutes;

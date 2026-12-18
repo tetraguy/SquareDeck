@@ -32,19 +32,16 @@ public sealed partial class SettingsScreen
         ("stepper", "Big buttons", "Two big minus and plus buttons for the thumbs, the watts large between them"),
         ("slider", "Slider", "A slider from quiet (moon) to full power (lightning), the watts above it"),
         ("ruler", "Ruler", "A tick for every watt and a pointer at the setting; select the ruler to go straight there"),
+        ("ring", "Segmented ring", "A ring of 24 segments lit clockwise to the watts, the number inside"),
+        ("heat", "Heat bar", "A bar that runs from cool blue to red; the further along, the hotter it runs"),
+        ("eq", "Equalizer", "Fourteen rising bars lit up to the watts; select a bar to jump to that level"),
+        ("zones", "Zones", "Quiet, Balanced and Turbo side by side with a marker; select a zone to go to it"),
+        ("tower", "Tower", "A stack of blocks filling from the bottom, the watts large beside it, plus over minus"),
         ("dial", "Full dial", "The big dial and preset cards, as before"),
     };
 
-    private async Task PickPowerLookAsync()
-    {
-        string now = Labs.Has("w.powerlook") ? Labs.Get("w.powerlook") : "mini";
-        var names = PowerLooks.Select(l => (l.Id == now ? "\u2713  " : "") + l.Name + "  \u2014  " + l.About).ToArray();
-        int pick = await Host.AskAsync("Widget: wattage look", "How the TDP shows in the widget's Power card. The widget changes within a second.", names);
-        if (pick < 0 || pick >= PowerLooks.Length) return;
-        Labs.Put("w.powerlook", PowerLooks[pick].Id);
-        if (!Labs.On("wpowerlook")) Labs.Set("wpowerlook", true);
-        Rebuild();
-    }
+    /// <summary>The looks as tiles, each with a small drawing of it (it was a list of names and descriptions).</summary>
+    private void PickPowerLook() => Host.Push(new PowerLookPickerScreen(() => { }));
 
     private Action? EightPage(string id) => id switch
     {
@@ -59,7 +56,7 @@ public sealed partial class SettingsScreen
         "startupapps" => () => Host.Push(new StartupAppsScreen()),
         "twitch" => () => { var t = StreamingService.All.First(s => s.Id == "twitch"); _ = StreamingScreen.OpenAsync(Host, t); },
         "visualmodes" => () => Host.Push(new VisualModesScreen()),
-        "wpowerlook" => () => _ = PickPowerLookAsync(),
+        "wpowerlook" => PickPowerLook,
         "cpucores" => () => Host.Push(new CpuCoresScreen()),
         "fancurve" => () => Host.Push(new CustomFanScreen()),
         _ => null

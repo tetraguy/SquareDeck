@@ -73,10 +73,41 @@ public partial class MainWindow
         return ok;
     }
 
+    private bool _closeAsking;
+
+    /// <summary>
+    /// Alt+F4 (or Close from the taskbar) asks first: it's easy to press by accident, and it used to close SquareDeck
+    /// on the spot. Power > Exit SquareDeck, updates and restarts don't come this way and close as before.
+    /// </summary>
+    private async void ConfirmCloseAsync()
+    {
+        if (_closeAsking || _exiting) return;
+        _closeAsking = true;
+        try
+        {
+            try { if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate(); } catch (Exception) { }
+            int held = SquareDeck.Services.QuickResume.Count;
+            string note = held == 0 ? "SquareDeck will close and go back to Windows."
+                : held == 1 ? "SquareDeck will close. Your suspended game stays suspended, and SquareDeck will remember it when it's opened again."
+                : $"SquareDeck will close. Your {held} suspended games stay suspended, and SquareDeck will remember them when it's opened again.";
+            int choice = await AskAsync("Exit SquareDeck?", note, "Exit SquareDeck", "Cancel");
+            if (choice == 0) await ExitToDesktopAsync();
+        }
+        catch (Exception) { }
+        finally { _closeAsking = false; }
+    }
+
     private IntPtr FullscreenHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         try
         {
+            // WM_SYSCOMMAND, SC_CLOSE: Alt+F4, the taskbar's Close window, the window menu.
+            if (msg == 0x0112 && ((long)wParam & 0xFFF0) == 0xF060 && !_exiting)
+            {
+                handled = true;
+                Dispatcher.BeginInvoke(new Action(ConfirmCloseAsync));
+                return IntPtr.Zero;
+            }
             if (msg == WM_GETMINMAXINFO && WindowStyle == WindowStyle.None && MonitorRect(hwnd, out var m))
             {
                 // "Maximized" means the whole monitor, not the space left over by the taskbar or a docked keyboard.

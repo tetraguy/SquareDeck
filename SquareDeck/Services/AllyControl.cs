@@ -13,13 +13,15 @@ public static class AllyControl
 {
     public static readonly (string Id, string Name, string About)[] LightModes =
     {
-        // 10.1.0: first in the list. Its two colors are its own (your colors stay as they are for the other effects).
+        // Off first, then Ambilight (the one most people come here for), then the rest.
+        ("off", "Off", ""),
+        ("ambilight", "Ambilight", "The sticks take the colors on screen beside them, as you play"),
+        // 10.1.0: its two colors are its own (your colors stay as they are for the other effects).
         ("switch", "Switch", "Neon blue on the left stick, neon red on the right"),
         // 10.1.0: shakes when the controller does. SquareDeck's own vibration is followed exactly; a game's can't be read
         // by another app on Windows, so in a game it follows the hits in the game's sound, which is when games rumble.
         ("earthquake", "Earthquake", "Your color, shaking with the rumble: SquareDeck's own vibration, and the hits and explosions in your game"),
         ("", "Leave as it is", "Armoury Crate SE (or the last setting) decides"),
-        ("off", "Off", ""),
         ("solid", "One color", ""),
         ("breathing", "Breathing", "Fades between your two colors"),
         ("rainbow", "Rainbow", "Cycles through every color"),
@@ -50,7 +52,6 @@ public static class AllyControl
         ("ripple", "Ripple", "A ring of your color spreading out from the middle of each stick"),
         ("cpu", "Processor load", "Green when idle through amber to red when busy, breathing faster as it works"),
         ("clock", "Time of day", "Night blue, sunrise orange, daylight, sunset red and dusk purple, through the day"),
-        ("ambilight", "Ambilight", "The sticks take the colors on screen beside them, as you play"),
         // 8.5.61: drawn LED by LED for the ROG Xbox Ally X20's eight zones (on the other Allys, shown on their four).
         ("orbit", "Orbit", "A point of your color circling each ring, the sticks turning opposite ways"),
         ("twin", "Twin chase", "Your two colors chasing each other round both rings"),
