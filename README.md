@@ -54,6 +54,8 @@ Ally X and Xbox Ally X20.
 
 ### Home and library
 
+<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/92e9255f-a3db-4de3-86b9-9bdb2c36178c" />
+
 - **A console-style home row** of your recent games, with square, tall or wide art in three sizes and fifteen
   highlight animations. "Continue where you left off" brings your last game to the front.
 - **One library for every store**, with tabs for Installed, Favorites, Recently played, Not installed, Wishlist,
@@ -86,6 +88,8 @@ Ally X and Xbox Ally X20.
   library cleanup and a "Fix this game" helper.
 
 ### Play and discover
+
+ <img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/ef567457-d3ab-4766-938e-e2db5be7d74c" />
 
 - **Game Genie**: facts, tips and answers about any game, written by Google Gemini, from the game's own page.
 - **Mood picker**: say how you feel and get three games from your library that fit.
