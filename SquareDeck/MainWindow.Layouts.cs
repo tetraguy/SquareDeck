@@ -152,6 +152,14 @@ public partial class MainWindow
         double posterWidth = Math.Round((270 - inset) / 1.5 + inset);
         double wideWidth = Math.Round((270 - inset) * 460 / 215 + inset);
         bool posters = s.Portrait, widen = s.Wide;
+        // With no shape chosen in Settings, the Home UI layout's own shape always wins here, whatever the style
+        // handed in says: Big Picture and its kind are tall, DeckStation square, Marquee wide.
+        if (Settings.TileArt is not ("square" or "tall" or "wide"))
+        {
+            if (UiLayouts.TallByDefault) { posters = true; widen = false; }
+            else if (UiLayouts.SquareByDefault) { posters = false; widen = false; }
+            else if (UiLayouts.WideByDefault) { posters = false; widen = true; }
+        }
         bool banner = UiId == "bigpicture"; // 10.5.0: where you left off is the wide banner there, beside tall covers
         bool shapeChanged = Game.BannerFirst != banner || Game.Portrait != posters || Game.Wide != widen || (posters && Math.Abs(Game.PortraitWidth - posterWidth) > 0.5)
                             || (widen && Math.Abs(Game.WideWidth - wideWidth) > 0.5);
@@ -195,6 +203,7 @@ public partial class MainWindow
 
         // 9.0.30: Experimental > UI layout (undoes itself first, so this runs for Classic too).
         ApplyUiLayout(s);
+        HeroLookAfterLayout(); // the artwork's own shape and fades (Settings > Look and feel > Artwork)
         if (!UiLayouts.Active) switch (s.Layout)
         {
             case "hero":
@@ -507,7 +516,7 @@ public partial class MainWindow
         _actions!.Children.Clear();
         // 9.0.32: the UI layouts decide (Console Home shows Play, More and favorite; the others none).
         string actionsKind = UiLayouts.Active ? UiActionsKind : s.Actions;
-        if (actionsKind.Length == 0 || item == null || item.IsActionTile)
+        if (actionsKind.Length == 0 || item == null || item.OpensPage)
         {
             if (actionsKind.Length > 0 || UiLayouts.Active) _actions.Visibility = Visibility.Collapsed;
             if (_actionIndex >= 0) { _actionIndex = -1; UpdateHomeRing(); } // nothing left to highlight: back to the games

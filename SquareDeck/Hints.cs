@@ -31,13 +31,18 @@ public static class Hints
 
     /// <summary>True when the style follows the connected controller.</summary>
     public static bool Auto { get; private set; }
+    private static bool _detecting;
 
     /// <summary>With "Match the controller": looks at what's connected again (every few seconds).</summary>
-    public static void Refresh()
+    public static async void Refresh()
     {
-        if (!Auto) return;
-        string now = ControllerFamily.Detect();
-        if (now == Style) return;
+        if (!Auto || _detecting) return;
+        _detecting = true;
+        string now;
+        try { now = await Task.Run(ControllerFamily.Detect); } // off the window's thread: slow while devices start after sleep
+        catch (Exception) { return; }
+        finally { _detecting = false; }
+        if (!Auto || now == Style) return;
         Style = now;
         Changed?.Invoke();
     }
@@ -166,7 +171,7 @@ public static class Hints
         {
             return token switch
             {
-                "Select" => "Enter", "Back" => "Esc", "Details" => "X", "Options" => "Y", "View" => "Q",
+                "Select" => "Enter", "Back" => "Esc", "Details" => "X", "Options" => "Y", "View" => "Q", "R3" => "C",
                 "LB" => "PgUp", "RB" => "PgDn", "LT" => "[", "RT" => "]",
                 _ => token
             };
@@ -180,7 +185,7 @@ public static class Hints
         };
     }
 
-    private static readonly Regex Token = new(@"\{(Select|Back|Details|Options|View)\}|\b(LB|RB|LT|RT)\b", RegexOptions.Compiled);
+    private static readonly Regex Token = new(@"\{(Select|Back|Details|Options|View|R3)\}|\b(LB|RB|LT|RT)\b", RegexOptions.Compiled);
 
     /// <summary>A hint line as plain text, with the current button or key names filled in.</summary>
     public static string Format(string template) =>

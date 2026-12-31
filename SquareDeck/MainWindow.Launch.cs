@@ -42,6 +42,12 @@ public partial class MainWindow
             return;
         }
 
+        if (item.IsCollectionTile)
+        {
+            OpenCollectionTile(item);
+            return;
+        }
+
         if (item.IsMoreAppsTile)
         {
             Push(new AllAppsScreen());
@@ -153,7 +159,10 @@ public partial class MainWindow
         var launchProfile = Library.Find(item.Key)?.Profile;
         string? gameSplash = launchProfile?.LaunchAnimation;
         bool wantSplash = gameSplash == "none" ? false : gameSplash != null || Settings.LaunchSplash || LaunchSplashScreen.SwitchBoot;
-        if (Settings.PerformanceBoost && !item.IsRunning)
+        // One decision, one boost: the game's own choice when it has one, otherwise the setting. On in both places
+        // still means it runs once.
+        bool wantBoost = launchProfile?.PerformanceBoost ?? Settings.PerformanceBoost;
+        if (wantBoost && !item.IsRunning)
         {
             var boost = new BoostScreen(item, Settings.BoostAnimation, Settings.BoostRumble) { KeepOpenOnFinish = wantSplash };
             Push(boost);
@@ -472,6 +481,7 @@ public partial class MainWindow
                 }
             }
 
+            BackUpClosedRecomps();
             UpdateRunningBanner();
             TrackPlaytime();
             TrackSessions();
@@ -489,6 +499,20 @@ public partial class MainWindow
         finally
         {
             _pollingRunning = false;
+        }
+    }
+
+    private readonly HashSet<string> _recompsRunning = new();
+
+    /// <summary>A recomp started from its tile on Home just closed: its saves are copied (Recomp Zone does it for its own).</summary>
+    private void BackUpClosedRecomps()
+    {
+        foreach (var g in _custom.Where(g => g.IsRecomp))
+        {
+            if (g.IsRunning) { _recompsRunning.Add(g.LaunchId); continue; }
+            if (!_recompsRunning.Remove(g.LaunchId)) continue;
+            string id = g.LaunchId["recomp-".Length..];
+            _ = Task.Run(async () => { if (RecompZone.InstalledFor(id) is { } install) await RecompSaves.AutomaticAsync(install, "After playing"); });
         }
     }
 
@@ -533,7 +557,11 @@ public partial class MainWindow
     /// <summary>Queues a small pop-up in the bottom-right corner. They show one at a time.</summary>
     public void ShowToast(string heading, string title, string detail, string iconUrl, string kind = "info", ImageSource? picture = null, Game? game = null, bool remember = true)
     {
-        if (kind == "achievement") CompanionReact("jump");
+        // Behind a game SquareDeck keeps quiet: nothing pops up, buzzes, plays or flashes. What would have shown is
+        // still kept in the notification center (below), to read once you're back.
+        bool quiet = QuietBehindGame;
+        if (!quiet && kind == "achievement") CompanionReact("jump");
+        if (!quiet && remember) { AllyControl.React(kind == "achievement" ? "achievement" : "notify", notification: true); CompanionNoticeToast(heading, title); }
         // Everything that pops up is also kept in the notification center (with its game, for the icon there),
         // except quick confirmations of something you just did.
         if (remember)
@@ -541,9 +569,13 @@ public partial class MainWindow
             Notifications.Add(kind, title, detail, iconUrl, game?.Key ?? "");
             UpdateBell();
         }
+        if (quiet) return;
         _toasts.Enqueue((heading, title, detail, iconUrl, picture, kind, game));
         if (!_toastShowing) _ = RunToastsAsync();
     }
+
+    /// <summary>A game is being played with SquareDeck out of sight behind it: no pop-ups, rumble, sounds or light flashes from SquareDeck.</summary>
+    private bool QuietBehindGame => _backgroundMode && AllGames.Any(g => g.IsRunning);
 
     private async Task RunToastsAsync()
     {
@@ -553,7 +585,12 @@ public partial class MainWindow
             while (_toasts.Count > 0)
             {
                 var (heading, title, detail, iconUrl, picture, kind, game) = _toasts.Dequeue();
-                if (Settings.RumbleOnNotifications) Rumble(110); // feel it as it pops up
+                // Feel it as it pops up: a soft rising double tap with haptic patterns on, else one plain pulse.
+                if (Settings.RumbleOnNotifications)
+                {
+                    if (Settings.HapticPatterns && Settings.RumbleStrength > 0) _gamepad.Taps(Settings.RumbleStrength, (0, 45, 50), (0, 0, 60), (30, 80, 70));
+                    else Rumble(110);
+                }
                 if (Labs.On("s2toast")) { await RunSwitch2ToastAsync(heading, title, detail, iconUrl, picture, kind, game); continue; }
 
                 var icon = new Image { Width = 56, Height = 56, Margin = new Thickness(0, 0, 14, 0), Stretch = Stretch.UniformToFill };
@@ -708,8 +745,8 @@ public partial class MainWindow
     public void OpenNotification(string kind, string title, string detail, Game? game)
     {
         UiSound.Select();
-        // A session summary opens Your play time.
-        if (kind == "session") { Push(new PlaytimeScreen()); return; }
+        // A session summary opens that session, with its screenshots (Your play time when it isn't on record).
+        if (kind == "session") { if (!OpenSessionSummary(title)) Push(new PlaytimeScreen()); return; }
         // 9.3.0: a wishlist game out now or on sale: its Steam store page, to buy it.
         if (kind.StartsWith("store:", StringComparison.Ordinal) && int.TryParse(kind[6..], out var storeId) && storeId > 0)
         {
@@ -721,6 +758,7 @@ public partial class MainWindow
         {
             case "friend": Push(new FriendsScreen()); return;
             case "battery": Push(new QuickSettingsScreen()); return;
+            case "framegen": _ = OfferFrameGenUpdateAsync(); return;
             case "drive": OpenDriveNotification(title); return;
             case "windows": Push(new NotificationsScreen()); return;
             case "download" when _installing != null: Push(new DetailsScreen(_installing)); return;
@@ -755,18 +793,24 @@ public partial class MainWindow
     /// <summary>Re-reads Steam's update state so "Update queued" / "Updating 40%" stay current.</summary>
     private async void RefreshUpdateStates()
     {
+        if (WokeWithin(10)) return;
         ProcessInstallQueue();
         if (_steam.Count == 0) return;
         try
         {
             var states = await Task.Run(SteamLibrary.GetUpdateStates);
-            foreach (var g in _steam)
+            foreach (var g in _steam.ToList())
             {
                 if (!states.TryGetValue(g.AppId, out var text)) continue;
-                if (g.UpdateText.StartsWith("Updating") && text.Length == 0)
-                    ShowToast("DOWNLOAD", g.Name, "has finished updating", "", "download", game: g);
-                    AllyControl.React("download");
+                bool fresh = _steamFresh.Contains(g.AppId); // added to the library while it was still downloading
+                bool finished = text.Length == 0 && (fresh || g.UpdateText.StartsWith("Updating"));
                 g.UpdateText = text;
+                if (!finished) continue;
+                _steamFresh.Remove(g.AppId);
+                if (fresh && await Task.Run(() => SteamLibrary.SizeOf(g.AppId)) is > 0 and var size) g.SizeOnDisk = size;
+                if (_justInstalled == g.AppId) { _justInstalled = 0; continue; }
+                ShowToast("DOWNLOAD", g.Name, fresh ? "has finished installing" : "has finished updating", "", "download", game: g);
+                AllyControl.React("download");
             }
             if (GameList.SelectedItem is Game selected) InfoText.Text = selected.InfoLine;
         }
@@ -792,10 +836,12 @@ public partial class MainWindow
         AllyControl.SetRunning(running, running == null ? null : Library.Find(running.Key)?.Profile);
         if (SquareEq.On) SquareEq.SetRunning(running, running == null ? null : Library.Find(running.Key)?.Profile); // the game's EQ
         UpdateAmdMetrics(running);
+        UpdateFrameGen(running); // frames made on the NPU
         AmdGraphics.SetRunning(running, running == null ? null : Library.Find(running.Key)?.Profile); // the game's own AMD switches
         if (running != null)
         {
             _tdpHadGame = true;
+            CheckStuckGame(running);
             EnsureRunningMarquee();
             string label = running.Name + " is running";
             if (RunningText.Text != label) RunningText.Text = label;
@@ -807,6 +853,7 @@ public partial class MainWindow
             // Back to the everyday limit once the game has closed.
             // Only when a game has just closed. This used to run every two seconds with no game open, which
             // threw away a limit set from the Game Bar widget or the quick menu moments after it was applied.
+            if (_tdpHadGame) OnGameJustClosed(); // back in front with the controller on Home (MainWindow.GameCare.cs)
             if (_tdpHadGame || TdpControl.GameProfile != null) { _tdpHadGame = false; TdpControl.SetGame(null); }
             // And no frame cap left in AMD's driver.
             LiftStrayCap();

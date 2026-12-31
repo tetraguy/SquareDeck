@@ -56,11 +56,12 @@ namespace SquareDeck.Widget
         // Power
         private PowerDial _dial;
         private Button _minus, _plus, _reset;
-        private readonly Button[] _presets = new Button[4];
-        private readonly TextBlock[] _presetWatts = new TextBlock[4];
+        private readonly Button[] _presets = new Button[5];
+        private readonly TextBlock[] _presetWatts = new TextBlock[5];
         private TextBlock _powerInfo, _powerHelp;
         private Grid _powerBody;
-        private int[] _presetValues = { 0, 0, 0, 0 };
+        private int[] _presetValues = { 0, 0, 0, 0, 0 };
+        private string _preset = ""; // the one in effect, as SquareDeck says (its CPU boost counts too)
         private int _watts, _min = 5, _max = 30;
         private bool _tdpReady;
         // Live
@@ -655,6 +656,11 @@ namespace SquareDeck.Widget
                 _gameInitial.Visibility = Visibility.Visible;
                 _backArt.Source = null;
                 _closeLabel.Text = "Exit game";
+                // The pictures were just cleared, so they have to be asked for again: without this, a game played a
+                // second time (or one that dropped out of sight for a moment) counted as already asked for and already
+                // received, and its square stayed empty until Game Bar was restarted.
+                _artAsked = "";
+                _artGot = "";
             }
             if (key.Length > 0 && _artAsked != key)
             {
@@ -904,7 +910,7 @@ namespace SquareDeck.Widget
 
         private static readonly (string Name, string Glyph)[] PresetLooks =
         {
-            ("Quiet", ""), ("Balanced", ""), ("Performance", ""), ("Max", ""),
+            ("Saver", "\uE863"), ("Balanced", "\uE9E9"), ("Balanced+", "\uE710"), ("Performance", "\uEC4A"), ("Turbo", "\uE945"),
         };
 
         private FrameworkElement BuildPower()
@@ -929,19 +935,20 @@ namespace SquareDeck.Widget
             _powerHelp = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = new SolidColorBrush(Subtle), Margin = new Thickness(0, 4, 0, 10), Visibility = Visibility.Collapsed, TextAlignment = TextAlignment.Center };
             body.Children.Add(_powerHelp);
 
-            // Four steps across the chip's range, like Command Center's operating modes.
-            var presets = Columns(4);
+            // SquareDeck's five presets, as in a game's profile: each sets the limit, CPU boost and Windows' power mode.
+            var presets = Columns(5);
+            presets.ColumnSpacing = 6;
             presets.Margin = new Thickness(0, 6, 0, 0);
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 5; i++)
             {
                 int index = i;
                 var face = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
                 face.Children.Add(Glyph(PresetLooks[i].Glyph, 20));
                 _presetWatts[i] = new TextBlock { FontSize = 12, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0), Foreground = _accentBrush };
                 face.Children.Add(_presetWatts[i]);
-                face.Children.Add(new TextBlock { Text = PresetLooks[i].Name, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Subtle), TextTrimming = TextTrimming.CharacterEllipsis });
-                var b = new Button { Style = DeckButton, Content = face, Height = 78, Padding = new Thickness(4, 8, 4, 8) };
-                b.Click += (s, e) => { if (_presetValues[index] > 0) SetTdp(_presetValues[index]); };
+                face.Children.Add(new TextBlock { Text = PresetLooks[i].Name, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Subtle), TextTrimming = TextTrimming.CharacterEllipsis });
+                var b = new Button { Style = DeckButton, Content = face, Height = 78, Padding = new Thickness(2, 8, 2, 8) };
+                b.Click += (s, e) => UsePreset(index);
                 Grid.SetColumn(b, i);
                 presets.Children.Add(b);
                 _presets[i] = b;
@@ -983,11 +990,28 @@ namespace SquareDeck.Widget
             _link.Send("tdp", "watts", watts);
         }
 
+        /// <summary>The presets' ids in SquareDeck, in the order they're shown.</summary>
+        private static readonly string[] PresetIds = { "saver", "balanced", "plus", "performance", "turbo" };
+
+        private void UsePreset(int index)
+        {
+            if (!_tdpReady || _presetValues[index] <= 0) return;
+            _watts = _presetValues[index];
+            _preset = PresetIds[index];
+            _userTdp = DateTime.Now;
+            _dial.SetWatts(_watts);
+            MarkPresets(_watts);
+            UpdatePowerLooks();
+            _link.Send("powerpreset", "id", PresetIds[index]);
+        }
+
+        private bool PresetOn(int index) => _tdpReady && _presetValues[index] > 0 && _presetValues[index] == _watts && _preset == PresetIds[index];
+
         private void MarkPresets(int watts)
         {
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 5; i++)
             {
-                bool on = _presetValues[i] == watts;
+                bool on = PresetOn(i);
                 _presets[i].Background = new SolidColorBrush(on ? Color.FromArgb(0x55, _accent.R, _accent.G, _accent.B) : Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
                 _presets[i].BorderBrush = new SolidColorBrush(on ? _accent : Colors.Transparent);
             }
@@ -1445,13 +1469,21 @@ namespace SquareDeck.Widget
             _min = (int)Num(tdp, "min").GetValueOrDefault(5);
             _max = (int)Num(tdp, "max").GetValueOrDefault(30);
             _dial.SetRange(_min, _max);
-            var presets = Arr(tdp, "presets");
-            if (presets != null && presets.Count == 4)
-                for (int i = 0; i < 4; i++) { _presetValues[i] = (int)presets[i].GetNumber(); _presetWatts[i].Text = _presetValues[i] + " W"; }
+            var profiles = Arr(tdp, "profiles");
+            for (int i = 0; profiles != null && i < profiles.Count; i++)
+            {
+                if (profiles[i].ValueType != JsonValueType.Object) continue;
+                var one = profiles[i].GetObject();
+                int at = Array.IndexOf(PresetIds, Str(one, "id"));
+                if (at < 0) continue;
+                _presetValues[at] = (int)Num(one, "watts").GetValueOrDefault(0);
+                _presetWatts[at].Text = _presetValues[at] + " W";
+            }
             // While you're pressing minus / plus, what you chose stays on the dial until SquareDeck catches up.
             if ((DateTime.Now - _userTdp).TotalSeconds > 1.5)
             {
                 _watts = (int)Num(tdp, "watts").GetValueOrDefault(_watts);
+                _preset = Str(tdp, "preset") ?? "";
                 _dial.SetWatts(_watts);
                 MarkPresets(_watts);
             }

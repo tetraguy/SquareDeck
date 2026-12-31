@@ -1223,6 +1223,15 @@ public static class Avatars
         ("Classics", 0, 12), ("Creatures", 12, 12), ("Characters", 24, 8), ("Games", 32, 8), ("Hobbies", 40, 8), ("Nature", 48, 8)
     };
 
+    /// <summary>A built-in picture's background: a soft diagonal gradient from its color to a deeper shade.</summary>
+    internal static Brush Shade(string color)
+    {
+        var c = (Color)ColorConverter.ConvertFromString(color);
+        return new LinearGradientBrush(
+            Color.FromRgb((byte)Math.Min(255, c.R + 28), (byte)Math.Min(255, c.G + 28), (byte)Math.Min(255, c.B + 28)),
+            Color.FromRgb((byte)(c.R * 0.62), (byte)(c.G * 0.62), (byte)(c.B * 0.62)), 45);
+    }
+
     /// <summary>Builds the round picture for a saved setting ("preset:N" or an image path).</summary>
     public static FrameworkElement Build(string setting, double size)
     {
@@ -1249,10 +1258,7 @@ public static class Avatars
         var (color, symbol) = Presets[Math.Clamp(index, 0, Presets.Length - 1)];
 
         // A soft diagonal gradient from the color to a deeper shade of it.
-        var c = (Color)ColorConverter.ConvertFromString(color);
-        circle.Fill = new LinearGradientBrush(
-            Color.FromRgb((byte)Math.Min(255, c.R + 28), (byte)Math.Min(255, c.G + 28), (byte)Math.Min(255, c.B + 28)),
-            Color.FromRgb((byte)(c.R * 0.62), (byte)(c.G * 0.62), (byte)(c.B * 0.62)), 45);
+        circle.Fill = Shade(color);
         grid.Children.Add(new TextBlock
         {
             Text = symbol,

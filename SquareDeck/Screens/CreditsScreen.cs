@@ -32,6 +32,7 @@ public sealed class CreditsScreen : ListScreen
         ("Windows 2000 sounds", "Microsoft", "Windows 2000 sounds (Retro Windows)", "From Sample Focus", null),
         ("Ubuntu font", "Dalton Maag for Canonical", "The Ubuntu style's font", "Ubuntu Font Licence 1.0", "https://design.ubuntu.com/font"),
         ("Yaru icons", "The Ubuntu Yaru team", "The Ubuntu style's Home button icons", "CC BY-SA 4.0", "https://github.com/ubuntu/yaru"),
+        ("Ally FrameGen", "sdil87", "NPU frame generation: a program of its own, downloaded when you turn it on", "MIT", "https://github.com/sdil87/ally-fg"),
         ("Scarlett", "Hussein Eltarras", "The idea and approach behind Quick Resume (Experimental): freezing a game and moving its memory to the page file", "MIT", "https://github.com/Eltarras/scarlett"),
         ("Marcellus font", "Brian J. Bonislawsky (Astigmatic)", "The Meridian style's font", "SIL Open Font License 1.1", "https://fonts.google.com/specimen/Marcellus"),
         ("Philosopher font", "Jovanny Lemonad", "The Atelier style's font", "SIL Open Font License 1.1", "https://fonts.google.com/specimen/Philosopher"),

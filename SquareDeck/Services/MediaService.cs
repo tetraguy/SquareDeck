@@ -19,7 +19,10 @@ public static class MediaService
     }
 
     /// <summary>Null when nothing is playing.</summary>
-    public static async Task<NowPlaying?> GetAsync(bool includeThumbnail)
+    /// <remarks>Away from the window's thread: the app that's playing answers these itself, and can take a while (after waking from sleep, say).</remarks>
+    public static Task<NowPlaying?> GetAsync(bool includeThumbnail) => Task.Run(() => ReadAsync(includeThumbnail));
+
+    private static async Task<NowPlaying?> ReadAsync(bool includeThumbnail)
     {
         try
         {

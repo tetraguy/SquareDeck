@@ -835,7 +835,7 @@ public sealed class CpuCoresScreen : ListScreen
                 "Apply and restart now", "Apply, restart later", "Cancel");
             if (c == 2 || c < 0) return;
             if (!AsusAcpi.SetCores(e, p)) { _message = "The firmware didn't accept that. Nothing was changed."; Rebuild(); return; }
-            if (c == 0) { Power.Restart(); return; }
+            if (c == 0) { await Host.RestartOrShutDownAsync(restart: true); return; }
             _p = _e = null;
             _message = $"Saved: {p} P-cores and {e} E-cores from the next restart.";
             Rebuild();

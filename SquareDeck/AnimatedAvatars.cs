@@ -25,14 +25,36 @@ public static class AnimatedAvatars
     {
         index = Math.Clamp(index, 0, All.Length - 1);
         var grid = new Grid { Width = size, Height = size };
+        grid.Children.Add(new Ellipse { Fill = Back(index) });
+        var canvas = Draw(index);
+        canvas.Clip = new EllipseGeometry(new Point(50, 50), 50, 50);
+        grid.Children.Add(new Viewbox { Child = canvas, Stretch = Stretch.Uniform });
+        var ring = new Ellipse { StrokeThickness = Math.Max(2, size / 28) };
+        ring.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
+        grid.Children.Add(ring);
+        return grid;
+    }
+
+    /// <summary>The same picture filling whatever it's put in, with no shape or ring of its own (AvatarShapes gives it one).</summary>
+    public static FrameworkElement Fill(int index)
+    {
+        index = Math.Clamp(index, 0, All.Length - 1);
+        var grid = new Grid();
+        grid.Children.Add(new Rectangle { Fill = Back(index) });
+        grid.Children.Add(new Viewbox { Child = Draw(index), Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        return grid;
+    }
+
+    private static Brush Back(int index)
+    {
         var c = (Color)ColorConverter.ConvertFromString(All[index].Color);
-        var back = new Ellipse
-        {
-            Fill = new LinearGradientBrush(Color.FromRgb((byte)Math.Min(255, c.R + 40), (byte)Math.Min(255, c.G + 40), (byte)Math.Min(255, c.B + 40)),
-                                           Color.FromRgb((byte)(c.R * 0.55), (byte)(c.G * 0.55), (byte)(c.B * 0.55)), 45)
-        };
-        grid.Children.Add(back);
-        var canvas = new Canvas { Width = 100, Height = 100, ClipToBounds = true, Clip = new EllipseGeometry(new Point(50, 50), 50, 50) };
+        return new LinearGradientBrush(Color.FromRgb((byte)Math.Min(255, c.R + 40), (byte)Math.Min(255, c.G + 40), (byte)Math.Min(255, c.B + 40)),
+                                       Color.FromRgb((byte)(c.R * 0.55), (byte)(c.G * 0.55), (byte)(c.B * 0.55)), 45);
+    }
+
+    private static Canvas Draw(int index)
+    {
+        var canvas = new Canvas { Width = 100, Height = 100, ClipToBounds = true };
         switch (index)
         {
             case 0: Slime(canvas); break;
@@ -46,11 +68,7 @@ public static class AnimatedAvatars
             case 8: Equalizer(canvas); break;
             default: Sunny(canvas); break;
         }
-        grid.Children.Add(new Viewbox { Child = canvas, Stretch = Stretch.Uniform });
-        var ring = new Ellipse { StrokeThickness = Math.Max(2, size / 28) };
-        ring.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
-        grid.Children.Add(ring);
-        return grid;
+        return canvas;
     }
 
     // ---------------------------------------------------------------- helpers

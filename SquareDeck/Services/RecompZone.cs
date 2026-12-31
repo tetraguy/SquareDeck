@@ -33,6 +33,16 @@ public sealed class RecompGame
     public bool Recommended => RecommendedWhy.Length > 0 || IsPick;
     public bool IsPick;
 
+    /// <summary>Its own settings can be changed from SquareDeck (Services/RecompConfig.cs).</summary>
+    public bool HasSettings;
+    /// <summary>Where it keeps its saves, as the list writes it.</summary>
+    public List<string> Saves = new();
+    /// <summary>It needs more than your copy of the game before it plays (build tools, a long first build).</summary>
+    public bool SetupRequired;
+    /// <summary>What to do first, step by step, and what the first start is like.</summary>
+    public List<string> SetupSteps = new();
+    public string FirstStartNote = "";
+
     // What the list says about the recomp itself.
     public int Stars, Downloads, Releases, Players;
     public string Genre = "", License = "", Version = "", Size = "", Status = "", StatusNote = "";
@@ -74,6 +84,8 @@ public sealed class RecompInstall
     public DateTime? LastPlayed { get; set; }
     /// <summary>Time played when started from Recomp Zone, in seconds (kept through updates and moves).</summary>
     public double PlaySeconds { get; set; }
+    /// <summary>Where it keeps its saves (from the list, kept here so they can be copied before the list is read).</summary>
+    public List<string>? Saves { get; set; }
 }
 
 public sealed record RecompRelease(string Tag, string Name, DateTime Published, string Notes, string AssetName, string AssetUrl, long Size, string? Sha256, string Page);
@@ -179,6 +191,40 @@ public static class RecompZone
         var text = json;
         Games = await Task.Run(() => Parse(text));
         MoveReplacedInstalls();
+        NoteSavePlaces();
+    }
+
+    private static void NoteSavePlaces()
+    {
+        try
+        {
+            var list = Installed();
+            bool changed = false;
+            foreach (var install in list)
+            {
+                if (Find(install.Id) is not { } game || (install.Saves ?? new()).SequenceEqual(game.Saves)) continue;
+                install.Saves = game.Saves;
+                changed = true;
+            }
+            if (changed) SaveInstalled(list);
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>One listing as the list has it (read from the copy on disk: the whole of it is too big to keep). Off the interface thread.</summary>
+    public static JsonObject? Listing(string id)
+    {
+        try
+        {
+            using var stream = File.OpenRead(CatalogFile);
+            using var all = JsonDocument.Parse(stream);
+            if (!all.RootElement.TryGetProperty("apps", out var apps)) return null;
+            string now = Find(id)?.Id ?? id;
+            foreach (var app in apps.EnumerateArray())
+                if (app.TryGetProperty("id", out var own) && own.ValueKind == JsonValueKind.String && own.GetString() == now) return JsonNode.Parse(app.GetRawText()) as JsonObject;
+        }
+        catch (Exception) { }
+        return null;
     }
 
     /// <summary>
@@ -313,6 +359,14 @@ public static class RecompZone
                 FirstRelease = Date(node["first"]),
                 Added = Date(node["added"]),
             };
+            g.HasSettings = RecompConfig.Describe(node) != null;
+            if (node["launcher"] is JsonObject own)
+                g.Saves = own["saves"] is JsonArray saves ? saves.Select(x => x is JsonObject so ? Str(so["path"]) : Str(x)).Where(x => x.Length > 0).ToList()
+                    : own["saves"] != null ? Strings(own["saves"])
+                    : own["folders"]?["saves"] is JsonArray places ? places.OfType<JsonObject>().Select(x => Str(x["path"])).Where(x => x.Length > 0).ToList() : new();
+            g.SetupRequired = node["setup_required"] is JsonValue rv && rv.TryGetValue<bool>(out var required) && required;
+            g.SetupSteps = node["setup_steps"] is JsonArray steps ? steps.Select(Str).Where(x => x.Length > 0).ToList() : new();
+            g.FirstStartNote = Str((node["boot"] as JsonObject)?["player_note"]);
             if (node["handheld"] is JsonObject hh)
             {
                 g.HandheldOk = hh["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var good) && good;
@@ -586,6 +640,8 @@ public static class RecompZone
             }
         }
 
+        if (previous != null) await RecompSaves.AutomaticAsync(previous, "Before updating to " + release.Tag);
+
         // An update unpacks where the game is now (it may have been moved); a new one where it was asked to go.
         string folder = previous?.Folder ?? Path.Combine(root ?? RecompPrefs.Current.Root, SafeName(game.Id));
         Directory.CreateDirectory(folder);
@@ -616,7 +672,7 @@ public static class RecompZone
 
         string program = FindProgram(folder, game.StartProgram)
                          ?? throw new InvalidOperationException("The game was unpacked, but its program couldn't be found. Open its folder to start it yourself.");
-        var record = new RecompInstall { Id = game.Id, Name = game.Name, Tag = release.Tag, Folder = folder, Program = program, InstalledAt = DateTime.Now };
+        var record = new RecompInstall { Id = game.Id, Name = game.Name, Tag = release.Tag, Folder = folder, Program = program, InstalledAt = DateTime.Now, Saves = game.Saves };
         var list = Installed();
         var before = list.FirstOrDefault(i => i.Id == game.Id);
         record.LastPlayed = before?.LastPlayed; // an update keeps when it was last played, and the time played
@@ -649,7 +705,7 @@ public static class RecompZone
     /// <summary>Remembers a copy the player installed themselves (its program), so it can be played and updated from here.</summary>
     public static RecompInstall Locate(RecompGame game, string program)
     {
-        var record = new RecompInstall { Id = game.Id, Name = game.Name, Tag = "", Folder = Path.GetDirectoryName(program)!, Program = program, InstalledAt = DateTime.Now, Located = true };
+        var record = new RecompInstall { Id = game.Id, Name = game.Name, Tag = "", Folder = Path.GetDirectoryName(program)!, Program = program, InstalledAt = DateTime.Now, Located = true, Saves = game.Saves };
         var list = Installed();
         list.RemoveAll(i => i.Id == game.Id);
         list.Add(record);
@@ -671,6 +727,7 @@ public static class RecompZone
     public static void Play(RecompInstall install)
     {
         var start = new System.Diagnostics.ProcessStartInfo(install.Program) { WorkingDirectory = Path.GetDirectoryName(install.Program)!, UseShellExecute = true };
+        foreach (var arg in RecompPrefs.Current.StartArgs.GetValueOrDefault(install.Id) ?? new()) start.ArgumentList.Add(arg);
         System.Diagnostics.Process.Start(start)?.Dispose();
         try
         {
@@ -702,6 +759,7 @@ public static class RecompZone
                 if (running) { seen = true; lastSeen = DateTime.Now; continue; }
                 if (seen || DateTime.Now - started > TimeSpan.FromSeconds(60)) break;
             }
+            if (seen && Installed().FirstOrDefault(i => i.Id == id) is { } closed) await RecompSaves.AutomaticAsync(closed, "After playing").ConfigureAwait(false);
             double seconds = (lastSeen - started).TotalSeconds;
             if (!seen || seconds < 30) return;
             lock (Tracking)

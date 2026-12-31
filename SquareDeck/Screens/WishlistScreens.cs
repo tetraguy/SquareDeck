@@ -52,17 +52,27 @@ public static class WishTabs
         if (!ProcessUtil.Open("steam://store/" + appId)) ProcessUtil.Open("https://store.steampowered.com/app/" + appId);
     }
 
+    /// <summary>Steam's install window for the game's free demo (its store page when Steam won't take that).</summary>
+    public static void GetDemo(WatchedGame g)
+    {
+        if (g.DemoAppId <= 0) return;
+        if (!ProcessUtil.Open("steam://install/" + g.DemoAppId)) ProcessUtil.Open("https://store.steampowered.com/app/" + g.AppId);
+    }
+
     /// <summary>A rounded header-capsule picture, loaded in the background.</summary>
     public static Border Picture(WatchedGame g, double width, double height, double corner = 12)
     {
         var box = new Border { Width = width, Height = height, CornerRadius = new CornerRadius(corner), ClipToBounds = true };
         box.SetResourceReference(Border.BackgroundProperty, "TileBrush");
         var image = new Image { Stretch = Stretch.UniformToFill };
-        box.Child = image;
+        var layers = new Grid();
+        layers.Children.Add(image);
+        var waiting = Skeleton.Start(layers);
+        box.Child = layers;
         box.Clip = new RectangleGeometry(new Rect(0, 0, width, height), corner, corner);
         string url = g.HeaderUrl;
         _ = Task.Run(() => ImageLoader.FromUrlAsync(url, (int)(width * 1.5)))
-            .ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) image.Source = t.Result; }, TaskScheduler.FromCurrentSynchronizationContext());
+            .ContinueWith(t => { Skeleton.Stop(waiting); if (t.Status == TaskStatus.RanToCompletion) image.Source = t.Result; }, TaskScheduler.FromCurrentSynchronizationContext());
         return box;
     }
 }
@@ -77,6 +87,7 @@ public sealed class WishlistScreen : Screen
     private readonly StackPanel _page = new() { Margin = new Thickness(0, 0, 0, 24) };
     private readonly TextBlock _status = Ui.Text("", 15, "SubtleBrush");
     private int? _focusId;
+    private bool _demosOnly;
 
     public WishlistScreen()
     {
@@ -119,7 +130,8 @@ public sealed class WishlistScreen : Screen
         _page.Children.Add(WishTabs.Bar("wishlist", t => WishTabs.Switch(Host, this, t)));
 
         var games = watch.Games.Where(g => g.Name.Length > 0).ToList();
-        int sale = games.Count(g => g.OnSale), soon = games.Count(g => g.ComingSoon);
+        int sale = games.Count(g => g.OnSale), soon = games.Count(g => g.ComingSoon), demos = games.Count(g => g.HasDemo);
+        if (demos == 0) _demosOnly = false;
 
         // Summary and actions.
         var summary = new Border { CornerRadius = new CornerRadius(20), Padding = new Thickness(22, 18, 22, 16), Margin = new Thickness(0, 0, 0, 10) };
@@ -136,6 +148,7 @@ public sealed class WishlistScreen : Screen
         Stat(games.Count.ToString(), games.Count == 1 ? "game" : "games", "FgBrush");
         Stat(sale.ToString(), "on sale now", sale > 0 ? "AccentBrush" : "FgBrush");
         Stat(soon.ToString(), "coming soon", "FgBrush");
+        Stat(demos.ToString(), demos == 1 ? "free demo" : "free demos", demos > 0 ? "AccentBrush" : "FgBrush");
         top.Children.Add(counts);
         _status.Text = watch.CheckedAt == default ? "Not checked yet." : "Prices checked " + Ui.Ago(watch.CheckedAt) + ". Checked again every 6 hours.";
         if (watch.WishlistState == "private") _status.Text += " Your Steam wishlist couldn't be read: set “Game details” to Public in your Steam privacy settings, or add a Steam Web API key in Settings.";
@@ -157,6 +170,8 @@ public sealed class WishlistScreen : Screen
         Action("\uE710", "Watch another game", () => _ = AddAsync());
         Action("\uE7E7", "Sale alerts: " + (s.SaleAlerts ? (s.SaleAlertMin <= 1 ? "any discount" : $"{s.SaleAlertMin}% off or more") : "off"), () => _ = AlertsAsync());
         Action("\uE787", "Release-day alerts: " + (s.ReleaseAlerts ? "on" : "off"), () => { s.ReleaseAlerts = !s.ReleaseAlerts; s.Save(); Build(); });
+        Action("\uE7FC", "Demo alerts: " + (s.DemoAlerts ? "on" : "off"), () => { s.DemoAlerts = !s.DemoAlerts; s.Save(); Build(); });
+        if (demos > 0) Action("\uE71C", _demosOnly ? "Show every game" : "Show only games with a demo", () => { _demosOnly = !_demosOnly; _focusId = null; Build(); });
         top.Children.Add(actions);
         summary.Child = top;
         _page.Children.Add(summary);
@@ -191,6 +206,12 @@ public sealed class WishlistScreen : Screen
             }
             _page.Children.Add(wrap);
         }
+        if (_demosOnly)
+        {
+            Section("Try before you buy", games.Where(g => g.HasDemo).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase));
+            FocusLater(focus ?? first);
+            return;
+        }
         Section("On sale", games.Where(g => g.OnSale).OrderByDescending(g => g.Discount));
         Section("Coming soon", games.Where(g => !g.OnSale && g.ComingSoon).OrderBy(g => g.ReleaseDay ?? g.ReleaseMonth ?? DateTime.MaxValue));
         Section("Everything else", games.Where(g => !g.OnSale && !g.ComingSoon).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase));
@@ -212,6 +233,13 @@ public sealed class WishlistScreen : Screen
                                      Background = new SolidColorBrush(Color.FromRgb(0x4C, 0x6B, 0x22)),
                                      Child = new TextBlock { Text = $"-{g.Discount}%", Foreground = new SolidColorBrush(Color.FromRgb(0xBE, 0xEE, 0x11)), FontWeight = FontWeights.Bold, FontSize = 16 } };
             pic.Children.Add(badge);
+        }
+        if (g.HasDemo)
+        {
+            var demoBadge = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 3, 9, 4), Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                                         Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x14, 0x1A, 0x22)),
+                                         Child = new TextBlock { Text = Loc.T("Free demo"), Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, FontSize = 13 } };
+            pic.Children.Add(demoBadge);
         }
         grid.Children.Add(pic);
 
@@ -252,14 +280,17 @@ public sealed class WishlistScreen : Screen
     {
         _focusId = g.AppId;
         var options = new List<(string Label, string Glyph)> { ("Open in the Steam store", "\uE719") };
+        if (g.HasDemo) options.Add(("Get the free demo", "\uE7FC"));
         if (g.Source == "watch") options.Add(("Stop watching", "\uE74D"));
         options.Add(("Cancel", "\uE711"));
         string message = (g.OnSale ? $"{g.Discount}% off: {g.Price} (was {g.RegularPrice}). " : g.Price.Length > 0 ? g.Price + ". " : "") +
                          (g.LowestPrice.Length > 0 ? $"Lowest seen: {g.LowestPrice}. " : "") +
                          (g.Source == "wishlist" ? "Remove it from your wishlist on Steam to stop following it." : "");
         int choice = await Host.AskWithIconsAsync(g.Name, message, options.ToArray());
-        if (choice == 0) WishTabs.OpenStore(g.AppId);
-        else if (choice == 1 && g.Source == "watch") { Host.PriceWatch.Unwatch(g.AppId); _focusId = null; Build(); }
+        string picked = choice >= 0 && choice < options.Count ? options[choice].Label : "";
+        if (picked == "Open in the Steam store") WishTabs.OpenStore(g.AppId);
+        else if (picked == "Get the free demo") WishTabs.GetDemo(g);
+        else if (picked == "Stop watching") { Host.PriceWatch.Unwatch(g.AppId); _focusId = null; Build(); }
     }
 
     private async Task AddAsync()

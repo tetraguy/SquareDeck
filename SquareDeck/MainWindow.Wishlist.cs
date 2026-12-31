@@ -20,7 +20,7 @@ public partial class MainWindow
         _priceTimer.Tick += async (_, _) =>
         {
             _priceTimer.Interval = TimeSpan.FromHours(6);
-            if (Settings.SaleAlerts || Settings.ReleaseAlerts) await CheckPricesAsync(manual: false);
+            if (Settings.SaleAlerts || Settings.ReleaseAlerts || Settings.DemoAlerts) await CheckPricesAsync(manual: false);
         };
         _priceTimer.Start();
     }
@@ -37,6 +37,7 @@ public partial class MainWindow
             string key = Settings.SteamWebApiKey;
             int min = Settings.SaleAlertMin;
             var alerts = await Task.Run(() => PriceWatch.RefreshAsync(key, min, owned, CancellationToken.None, manual ? 200 : 80));
+            alerts = alerts.Where(a => a.Kind != "demo" || Settings.DemoAlerts).ToList();
             foreach (var alert in alerts.Take(4))
             {
                 var g = alert.Game;
@@ -46,6 +47,8 @@ public partial class MainWindow
                         (g.LowestCents > 0 && g.PriceCents <= g.LowestCents ? "  ·  the lowest price seen" : ""), g.HeaderUrl, "store:" + g.AppId); // 9.3.0: select it for its store page
                 else if (alert.Kind == "released" && Settings.ReleaseAlerts)
                     ShowToast("Out now", g.Name + " is out", "It's on your wishlist." + (g.Price.Length > 0 ? " " + g.Price + "." : ""), g.HeaderUrl, "store:" + g.AppId);
+                else if (alert.Kind == "demo")
+                    ShowToast("Free demo", g.Name + " has a free demo", "Try it before you buy: open Wishlist and sales and choose Get the free demo.", g.HeaderUrl, "store:" + g.AppId);
             }
             if (alerts.Count > 4 && Settings.SaleAlerts)
                 ShowToast("On sale", $"{alerts.Count - 4} more on your wishlist", "See them in Stores > Wishlist and sales.", "", "info");

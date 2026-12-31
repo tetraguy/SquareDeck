@@ -4,7 +4,7 @@ using System.Windows.Media;
 
 namespace SquareDeck;
 
-public enum ItemKind { SteamGame, External, Custom, App, AddTile, LibraryTile, ContinueTile, MoreAppsTile }
+public enum ItemKind { SteamGame, External, Custom, App, AddTile, LibraryTile, ContinueTile, MoreAppsTile, CollectionTile }
 
 /// <summary>One tile on the home row: a Steam game, an added app, or the "Add app" tile.</summary>
 public sealed class Game : INotifyPropertyChanged
@@ -48,7 +48,7 @@ public sealed class Game : INotifyPropertyChanged
     /// <summary>False for a Steam game that is owned but not installed on this PC.</summary>
     public bool IsInstalled { get; init; } = true;
     public DateTime? LastPlayed { get; init; }
-    public long SizeOnDisk { get; init; }
+    public long SizeOnDisk { get; set; }
 
     /// <summary>Stable key used for saved per-item settings and cache files.</summary>
     public string Key => Kind switch
@@ -60,6 +60,7 @@ public sealed class Game : INotifyPropertyChanged
         ItemKind.LibraryTile => "library",
         ItemKind.ContinueTile => "continue",
         ItemKind.MoreAppsTile => "moreapps",
+        ItemKind.CollectionTile => "collection:" + LaunchId,
         _ => "add"
     };
 
@@ -88,6 +89,10 @@ public sealed class Game : INotifyPropertyChanged
     public bool IsAddTile => Kind == ItemKind.AddTile;
     public bool IsLibraryTile => Kind == ItemKind.LibraryTile;
     public bool IsMoreAppsTile => Kind == ItemKind.MoreAppsTile;
+    /// <summary>One of your collections, in Home's Favorites row while it shows collections (LaunchId is the collection's; "" for "Manage collections").</summary>
+    public bool IsCollectionTile => Kind == ItemKind.CollectionTile;
+    /// <summary>The symbol of a collection without a picture.</summary>
+    public string CollectionIcon { get; init; } = "";
 
     /// <summary>The wide "Continue playing" tile. It stands in for <see cref="Target"/>.</summary>
     public bool IsContinueTile => Kind == ItemKind.ContinueTile;
@@ -261,10 +266,14 @@ public sealed class Game : INotifyPropertyChanged
     }
 
     /// <summary>Tiles that open a page instead of starting something.</summary>
-    public bool IsActionTile => IsAddTile || IsLibraryTile || IsMoreAppsTile;
+    /// <remarks>A collection with a picture is drawn like a game's cover, so it only counts while it has none: see <see cref="OpensPage"/>.</remarks>
+    public bool IsActionTile => IsAddTile || IsLibraryTile || IsMoreAppsTile || (IsCollectionTile && _cover == null);
+
+    /// <summary>Opens something of SquareDeck's: no details, options or play button.</summary>
+    public bool OpensPage => IsActionTile || IsCollectionTile;
 
     /// <summary>Icon drawn on an action tile.</summary>
-    public string TileGlyph => IsAddTile ? "\uE710" : IsLibraryTile ? "\uE8F1" : IsMoreAppsTile ? "\uE712" : "";
+    public string TileGlyph => IsAddTile ? "\uE710" : IsLibraryTile ? "\uE8F1" : IsMoreAppsTile ? "\uE712" : IsCollectionTile ? CollectionIcon : "";
 
     public string Name
     {
@@ -413,6 +422,7 @@ public sealed class Game : INotifyPropertyChanged
             if (Target != null) return Target.InfoLine;
             if (IsLibraryTile) return "All installed games, with filters and categories";
             if (IsMoreAppsTile) return "Every app you have added";
+            if (IsCollectionTile) return LaunchId.Length == 0 ? "Make, change and arrange your collections" : Subtitle;
             if (IsApp) return "App";
             if (IsRecomp) return "Recomp Zone";
             if (IsRetro) return "Retro Lounge";

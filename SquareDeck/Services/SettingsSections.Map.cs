@@ -57,7 +57,7 @@ public static partial class SettingsSections
         },
         ["look"] = new()
         {
-            ["Artwork"] = new[] { "AnimatedCovers", "DetailsGradient", "DetailsCardHero", "HeroBackgrounds" },
+            ["Artwork"] = new[] { "AnimatedCovers", "DetailsGradient", "DetailsCardHero", "HeroBackgrounds", "HeroCustom", "HeroShape", "HeroSize", "HeroSpot", "HeroPart", "HeroFade", "HeroFadeSize", "HeroCorners", "HeroSoftness", "HeroStrength" },
             ["Colors"] = new[] { "DarkTheme", "GameAccent", "ThemeMode" },
             ["Display"] = new[] { "AspectRatio" },
             ["Font"] = new[] { "UiFont" },
@@ -74,6 +74,7 @@ public static partial class SettingsSections
         ["power"] = new()
         {
             ["Performance Boost"] = new[] { "AutoTdpLearn", "BoostRumble", "PerformanceBoost", "PerformanceMode" },
+            ["NPU frame generation"] = new[] { "FrameGen", "FrameGenCounter", "FrameGenGraph", "FrameGenMode" },
             ["Performance overlay"] = new[] { "CpuBoost", "CpuCores", "CpuEpp", "MaxCpu", "OsdDetail", "OsdEnabled", "OsdColors", "OsdItems", "OsdLayout", "OsdMeters", "OsdOpacity", "OsdPosition", "OsdShape", "OsdSize", "OsdStyle", "OsdWhen", "RyzenProfile", "TdpBoostWindow", "TdpEnabled", "TdpPluggedWatts", "TdpReapply", "TdpTempLimit", "TdpWatts", "WindowsPowerMode" },
         },
         ["sound"] = new()

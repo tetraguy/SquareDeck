@@ -267,6 +267,43 @@ public sealed class AvatarScreen : GridScreen
 
     }
 
+    private WrapPanel? _shapes;
+
+    public override void OnShown()
+    {
+        base.OnShown();
+        // The shape on Home, right under your own pictures.
+        var heading = Ui.Text("Shape on Home", 18, "FgBrush", bold: true);
+        heading.Margin = new Thickness(4, 14, 0, 10);
+        _shapes = new WrapPanel();
+        int at = Body.Children.IndexOf(Tiles) + 1;
+        Body.Children.Insert(at, heading);
+        Body.Children.Insert(at + 1, _shapes);
+        FillShapes();
+    }
+
+    /// <summary>Your picture in each shape, the one in use marked.</summary>
+    private void FillShapes(string? focus = null)
+    {
+        _shapes!.Children.Clear();
+        var s = Host.Settings;
+        foreach (var (id, name, _) in AvatarShapes.All)
+        {
+            string shape = id;
+            var face = AvatarShapes.Build(s.Avatar, 76, shape);
+            face.HorizontalAlignment = HorizontalAlignment.Center;
+            face.Margin = new Thickness(0, 6, 0, 0);
+            var tile = AddTile(face, (s.AvatarShape == shape ? "\u2713 " : "") + Loc.T(name), 120, () =>
+            {
+                s.AvatarShape = shape;
+                s.Save();
+                Host.ApplyAvatar();
+                FillShapes(focus: shape);
+            }, into: _shapes);
+            if (shape == focus) FocusLater(tile);
+        }
+    }
+
     /// <summary>Copies a picture into the launcher's folder and uses it.</summary>
     private void Import(string file)
     {

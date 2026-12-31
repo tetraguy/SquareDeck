@@ -56,8 +56,11 @@ public sealed class GameProfile
     /// <summary>The share of the CPU's cores Windows may use while the game runs (25–100%; 0 = the default from Settings).</summary>
     public int CpuCores { get; set; }
     public string? PowerMode { get; set; }
+    /// <summary>CPU boost and Windows' power mode while the charger is connected (null = the same as on battery).</summary>
+    public bool? CpuBoostPlugged { get; set; }
+    public string? PowerModePlugged { get; set; }
 
-    public bool HasPower => TdpWatts > 0 || TdpPluggedWatts > 0 || CpuBoost != null || MaxCpu > 0 || CpuCores > 0 || PowerMode != null;
+    public bool HasPower => CpuBoostPlugged != null || PowerModePlugged != null || TdpWatts > 0 || TdpPluggedWatts > 0 || CpuBoost != null || MaxCpu > 0 || CpuCores > 0 || PowerMode != null;
 
     // The ROG Ally's lights while this game runs (with game lights on in Settings > ROG Ally controls).
     // Null = the game's own color (from its cover); "everyday" = the same as outside games; else an effect id
@@ -74,6 +77,12 @@ public sealed class GameProfile
     public string? LaunchAnimation { get; set; }
     /// <summary>9.4.1: the chime as this game starts (an id from UiSound.LaunchChimes; null = Settings').</summary>
     public string? LaunchChime { get; set; }
+    /// <summary>Performance Boost (memory freed, with its animation) before this game starts: on or off for this game, whatever Settings says (null = Settings').</summary>
+    public bool? PerformanceBoost { get; set; }
+    /// <summary>NPU frame generation while this game runs: on or off for this game, whatever Settings says (null = Settings').</summary>
+    public bool? FrameGen { get; set; }
+    /// <summary>Its mode for this game (an id from FrameGen.Modes; null = Settings').</summary>
+    public string? FrameGenMode { get; set; }
 
     /// <summary>10.1.0: AMD's graphics switches while this game runs (an id from AmdGraphics.Features: on or off; not listed = left as it is). Put back when the game closes.</summary>
     public Dictionary<string, bool>? Amd { get; set; }
@@ -99,7 +108,7 @@ public sealed class GameProfile
     public int? ShaderAmount { get; set; }
 
     public bool IsEmpty => Width == 0 && RefreshRate == 0 && Hdr == null && PowerPlanId == null && AudioDeviceId == null && !HasPower
-                           && Lights == null && LightColor == null && LightColor2 == null && LightPercent == null && LaunchAnimation == null && LaunchChime == null && !AmdMetricsOverlay
+                           && Lights == null && LightColor == null && LightColor2 == null && LightPercent == null && LaunchAnimation == null && LaunchChime == null && PerformanceBoost == null && FrameGen == null && FrameGenMode == null && !AmdMetricsOverlay
                            && FanCurve == null && Vibration == null && XboxLightOff == null && ControllerMode == null && WidgetQuick == null
                            && VisualMode == null && VisualTemperature == null && Eq == null && Shader == null && ShaderAmount == null
                            && Amd is not { Count: > 0 };

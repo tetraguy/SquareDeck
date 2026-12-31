@@ -604,6 +604,16 @@ public static class Stores
             Reg(@"SOFTWARE\Rockstar Games\Launcher", "InstallFolder") is string r ? Path.Combine(r, "Launcher.exe") : null,
             Path.Combine(pf, "Rockstar Games", "Launcher", "Launcher.exe"));
         string? itch = Existing(Path.Combine(local, "itch", "itch-setup.exe"));
+        // Installed in a folder of your choice: Windows' list of installed programs knows where.
+        var programs = new InstalledPrograms();
+        epic ??= programs.Find("Epic Games Launcher", @"Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe", @"Launcher\Portal\Binaries\Win32\EpicGamesLauncher.exe", "EpicGamesLauncher.exe");
+        gog ??= programs.Find("GOG GALAXY", "GalaxyClient.exe");
+        battleNet ??= programs.Find("Battle.net", "Battle.net Launcher.exe", "Battle.net.exe");
+        ea ??= programs.Find("EA app", "EALauncher.exe", @"EA Desktop\EALauncher.exe");
+        ubisoft ??= programs.Find("Ubisoft Connect", "UbisoftConnect.exe");
+        amazon ??= programs.Find("Amazon Games", "Amazon Games.exe", @"App\Amazon Games.exe");
+        rockstar ??= programs.Find("Rockstar Games Launcher", "Launcher.exe");
+        itch ??= programs.Find("itch", "itch-setup.exe");
         bool xbox = ShellThumb.ForApp(XboxAppId, 32) != null;
         string? recomp = RecompLauncher.FindExe();
 
@@ -673,14 +683,28 @@ public static class Stores
     }
 
     /// <summary>Installs a store app with the Windows Package Manager. Windows may ask for approval.</summary>
-    public static async Task<bool> InstallAsync(StoreApp store, IProgress<double>? progress = null)
+    public static async Task<bool> InstallAsync(StoreApp store, AppInstallJob job)
     {
-        if (store.Name == RecompLauncher.Name) return await RecompLauncher.InstallAsync(progress);
+        if (store.Name == RecompLauncher.Name)
+            return await RecompLauncher.InstallAsync(new Progress<double>(p => { if (p < 0.999) job.To(InstallPhase.Downloading, p); else job.To(InstallPhase.Installing); }));
         // The Xbox app comes from the Microsoft Store catalogue; the rest from winget's own.
         string source = store.Name == "Xbox" ? "msstore" : "winget";
-        var (exit, _) = await ProcessUtil.RunAsync("winget",
-            $"install --id \"{store.WingetId}\" --source {source} --accept-package-agreements --accept-source-agreements --disable-interactivity");
-        return exit == 0;
+        return await job.WingetAsync($"install --id \"{store.WingetId}\" --source {source} --accept-package-agreements --accept-source-agreements --disable-interactivity").ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The store once it's really there: many installers say they're done while the app is still being put in place.
+    /// Null when it doesn't show up in that time.
+    /// </summary>
+    public static async Task<StoreApp?> WaitForAsync(string name, TimeSpan atMost)
+    {
+        var until = DateTime.UtcNow + atMost;
+        while (true)
+        {
+            if (Detect().FirstOrDefault(s => s.Name == name) is { Installed: true } store) return store;
+            if (DateTime.UtcNow >= until) return null;
+            await Task.Delay(1500).ConfigureAwait(false);
+        }
     }
 }
 

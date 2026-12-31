@@ -52,7 +52,7 @@ public partial class MainWindow
     /// <summary>Copies new notifications from other apps into the launcher's pop-ups and notification panel.</summary>
     private async Task CheckWindowsToastsAsync()
     {
-        if (!Settings.WindowsNotifications || _checkingWindowsToasts) return;
+        if (!Settings.WindowsNotifications || _checkingWindowsToasts || WokeWithin(8)) return;
         _checkingWindowsToasts = true;
         try
         {
@@ -396,6 +396,7 @@ public partial class MainWindow
 
         _idleTimer.Tick += (_, _) =>
         {
+            NoticeWake(); // first: time asleep isn't idle time
             CheckScreensaver();
             UpdateMenuMusic();
         };
@@ -595,10 +596,10 @@ public partial class MainWindow
         string template;
         if (HomeHintFor() is string action)
             // 9.3.0: on an icon or a button (not a game) there's nothing to see details of or options for: just what A does.
-            template = (running ? "{Back}  Back to game      " : "") + "{Select}  " + action;
+            template = (running ? "{Back}  Back to game      " : "") + FavoritesHint() + "{Select}  " + action;
         else
             // 10.6.2: on the running (or a suspended) game's tile, B quits or suspends it; elsewhere it goes back to the game.
-            template = (onRunning && CanSuspendSelected() ? "{Back}  Quit / Suspend      " : onRunning || onSuspended ? "{Back}  Quit game      " : running ? "{Back}  Back to game      " : "") +
+            template = (onRunning && CanSuspendSelected() ? "{Back}  Quit / Suspend      " : onRunning || onSuspended ? "{Back}  Quit game      " : _openCollection != null ? "{Back}  Collections      " : running ? "{Back}  Back to game      " : "") + FavoritesHint() +
                        (_mode == HomeView.Apps ? "" : "{Details}  Details      ") + "{Options}  Options      {Select}  " + (onRunning || onSuspended ? "Resume" : "Start");
         // Checked every second or two with the running game: only redone (and the footer refitted) when it changed.
         if (HomeHints.Content is HintBar bar)
@@ -623,8 +624,8 @@ public partial class MainWindow
         {
             // The tiles at the end of the row that aren't games (the Game library tile, Add, More apps) have no details
             // page and no options, and nothing to start: only what A does there shows.
-            if (GameList.SelectedItem is Game { IsActionTile: true } tile)
-                return tile.IsLibraryTile ? "View library" : tile.IsAddTile ? "Add a game or an app" : "See all apps";
+            if (GameList.SelectedItem is Game { OpensPage: true } tile)
+                return tile.IsCollectionTile ? tile.LaunchId.Length > 0 ? "Open collection" : "Manage collections" : tile.IsLibraryTile ? "View library" : tile.IsAddTile ? "Add a game or an app" : "See all apps";
             return null;
         }
         if (on == AvatarButton) return "Open profile";
@@ -663,7 +664,7 @@ public partial class MainWindow
 
     public static readonly (string Id, string Name)[] Screensavers =
     {
-        ("off", "Off"), ("gradient", "Moving gradient"), ("heroes", "Game artwork slideshow"),
+        ("off", "Off"), ("gradient", "Moving gradient"), ("heroes", "Game artwork slideshow"), ("screenshots", "Your game screenshots"),
         // 10.5.0 (MainWindow.Savers.cs)
         ("covers", "Cover wall"), ("starfield", "Starfield"), ("lights", "Floating lights"), ("aurora", "Aurora"),
         ("bounce", "Bouncing logo"), ("clock", "Clock"), ("black", "Black screen")
@@ -672,7 +673,7 @@ public partial class MainWindow
     /// <summary>10.5.0: an icon for each, for the list in Settings.</summary>
     public static string ScreensaverGlyph(string id) => id switch
     {
-        "off" => "\uE711", "gradient" => "\uE790", "heroes" => "\uE8B9", "covers" => "\uF0E2", "starfield" => "\uE734",
+        "off" => "\uE711", "gradient" => "\uE790", "heroes" => "\uE8B9", "screenshots" => "\uE722", "covers" => "\uF0E2", "starfield" => "\uE734",
         "lights" => "\uE706", "aurora" => "\uE753", "bounce" => "\uE7FC", "clock" => "\uE823", "black" => "\uE708", _ => "\uE7F4"
     };
 
@@ -747,6 +748,7 @@ public partial class MainWindow
         switch (style)
         {
             case "heroes": BuildHeroSaver(root, _saverCts.Token); break;
+            case "screenshots": BuildScreenshotSaver(root, _saverCts.Token); break;
             case "starfield": BuildStarfieldSaver(root); break;
             case "lights": BuildLightsSaver(root); break;
             case "aurora": BuildAuroraSaver(root); break;
@@ -794,7 +796,7 @@ public partial class MainWindow
             clock.Tag = "placed";
             // Bottom-left belongs to the game logo in the slideshow, so the clock skips it there.
             clock.HorizontalAlignment = corner is 0 or 3 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            clock.VerticalAlignment = corner is 0 or 1 || style == "heroes" ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+            clock.VerticalAlignment = corner is 0 or 1 || style is "heroes" or "screenshots" ? VerticalAlignment.Top : VerticalAlignment.Bottom;
         }
         Tick();
         _saverClock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -1155,11 +1157,14 @@ public partial class MainWindow
         _updateCheckTimer.Tick -= UpdateTimerTick;
         _updateCheckTimer.Tick += UpdateTimerTick;
         _updateCheckTimer.Start();
+        _ = WatchFrameGenUpdateAsync();
     }
 
     private void UpdateTimerTick(object? sender, EventArgs e)
     {
-        if (!Settings.AutoUpdateCheck || _checkingUpdates || AllGames.Any(g => g.IsRunning)) return;
+        if (!Settings.AutoUpdateCheck || AllGames.Any(g => g.IsRunning)) return;
+        _ = WatchFrameGenUpdateAsync();
+        if (_checkingUpdates) return;
         if (DateTime.UtcNow - Settings.LastUpdateCheck < UpdateCheckEvery) return;
         _ = CheckForUpdatesAsync(manual: false);
     }
@@ -1635,7 +1640,7 @@ public partial class MainWindow
 
             bool busy = (_screens.Count > 0 && _screens[^1] is ViewerScreen or BrowserScreen or MediaScreen or MusicSearchScreen or StreamingScreen) || CloudOpen || LocalMusic.IsPlaying
                         || (Settings.MenuMusicPausesForMedia && (_mediaPlaying || SpotifyPlayer.IsPlaying));
-            bool play = IsActive && !busy && _bootVideo == null && !PlayingAGame && DateTime.Now >= _musicAfterStartup;
+            bool play = IsActive && !_powerLeaving && !busy && _bootVideo == null && _boot == null && !PlayingAGame && DateTime.Now >= _musicAfterStartup;
             if (play == _menuMusicPlaying) return;
             _menuMusicPlaying = play;
             if (play)

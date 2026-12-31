@@ -172,9 +172,52 @@ public partial class MainWindow
         if (entry == null) return false;
         game.IsRunning = true;
         if (_continueTile?.Target == game) _continueTile.IsRunning = true;
-        UpdateRunningBanner();
+        UpdateRunningBanner(); // its lights, EQ and AMD switches come back with this
+        await ReapplyProfileAfterResumeAsync(game); // 10.9.9: and the rest of its profile, before it's back in front
         ReturnToGame(game);
         return true;
+    }
+
+    /// <summary>
+    /// 10.9.9: a game coming back from Quick Resume gets its profile again, as when it was started. Suspending it counted
+    /// as closing it, so SquareDeck had put your usual settings back (power limit, the profile's Windows settings, Do Not
+    /// Disturb, the frame cap); resuming used to bring back only the lights, EQ and AMD switches. Its scripts don't run
+    /// again: the game isn't starting. Used by every resume: Home, the Game Bar widget and the in-game menu (swaps too).
+    /// </summary>
+    private async Task ReapplyProfileAfterResumeAsync(Game game)
+    {
+        try
+        {
+            if (_activeLaunch != null) await RestoreLaunchAsync(); // another game's (the one just suspended in a swap)
+            var profile = Library.Find(game.Key)?.Profile;
+            var launch = new ActiveLaunch { Game = game, SeenRunning = true };
+            if (profile is { IsEmpty: false })
+            {
+                try { launch.Previous = await GameProfiles.ApplyAsync(profile); }
+                catch (Exception) { }
+            }
+            // Its own TDP, boost and power mode (or the defaults, if it has none).
+            TdpControl.SetGame(profile is { HasPower: true } ? profile : null);
+            // The lights and the controller's own settings, straight away rather than at the next check.
+            AllyControl.SetRunning(game, profile);
+            if (Settings.DoNotDisturb && DoNotDisturb.Set(true))
+            {
+                launch.Quiet = true;
+                Settings.ToastsSuppressed = true;
+                Settings.Save();
+            }
+            if (launch.Previous != null || launch.Quiet) _activeLaunch = launch;
+            // Experimental 8.0: its frame cap and session timer.
+            if (Labs.On("fpscap") && Eight.FpsCap(game.Key) is int choice and > 0)
+            {
+                int fps = Math.Max(LowestCap, choice);
+                if (_capBefore != null) await Task.Run(() => AmdAdlx.RestoreCap(_capBefore));
+                _capBefore = await Task.Run(() => AmdAdlx.ApplyCap(fps));
+                _capGame = _capBefore != null ? game.Key : null;
+            }
+            if (Labs.On("sessiontimer")) StartSessionTimer(game.Key);
+        }
+        catch (Exception ex) { CrashLog.Write("Resuming a game's profile", ex); }
     }
 
     /// <summary>Closes a suspended game: thawed first, so it can close cleanly.</summary>

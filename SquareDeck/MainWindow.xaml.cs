@@ -37,7 +37,7 @@ public partial class MainWindow : Window
 
     /// <summary>How many recent games the home row shows before the "Game library" tile.</summary>
     /// <summary>How many recent games Home shows. 10.6.0: fifteen in the Shelf layout, so the shelf looks full.</summary>
-    private static int HomeGameCount => UiLayouts.Current == "shelf" ? 15 : 10;
+    private static int HomeGameCount => UiLayouts.Current is "shelf" or "blades" ? 15 : 10;
     private readonly Dictionary<int, DateTime> _stoppedAt = new();
     private readonly HashSet<int> _stoppedByUs = new();     // Steam games we closed; see PollRunning
 
@@ -67,7 +67,7 @@ public partial class MainWindow : Window
     private bool _pollingRunning;
     private CancellationTokenSource? _loadCts;
 
-    public Settings Settings { get; } = Remember(StartupLoads.TakeSettings());
+    public Settings Settings { get; } = Remember(SafeMode.Apply(StartupLoads.TakeSettings()));
 
     /// <summary>The running launcher's settings, for code that has no window at hand (another thread).</summary>
     public static Settings? CurrentSettings { get; private set; }
@@ -96,12 +96,19 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        JoinBootShow(); // the startup animation already playing in front
         // Touch: no press-and-hold circle, flick gestures or tap ripples getting in the way of scrolling and tapping.
         System.Windows.Input.Stylus.SetIsPressAndHoldEnabled(this, false);
         System.Windows.Input.Stylus.SetIsFlicksEnabled(this, false);
         System.Windows.Input.Stylus.SetIsTapFeedbackEnabled(this, false);
+        // The Home UI layout has to be known before the look is first applied: the covers' shape (tall for Big
+        // Picture, square for DeckStation…) is decided there, and without it the style's own shape was used until
+        // something happened to apply the look again.
+        Labs.Attach(Settings);
         Theme.Apply(Settings);
         UiSound.Alerted += FlashForAlert;
+        UiSound.Alerted += HapticForAlert; // an error and a low battery each have their own feel
+        StartCompanionReminders();
         Hints.Map = Settings.ButtonMap;
         Hints.SetStyle(Settings.GlyphStyle);
         // The keyboard choice from the start (it used to be applied only after a setting changed, so after a restart
@@ -159,6 +166,7 @@ public partial class MainWindow : Window
 
         _updateTimer.Tick += (_, _) => RefreshUpdateStates();
         _updateTimer.Start();
+        StartSteamWatch(); // games installed or uninstalled in Steam while SquareDeck is open
 
         // Wait until the highlight settles before fetching artwork for the background.
         _heroTimer.Tick += (_, _) =>
@@ -177,7 +185,9 @@ public partial class MainWindow : Window
         {
             _scroll = FindChild<ScrollViewer>(GameList);
             Focus();
-            if (Settings.StartupIntro) PlayIntro();
+            if (SafeMode.Active) _ = SafeModeNoticeAsync();
+            BootShowLoaded();
+            if (Settings.StartupIntro && _boot == null) PlayIntro();
             // The greeting by the profile picture, once the intro has cleared.
             if (Settings.WelcomeMessage)
             {
@@ -220,6 +230,7 @@ public partial class MainWindow : Window
                     });
             }
             StartPriceWatch();
+            _ = PrepareSearchAsync(); // so the first search opens straight away
             StartHltbWarm(); // 9.3.5 (9.4.0): HowLongToBeat kept ready for installed games
             StartStreamPill();
             UpdateCoverDecode(); // 9.2.7: covers are read at the size they're drawn at on this screen
@@ -228,7 +239,9 @@ public partial class MainWindow : Window
             var loading = ReloadAsync();
             if (Settings.SetupDone != true)
             {
-                await Task.Delay(Settings.StartupIntro ? 2100 : 200); // let the intro finish first
+                BootShowReady();
+                if (_boot != null) while (_boot != null) await Task.Delay(100);
+                else await Task.Delay(Settings.StartupIntro ? 2100 : 200); // let the intro finish first
                 await RunSetupAsync();
             }
             await loading;
@@ -243,6 +256,7 @@ public partial class MainWindow : Window
             // SquareDeck closing: its frame cap goes with it (straight away: the app is about to end).
             if (_capBefore is { } capBefore) { try { AmdAdlx.RestoreCap(capBefore); _capBefore = null; } catch (Exception) { } }
             Screens.PerfOverlay.CloseAll();
+            FrameGen.Shutdown();
             _loadCts?.Cancel();
             OnClosedExtras();
         };

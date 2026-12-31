@@ -182,11 +182,14 @@ public sealed partial class SettingsScreen
                 subtitle: "The thumbstick lights dim and brighten with the screen, instead of the brightness above");
             AddRow("Off while playing", OnOff(s.AllyLightsOffPlaying), "\uE768",
                 click: () => AllySave(() => s.AllyLightsOffPlaying = !s.AllyLightsOffPlaying, () => AllyControl.ApplyLights(force: true)),
-                subtitle: s.AllyGameLights ? "Game lights are on, so they win: turn those off to use this" : "Saves a little battery; they come back when the game closes");
+                subtitle: AllyControl.AutoGameLights(s) ? "Game lights are on, so they win: turn those off to use this" : "Saves a little battery; they come back when the game closes");
         }
         AddRow("Game lights while playing", OnOff(s.AllyGameLights), "\uE7FC",
             click: () => AllySave(() => s.AllyGameLights = !s.AllyGameLights, () => AllyControl.ApplyLights(force: true)),
-            subtitle: "The game's colors from its cover, or the effect in its game profile");
+            subtitle: s.AllyLights == "ambilight" ? "Ambilight is your effect, so the lights follow the screen while you play; this is for the other effects" : "The game's colors from its cover, or the effect in its game profile");
+        AddRow("Flash the lights for notifications", OnOff(s.AllyNotifyFlash), "\uEA8F",
+            click: () => AllySave(() => s.AllyNotifyFlash = !s.AllyNotifyFlash),
+            subtitle: "A short flash when a notification pops up: a download finishing, an achievement");
         AddRow("Pulse red when the battery is low", OnOff(s.AllyLowBatteryFlash), "\uEBA0",
             click: () => AllySave(() => s.AllyLowBatteryFlash = !s.AllyLowBatteryFlash, () => AllyControl.ApplyLights(force: true)),
             subtitle: "At 15% or less, until you plug in");
@@ -661,11 +664,12 @@ public sealed partial class SettingsScreen
     private async Task TdpPresetAsync(Settings s)
     {
         var chip = TdpControl.Chip!;
-        var presets = new[] { ("Silent", 8), ("Battery saver", 12), ("Balanced", 18), ("Performance", 25), ("Turbo", chip.Max) }
-            .Where(p => p.Item2 >= chip.Min && p.Item2 <= chip.Max).ToArray();
-        int choice = await Host.AskAsync("TDP preset", null, presets.Select(p => $"{p.Item1}  ({p.Item2} W)").ToArray());
+        var presets = PowerPresets.For(chip); // the same five as in a game's profile and the in-game menu
+        int choice = await Host.AskAsync("TDP preset", "Your usual limit and CPU boost, for everything without a profile of its own.",
+            presets.Select(p => Loc.T(p.Name) + $"  \u00B7  {p.Watts} W  \u00B7  " + Loc.T(p.Boost ? "CPU boost on" : "CPU boost off")).ToArray());
         if (choice < 0) return;
-        s.TdpWatts = presets[choice].Item2;
+        s.TdpWatts = presets[choice].Watts;
+        s.CpuBoost = presets[choice].Boost;
         SaveTdp();
     }
 

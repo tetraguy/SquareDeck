@@ -112,6 +112,8 @@ public sealed partial class SettingsScreen
         AddRow("Vibration strength", s.RumbleStrength <= 0 ? "Off" : s.RumbleStrength + "%", "\uE7FC", click: RumbleStrength);
         AddRow("Vibrate when a notification pops up", OnOff(s.RumbleOnNotifications), "\uEA8F",
             click: () => Toggle(() => s.RumbleOnNotifications = !s.RumbleOnNotifications));
+        AddRow("Haptic patterns", OnOff(s.HapticPatterns), "\uE7FC", click: () => Toggle(() => s.HapticPatterns = !s.HapticPatterns),
+            subtitle: "An error, a notification and a low battery each feel different, so they can be told apart without looking");
         AddRow("Vibrate on A and B", OnOff(s.RumbleOnButtons), "\uE7FC",
             click: () => Toggle(() => s.RumbleOnButtons = !s.RumbleOnButtons), subtitle: "On every page: a crisp tap when you press A, a softer double thud when you press B to go back");
         AddRow("Vibrate while moving through menus", OnOff(s.RumbleInSettings), "\uE7FC",
@@ -147,6 +149,8 @@ public sealed partial class SettingsScreen
                 Toggle(() => s.QuickMenuSide = s.QuickMenuSide == "right" ? "left" : "right"));
             AddRow("Quick menu takes the controller", OnOff(s.QuickMenuFocus), "\uE7FC", click: () => Toggle(() => s.QuickMenuFocus = !s.QuickMenuFocus),
                 subtitle: "On: the game stops reacting to the controller while the menu is open. Turn it off if a game minimizes or goes black when the menu opens (some older games in exclusive full screen do)");
+            AddRow("Spotify tab in the quick menu", OnOff(s.QuickMenuSpotify), "\uE8D6", click: () => Toggle(() => s.QuickMenuSpotify = !s.QuickMenuSpotify),
+                subtitle: "Your playlists and songs after the Device tab, played by SquareDeck while you play. Needs Spotify Premium");
             AddRow("Open the quick menu now", null, "\uE8A7", click: () => Host.ToggleQuickMenu(), subtitle: "B or the summon buttons close it again");
         }
 
@@ -259,6 +263,32 @@ public sealed partial class SettingsScreen
         AddNote("Turns off drop shadows, glows and live blurs (artwork is softened a cheaper way), the pulsing highlight and " +
                 "animated covers, and draws animations at 30 frames a second (from the next start). While a game runs and " +
                 "SquareDeck is in the background, it always stops drawing and gives the game its CPU and graphics time.");
+        AddHeader("NPU frame generation");
+        AddRow("NPU frame generation", OnOff(s.FrameGen), "\uE916", click: () => _ = ToggleFrameGenAsync(),
+            subtitle: "Extra frames between the game's own, worked out on the AMD NPU so the graphics keep their power for the game. For every game; a game's profile can turn it on or off just for itself");
+        if (s.FrameGen || FrameGen.Installed)
+        {
+            AddRow("Frames", FrameGen.ModeName(s.FrameGenMode), "\uE9E9",
+                click: () => Pick("Frames", FrameGen.Modes.Select(m => (m.Id, m.Name, "")).ToArray(), id => s.FrameGenMode = id),
+                subtitle: "2X shows one extra frame for each of the game's, up to 120 FPS. Best when the game itself runs at 30 FPS or more");
+            AddRow("Frame generation's own counter", OnOff(s.FrameGenCounter), "\uE9D9", click: () => Toggle(() => s.FrameGenCounter = !s.FrameGenCounter),
+                subtitle: "The game's frames in white and what you see in green, at the top left. SquareDeck's performance overlay only counts the game's own");
+            AddRow("Frame time graph", OnOff(s.FrameGenGraph), "\uE9D2", click: () => Toggle(() => s.FrameGenGraph = !s.FrameGenGraph));
+            if (FrameGen.Problem is string why) AddNote("Frame generation didn't run last time: " + why + ".");
+            AddNote("Play in borderless or windowed mode. While playing, hold View and press the right stick to turn it off and on. Don't use it together with AMD Fluid Motion Frames. " +
+                    "Games where SquareDeck finds Easy Anti-Cheat or BattlEye are left out unless you turn it on in the game's own profile; other anti-cheats aren't recognized, so turn it off for those games yourself.");
+            if (FrameGen.InstalledVersion is { } version)
+            {
+                AddRow("Check for a newer Ally FrameGen", null, "\uE895", click: () => _ = CheckFrameGenAsync(),
+                    subtitle: s.AutoUpdateCheck ? "Also looked for every 12 hours. A notification says when there's one" : "SquareDeck only looks by itself with \u201CCheck for updates automatically\u201D on");
+                AddRow("Remove Ally FrameGen", Loc.F("Version {0}", version), "\uE74D", click: () => _ = RemoveFrameGenAsync(), subtitle: "By sdil87, MIT license. Deletes it from this PC and turns this off");
+            }
+        }
+        AddHeader("Game profiles");
+        AddRow("Export all game profiles", null, "\uEDE1", click: () => _ = ProfileShareUi.ExportAllAsync(Host),
+            subtitle: "Every game's own settings in one file, to keep, share or use on another device. Launch options and scripts aren't included");
+        AddRow("Import game profiles", null, "\uE8B5", click: () => _ = ProfileShareUi.ImportAllAsync(Host),
+            subtitle: "From a .sdprofile file, each for the same game in your library. One game's profile can also be saved and used on its own Game profile page");
         AddHeader("Performance overlay");
         AddRow("Performance overlay", OnOff(s.OsdEnabled), "\uE9D9",
             click: () =>
@@ -329,12 +359,36 @@ public sealed partial class SettingsScreen
 
     }
 
+    private async Task ToggleFrameGenAsync()
+    {
+        var s = Host.Settings;
+        if (!s.FrameGen && !await Host.EnsureFrameGenAsync()) return;
+        Toggle(() => s.FrameGen = !s.FrameGen);
+    }
+
+    private async Task CheckFrameGenAsync()
+    {
+        if (await Host.OfferFrameGenUpdateAsync()) Rebuild();
+    }
+
+    private async Task RemoveFrameGenAsync()
+    {
+        if (await Host.AskAsync("Remove Ally FrameGen?", "Frame generation is turned off in Settings. Games with it on in their profile go without it until it's downloaded again.", "Remove", "Cancel") != 0) return;
+        Host.Settings.FrameGen = false;
+        Host.Settings.Save();
+        string? error = null;
+        await Host.RunBusyAsync("Removing Ally FrameGen", async () => error = await FrameGen.RemoveAsync());
+        if (error != null) await Host.AskAsync("Couldn't remove Ally FrameGen", error, "OK");
+        Rebuild();
+    }
+
     /// <summary>
     /// The frame counter's one-time setup (one administrator prompt), from its row or offered as the overlay is turned
     /// on. Says how it went.
     /// </summary>
     private async Task SetUpFrameCounterAsync(bool ask)
     {
+        if (ask && await Task.Run(FrameCounter.FindTask)) { Rebuild(); return; } // it was set up already
         if (ask && await Host.AskAsync("One more step for FPS",
                 "Windows only lets an administrator count a game's frames. Set that up now? Windows asks once, and after that the overlay shows FPS by itself. " +
                 "Until it's done FPS says n/a; everything else in the overlay works.", "Set up now", "Later") != 0) return;

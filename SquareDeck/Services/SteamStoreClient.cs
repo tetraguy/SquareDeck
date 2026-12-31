@@ -56,6 +56,10 @@ public sealed class StoreDetails
     /// <summary>The store page's "About This Game" as Steam writes it (HTML with its pictures and moving images).</summary>
     public string AboutHtml { get; init; } = "";
 
+    /// <summary>The store page's PC requirements as Steam writes them (HTML lists; "" when it gives none).</summary>
+    public string MinimumRequirements { get; init; } = "";
+    public string RecommendedRequirements { get; init; } = "";
+
     /// <summary>App ids of every DLC the store lists for the game.</summary>
     public List<int> DlcIds { get; init; } = new();
 
@@ -264,6 +268,8 @@ public static class SteamStoreClient
                 ? dlcList.EnumerateArray().Where(x => x.TryGetInt32(out _)).Select(x => x.GetInt32()).ToList()
                 : new List<int>(),
             HighlightedAchievements = highlighted,
+            MinimumRequirements = d.TryGetProperty("pc_requirements", out var pcMin) ? Str(pcMin, "minimum") : "",
+            RecommendedRequirements = d.TryGetProperty("pc_requirements", out var pcRec) ? Str(pcRec, "recommended") : "",
             AboutHtml = Str(d, "about_the_game") is { Length: > 0 } about ? about : Str(d, "detailed_description"),
         };
     }
@@ -278,6 +284,26 @@ public static class SteamStoreClient
         if (!obj.TryGetProperty(name, out var arr) || arr.ValueKind != JsonValueKind.Array) return "";
         return string.Join(", ", arr.EnumerateArray()
             .Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()));
+    }
+
+    /// <summary>What a DLC costs right now ("Free", "$4.99", "$2.49 (-50%)"); null when the store doesn't say.</summary>
+    public static async Task<string?> GetAppPriceAsync(int appId, CancellationToken ct)
+    {
+        try
+        {
+            var json = await WebCache.GetAsync("appprice", appId.ToString(), TimeSpan.FromDays(2), () => Text(
+                $"https://store.steampowered.com/api/appdetails?appids={appId}&filters=basic,price_overview&l=english"), ct).ConfigureAwait(false);
+            if (json == null) return null;
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty(appId.ToString(), out var entry) || !entry.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) return null;
+            if (data.TryGetProperty("is_free", out var free) && free.ValueKind == JsonValueKind.True) return "Free";
+            if (!data.TryGetProperty("price_overview", out var price) || price.ValueKind != JsonValueKind.Object) return null;
+            string text = Str(price, "final_formatted");
+            if (text.Length == 0) return null;
+            int cut = price.TryGetProperty("discount_percent", out var off) && off.TryGetInt32(out int n) ? n : 0;
+            return cut > 0 ? $"{text} (-{cut}%)" : text;
+        }
+        catch (Exception) { return null; }
     }
 
     private static readonly Dictionary<int, string> AppNames = new();

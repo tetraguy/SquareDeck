@@ -134,7 +134,7 @@ public static partial class Labs
         new("s2tools", "Switch 2 style Recomp Zone, Retro Lounge, Explorer and Task Manager", "Recomp Zone, Retro Lounge, Explorer and Task Manager laid out like the Switch 2\u2019s System Settings, as the new Settings and Library are: the title with a line under it, sections on the left with a blue bar, flat rows and tiles with the soft highlight. Follows your UI style", "\uE7FC", Looks),
         new("s2social", "Switch 2 style News, Friends and Your profile", "News, Friends and Your profile laid out like the Switch 2\u2019s System Settings, as the new Settings and Library are: the title with a line under it, sections down the left with a blue bar, bar-and-name headings, and stories, friends and cards with the soft highlight. Follows your UI style", "\uE789", Looks),
         new("s2system", "Switch 2 style menus, Search, Browser, Notifications and game pages", "The Quick menu, the Power menu, the Wi-Fi and Bluetooth blades, Search, the Browser, the Notifications blade, a game's page and its options menu in the Switch 2 manner of the new Settings and Library: the UI style's colors, flat rows on thin lines, bar-and-name headings and the soft rimmed highlight", "\uE713", Looks),
-        new("wcompanion", "Widget: companion", "Your pixel companion in the widget's header, reacting to achievements, low battery and long sessions", "\uE899", WidgetGroup),
+        new("wcompanion", "Widget: companion", "Your pixel companion in the widget's header: it bobs, blinks, reacts to achievements, low battery and long sessions, and answers when you tap it", "\uE899", WidgetGroup),
         new("startupapps", "Startup apps manager", "See the apps that start with Windows and turn them off, right here", "\uE7E8", SystemGroup),
     };
 
@@ -223,6 +223,12 @@ public static partial class Labs
     }));
 
     public static LabFeature? Feature(string id) => Features.FirstOrDefault(f => f.Id == id);
+
+    /// <summary>
+    /// The settings in use, made known as early as possible (before the first look is applied): which Home UI layout
+    /// is on is kept here, and the look reads it to choose the covers' shape. <see cref="Init"/> still does the rest.
+    /// </summary>
+    public static void Attach(Settings settings) => _settings ??= settings;
 
     /// <summary>Called once at startup with the settings in use.</summary>
     public static void Init(Settings settings)
@@ -721,6 +727,9 @@ public static partial class Labs
         b.AppendLine("**Screen**: " + System.Windows.SystemParameters.PrimaryScreenWidth + " × " + System.Windows.SystemParameters.PrimaryScreenHeight);
         b.AppendLine("**Experimental features on**: " + (s.Labs.Count == 0 ? "none" : string.Join(", ", s.Labs)));
         b.AppendLine();
+        // A crash inside Windows' own code never reaches crash.log: what Windows wrote down about it.
+        if (WindowsCrash.Describe() is { Length: > 0 } windows)
+            b.AppendLine("**What Windows recorded**").AppendLine("```").AppendLine(windows).AppendLine("```").AppendLine();
         try
         {
             if (File.Exists(CrashLog.Path))
@@ -729,7 +738,10 @@ public static partial class Labs
                 int last = log.LastIndexOf("==== ", StringComparison.Ordinal);
                 var entry = last >= 0 ? log[last..] : log;
                 if (entry.Length > 3500) entry = entry[..3500] + "\n…";
-                b.AppendLine("**Last error**").AppendLine("```").AppendLine(entry.Trim()).AppendLine("```");
+                // An error from before the run that crashed is said to be one, so it isn't taken for the cause.
+                bool older = WindowsCrash.LastRunStarted is { } ran && entry.Length > 24 &&
+                    DateTime.TryParse(entry.Substring(5, 19), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at) && at < ran;
+                b.AppendLine(older ? "**Last logged error** (from an earlier run, so probably not the cause)" : "**Last error**").AppendLine("```").AppendLine(entry.Trim()).AppendLine("```");
             }
             else b.AppendLine("No errors have been logged.");
         }
@@ -750,6 +762,16 @@ public static partial class Labs
         text = Regex.Replace(text, @"[\w.+-]+@[\w-]+\.[\w.-]+", "<e-mail>");
         text = Regex.Replace(text, @"\b[0-9a-fA-F]{32}\b", "<key>");
         return text;
+    }
+
+    /// <summary>A new GitHub issue for an idea, with the version and device already written in.</summary>
+    public static string IdeaUrl()
+    {
+        string version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
+        string device = "";
+        try { device = Handheld.Brand; } catch (Exception) { }
+        string body = "**What would you like SquareDeck to do?**\n\n\n**Why would it help?**\n\n\n---\nSquareDeck " + version + (device.Length > 0 ? " on " + device : "");
+        return "https://github.com/" + Updater.Repo + "/issues/new?title=" + Uri.EscapeDataString("Idea: ") + "&body=" + Uri.EscapeDataString(body);
     }
 
     public static string IssueUrl(string body)

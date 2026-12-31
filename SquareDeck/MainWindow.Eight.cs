@@ -51,7 +51,7 @@ public partial class MainWindow
     /// <summary>Every 5 seconds: the background parts of the 8.0 experiments.</summary>
     private async Task EightTickAsync()
     {
-        if (_eightBusy) return;
+        if (_eightBusy || WokeWithin(12)) return; // drives and cards are still being mounted just after waking
         _eightBusy = true;
         _eightTicks++;
         try
@@ -436,6 +436,13 @@ public partial class MainWindow
     {
         bool unclean = File.Exists(RunningMarker);
         _lastRunUnclean = unclean; // 9.2.7: then it doesn't open where you left off (crash recovery offers that)
+        try
+        {
+            // When that run started, so a bug report can tell its errors from older ones.
+            if (unclean && DateTime.TryParse(File.ReadAllText(RunningMarker), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var started))
+                WindowsCrash.LastRunStarted = started;
+        }
+        catch (Exception) { }
         try
         {
             Directory.CreateDirectory(Settings.DataDir);

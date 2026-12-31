@@ -21,10 +21,10 @@ namespace SquareDeck.Screens;
 /// style) → you → a style (all of them: Switch first, then the rest, each previewed live
 /// with its music) → sound (navigation sound, background music, loudness) → home screen (game art, cover shapes and
 /// poses, game art backgrounds, a moving background) → controller → games (Steam, other launchers, and the Experimental
-/// Epic Games and Xbox accounts) → your companion (character, color, name) → extras (the Game Bar widget, updates,
+/// Epic Games and Xbox accounts) → your companion (character, color, name) → extras (the in-game menu or the Game Bar widget, updates,
 /// startup) → done. Every choice applies straight away; "Use recommended settings" goes straight to the end.
 /// </summary>
-public sealed class OnboardingScreen : Screen
+public sealed partial class OnboardingScreen : Screen
 {
     /// <summary>The steps, by id, and their names down the left. "Your ROG Ally" is only there on a recognized handheld.</summary>
     private readonly (string Id, string Name)[] Steps;
@@ -147,6 +147,7 @@ public sealed class OnboardingScreen : Screen
         if (s.OtherStores != _startOtherStores) _ = Host.ReloadAsync(waitForArt: false); // the other launchers' games come or go
         else if (_accountsChanged.Count > 0) _ = Host.LoadAccountGamesAsync();
         _done.TrySetResult();
+        Host.OfferTourAfterSetup(); // once, the first time setup is finished
     }
 
     private int IndexOf(string id) => Math.Max(0, Array.FindIndex(Steps, x => x.Id == id));
@@ -260,11 +261,24 @@ public sealed class OnboardingScreen : Screen
     }
 
     /// <param name="keep">Redrawing the same step after a choice: no slide, and the highlight stays on what was picked.</param>
+    private bool _xboxAsked;
+
+    /// <summary>Extras, where SquareDeck can become the Xbox mode home app: says once if this ROG Ally isn't set up for Xbox mode.</summary>
+    private async Task NoticeXboxModeAsync()
+    {
+        if (_xboxAsked || !HomeApp.DeviceNeedsSetup) return;
+        _xboxAsked = true;
+        await Task.Delay(700); // the page first
+        if (!Host.IsTop(this) || Steps[_step].Id != "extras") { _xboxAsked = false; return; }
+        await HomeAppScreen.SetUpDeviceAsync(Host, restart: false);
+        if (Host.IsTop(this) && Steps[_step].Id == "extras") Go(_step, keep: true);
+    }
+
     private void Go(int step, bool keep = false)
     {
         int from = _step;
         if (step >= 0 && step < Steps.Length && Steps[step].Id == "layout" && !UiLayouts.Available) step += step >= _step ? 1 : -1;
-        var focusedTag = keep ? (Keyboard.FocusedElement as FrameworkElement)?.Tag as string : null;
+        var focusedTag = keep ? _returnTo ?? (Keyboard.FocusedElement as FrameworkElement)?.Tag as string : null;
         double scroll = keep ? _stage.FindDescendants<ScrollViewer>().FirstOrDefault()?.VerticalOffset ?? 0 : 0;
         _step = Math.Clamp(step, 0, Steps.Length - 1);
         _helloTimer.Stop();
@@ -289,6 +303,7 @@ public sealed class OnboardingScreen : Screen
             "extras" => ExtrasPage(),
             _ => ReadyPage()
         };
+        if (Steps[_step].Id == "extras") _ = NoticeXboxModeAsync();
 
         // Slide: forward pages come in from the right, back from the left; the old page slides out the other way.
         var old = _stage.Children.OfType<FrameworkElement>().LastOrDefault();
@@ -747,6 +762,8 @@ public sealed class OnboardingScreen : Screen
 
         if (ally && owner == "squaredeck")
         {
+            AddKeySetup(body); // what the Ally's own buttons do (OnboardingScreen.Keys.cs)
+
             // The stick lights: off, the highlight color, or an effect picked for each UI style (it changes with the style).
             body.Children.Add(Section("The lights round the sticks"));
             string lights = StyleLights.On ? "style" : s.AllyLights == "off" ? "off" : s.AllyLights == "accent" ? "accent" : "other";
@@ -1342,24 +1359,42 @@ public sealed class OnboardingScreen : Screen
         var s = Host.Settings;
         var (page, body) = Page("A few extras", "Turn on what you like. Each one is a press away later in Settings, too.");
 
-        body.Children.Add(Section("While you play"));
-        var play = Wrap();
+        // One or the other: the widget is only installed when it's the one picked here.
+        body.Children.Add(Section("In-game menu"));
+        var menus = Wrap();
         var installed = WidgetInstaller.InstalledVersion();
         var bundled = WidgetInstaller.Find();
+        bool widget = s.InGameMenu != "squaredeck";
+        bool upToDate = installed != null && (bundled == null || installed >= bundled.Version);
+        menus.Children.Add(Action("\uE8A9", "SquareDeck quick menu", "SquareDeck's own menu, drawn over your game: TDP, frame cap, brightness, sound and more. Nothing to install.",
+            widget ? "Choose" : "Chosen", !widget, () =>
+            {
+                s.InGameMenu = "squaredeck";
+                s.InGameQuickMenu = true;
+                s.Save();
+                return Task.CompletedTask;
+            }));
         if (bundled != null || installed != null)
         {
-            bool upToDate = installed != null && (bundled == null || installed >= bundled.Version);
-            play.Children.Add(Action("\uE7FC", "Game Bar widget", "SquareDeck in Game Bar (the Xbox button, or Win + G): TDP, frame cap, FPS overlay, brightness and the Ally's modes, over your game.",
-                upToDate ? "Installed" : installed == null ? "Install" : "Update", upToDate, async () =>
+            menus.Children.Add(Action("\uE7FC", "Game Bar widget", "SquareDeck in Game Bar (the Xbox button, or Win + G): TDP, frame cap, FPS overlay, brightness and the Ally's modes, over your game.",
+                installed == null ? "Install and use" : !upToDate ? "Update and use" : widget ? "Chosen" : "Choose", widget && upToDate, async () =>
                 {
-                    if (upToDate || bundled == null) return;
                     s.GameBarWidget = true;
                     WidgetBridge.Start();
-                    await Host.InstallWidgetWithScreenAsync(bundled, update: installed != null);
+                    if (!upToDate && bundled != null) await Host.InstallWidgetWithScreenAsync(bundled, update: installed != null);
+                    // Cancelled, or it didn't go in: the quick menu stays the one that opens, so there's always one that works.
+                    s.InGameMenu = WidgetInstaller.InstalledVersion() != null ? "widget" : "squaredeck";
+                    s.InGameQuickMenu = true;
+                    s.Save();
                 }));
         }
+        body.Children.Add(menus);
+        body.Children.Add(Note("What opens over a game when you press the summon buttons. You can switch later in Settings > In-game menu and widget."));
+
+        body.Children.Add(Section("While you play"));
+        var play = Wrap();
         // 10.1.0: SquareDeck's widget where Armoury Crate's Command Center sits (one administrator prompt).
-        if (installed != null && GameBarFirst.OurId() != null)
+        if (widget && installed != null && GameBarFirst.OurId() != null)
         {
             bool first = GameBarFirst.IsOurs();
             play.Children.Add(Action("\uE8D0", "First widget in Game Bar", "SquareDeck's widget at the start of Game Bar's compact row. Windows asks an administrator.",
@@ -1388,6 +1423,23 @@ public sealed class OnboardingScreen : Screen
         play.Children.Add(Toggle("\uE8EC", "Sale alerts", "A notification when a game on your Steam wishlist goes on sale.", s.SaleAlerts, () => s.SaleAlerts = !s.SaleAlerts));
         body.Children.Add(play);
 
+        // Xbox mode (Windows' full screen experience for handhelds): SquareDeck as what it opens to.
+        if (HomeApp.CanOffer)
+        {
+            body.Children.Add(Section("Xbox mode"));
+            var xbox = Wrap();
+            bool home = HomeApp.IsHomeApp;
+            if (HomeApp.DeviceNeedsSetup)
+                xbox.Children.Add(Action("\uE7BA", "Set up Xbox mode", "Xbox mode isn't completely set up on this device. SquareDeck can't be its home app until it is.",
+                    "Set up", false, () => HomeAppScreen.SetUpDeviceAsync(Host, restart: false)));
+            xbox.Children.Add(Action("\uE80F", "Xbox mode home app", "Xbox mode opens SquareDeck instead of the Xbox app, and Game Bar's Home button brings it back.",
+                home ? "On" : "Set up", home, () => SetHomeAppAsync(!home)));
+            if (home)
+                xbox.Children.Add(Toggle("\uE7E8", "Open Xbox mode when Windows starts", "Boots straight into SquareDeck", HomeApp.StartsAtSignIn, () => HomeApp.StartsAtSignIn = !HomeApp.StartsAtSignIn));
+            body.Children.Add(xbox);
+            if (!home) body.Children.Add(Note("Windows needs Developer Mode on for this, and may ask an administrator. You can also do it later in Settings > System and tools."));
+        }
+
         body.Children.Add(Section("Starting up and staying current"));
         var start = Wrap();
         start.Children.Add(Toggle("\uE7E8", "Open when I sign in", "SquareDeck starts with Windows, ready with a controller.", Startup.RunAtSignIn, () =>
@@ -1409,6 +1461,45 @@ public sealed class OnboardingScreen : Screen
         body.Children.Add(Note("SquareDeck doesn't collect anything, doesn't track you and shares nothing with its developer. What you set up here stays on this PC. " +
                                "The whole of it is in Settings > Privacy."));
         return page;
+    }
+
+    /// <summary>
+    /// SquareDeck as Xbox mode's home app, on or off. Windows only accepts it with Developer Mode on: its page is opened,
+    /// and setup carries on by itself once it's switched on (B stops waiting).
+    /// </summary>
+    private async Task SetHomeAppAsync(bool on)
+    {
+        var s = Host.Settings;
+        try
+        {
+            if (on && !await HomeAppScreen.SetUpDeviceAsync(Host, restart: false)) return;
+            if (!on)
+            {
+                await Host.RunBusyAsync("Removing SquareDeck's registration\u2026", () => HomeApp.TurnOffAsync(s));
+                return;
+            }
+            if (!HomeApp.DeveloperMode)
+            {
+                if (await Host.AskAsync("Turn on Developer Mode first",
+                        "Windows only accepts a home app from outside the Microsoft Store while Developer Mode is on. Turn it on in the Windows page that opens, " +
+                        "then come back: SquareDeck carries on from there. You can turn it off again afterwards.",
+                        "Open Developer Mode settings", "Cancel") != 0) return;
+                ProcessUtil.Open("ms-settings:developers");
+                bool ready = await Host.RunCancellableBusyAsync("Waiting for Developer Mode. Turn it on in Windows, then come back here.", async cancel =>
+                {
+                    // Back in SquareDeck too, so nothing pops up behind Windows' settings.
+                    while (!HomeApp.DeveloperMode || !Host.IsActive) await Task.Delay(700, cancel);
+                });
+                if (!ready || !HomeApp.DeveloperMode) return;
+            }
+            bool picked = false;
+            await Host.RunBusyAsync("Registering SquareDeck with Windows\u2026", async () => picked = await HomeApp.TurnOnAsync(s));
+            await HomeAppScreen.AskNextAsync(Host, picked);
+        }
+        catch (Exception ex)
+        {
+            await Host.AskAsync(on ? "Couldn't make SquareDeck the home app" : "Couldn't remove the registration", ex.Message, "OK");
+        }
     }
 
     // ================================================================ ready
@@ -1439,6 +1530,8 @@ public sealed class OnboardingScreen : Screen
         if (Loc.Available.Length > 1) Chosen("\uE774", "Language", Loc.NativeName(Loc.Current), "hello");
         if (Handheld.IsHandheld)
             Chosen("\uE781", "Lights", StyleLights.On ? "Match the UI style" : AllyControl.LightModes.FirstOrDefault(m => m.Id == s.AllyLights).Name ?? "As they are", "device");
+        if (Handheld.Vendor == HandheldVendor.Asus && s.AllyRemap && s.AllyBindings.Count(b => !string.IsNullOrEmpty(b.Value)) is > 0 and var keys)
+            Chosen("\uE765", "Ally buttons", Loc.F("{0} set", keys), "device");
         Chosen("\uE790", "Style", UiStyles.Current.Name, "look");
         if (UiLayouts.Available) Chosen("\uE8A1", "Layout", UiLayouts.CurrentLayout.Name, "layout");
         if (UiLayouts.Available) Chosen("\uE8F1", "Game library", UiLayouts.LibraryDesigns.First(x => x.Id == UiLayouts.LibraryDesign).Name, "layout"); // 10.6.2
@@ -1451,6 +1544,8 @@ public sealed class OnboardingScreen : Screen
         if (StoreAccounts.EpicSignedIn && Labs.On(StoreAccounts.EpicLab)) stores.Add("Epic");
         if (StoreAccounts.XboxSignedIn && Labs.On(StoreAccounts.XboxLab)) stores.Add("Xbox");
         Chosen("\uE768", "Games", string.Join(", ", stores), "games");
+        Chosen("\uE8A9", "In-game menu", s.InGameMenu == "squaredeck" ? "SquareDeck quick menu" : "Xbox Game Bar widget", "extras");
+        if (HomeApp.CanOffer) Chosen("\uE80F", "Xbox mode home app", HomeApp.IsHomeApp ? "SquareDeck" : "Not set", "extras");
         Chosen("\uE899", "Companion", Labs.On("companion") ? CompanionArt.Name : "Off", "companion");
         body.Children.Add(chips);
 
@@ -1476,7 +1571,7 @@ public sealed class OnboardingScreen : Screen
         Tip(Hints.KeyLabel("Options"), "Game options", "Details, artwork, notebook, collections, and which store to install from.");
         Tip(Hints.Keyboard ? "Q" : "View", "Quick settings", "Volume, brightness, TDP and Wi-Fi, from anywhere.");
         Tip(Hints.Keyboard ? "/" : "Menu", "Search", "Games, apps, settings and files.");
-        Tip(Hints.Keyboard ? "Ctrl+Alt+Q" : "Guide", "While you play", "Bring SquareDeck back, or open its Game Bar widget.");
+        Tip(Hints.Keyboard ? "Ctrl+Alt+Q" : "Guide", "While you play", s.InGameMenu == "squaredeck" ? "Bring SquareDeck back, or open its quick menu over a game." : "Bring SquareDeck back, or open its Game Bar widget.");
         body.Children.Add(tips);
 
         body.Children.Add(Section("Worth a look"));

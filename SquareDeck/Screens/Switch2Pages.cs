@@ -42,6 +42,7 @@ public static class Switch2Pages
         || (On && screen is AddStoresScreen) // from Stores, with Captures, Multimedia and Stores
         || screen is StyleScheduleScreen     // Settings > Themes > Style schedule
         || screen is CompanionScreen         // the companion's character, color, name, outfit and reactions
+        || screen is SessionSummaryScreen    // one session, from its summary
         || screen is PlaytimeScreen          // Your play time: the week, the charts and the games, on Switch 2 cards
         || screen is AllyButtonsScreen       // ROG Ally buttons: remapping and the button test
         || screen is SoundsScreen            // Interface sounds: the sound set, navigation sound and loudness (8.5.81)
@@ -79,6 +80,7 @@ public static class Switch2Pages
         AddStoresScreen => "\uE710",
         StyleScheduleScreen => "\uE823",
         CompanionScreen => "\uE899",
+        SessionSummaryScreen => "\uE823",
         ThemeScreen => "\uE771",
         PlaytimeScreen => "\uE823",
         WallpaperEngineScreen => "\uE714",

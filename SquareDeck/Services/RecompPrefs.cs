@@ -24,6 +24,13 @@ public sealed class RecompPrefs
     public string InstallRoot { get; set; } = "";
     /// <summary>Ask where each new recomp goes.</summary>
     public bool AskWhere { get; set; }
+    /// <summary>Copy saves before updates, before uninstalling and after playing (Services/RecompSaves.cs).</summary>
+    public bool BackUpSaves { get; set; } = true;
+    /// <summary>Save folders the player chose, by recomp id.</summary>
+    public Dictionary<string, string> SaveFolders { get; set; } = new();
+    /// <summary>Game settings that are passed to the program when it starts: what was chosen, and the arguments that makes.</summary>
+    public Dictionary<string, Dictionary<string, string>> ArgPicks { get; set; } = new();
+    public Dictionary<string, List<string>> StartArgs { get; set; } = new();
 
     private static string FilePath => Path.Combine(RecompZone.Folder, "prefs.json");
     private static RecompPrefs? _current;

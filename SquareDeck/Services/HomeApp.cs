@@ -197,6 +197,94 @@ public static class HomeApp
         }
     }
 
+    // ================================================================ is Xbox mode set up on this device?
+
+    private const string OemKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OEM";
+    /// <summary>"DeviceForm" 0x2E tells Windows this is a gaming handheld: what Xbox mode looks for.</summary>
+    private const int HandheldForm = 0x2E;
+
+    /// <summary>What Windows has as this device's form, or null when it isn't recorded.</summary>
+    private static int? DeviceForm
+    {
+        get
+        {
+            try
+            {
+                using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var key = machine.OpenSubKey(OemKey);
+                return key?.GetValue("DeviceForm") is int v ? v : null;
+            }
+            catch (Exception) { return HandheldForm; } // can't be read: nothing to say about it
+        }
+    }
+
+    /// <summary>A ROG Ally (any of them) that Windows doesn't know as a gaming handheld: Xbox mode isn't completely set up.</summary>
+    public static bool DeviceNeedsSetup => WindowsSupports && AllyButtons.Model.Length > 0 && DeviceForm != HandheldForm;
+
+    /// <summary>SquareDeck set it up here, so it can be put back.</summary>
+    public static bool DeviceSetUpByUs(Settings settings) => settings.DeviceFormBefore != null && DeviceForm == HandheldForm;
+
+    /// <summary>
+    /// Records this device as a gaming handheld (Windows asks an administrator first). Throws with a plain reason when it
+    /// can't be done. What was there before is kept, to put back.
+    /// </summary>
+    public static async Task SetUpDeviceAsync(Settings settings)
+    {
+        if (DeviceForm is var before && before == HandheldForm) return;
+        await SetDeviceFormAsync($"New-ItemProperty -Path $k -Name 'DeviceForm' -Value {HandheldForm} -PropertyType DWord -Force -ErrorAction Stop | Out-Null");
+        if (DeviceForm != HandheldForm) throw new InvalidOperationException("Windows didn't keep the change. Try again, or restart and try again.");
+        settings.DeviceFormBefore = before ?? -1;
+        settings.Save();
+    }
+
+    /// <summary>Puts back what was there before SquareDeck set it up.</summary>
+    public static async Task UndoDeviceSetupAsync(Settings settings)
+    {
+        if (settings.DeviceFormBefore is not int before) return;
+        await SetDeviceFormAsync(before < 0 ? "Remove-ItemProperty -Path $k -Name 'DeviceForm' -ErrorAction Stop"
+            : $"New-ItemProperty -Path $k -Name 'DeviceForm' -Value {before} -PropertyType DWord -Force -ErrorAction Stop | Out-Null");
+        settings.DeviceFormBefore = null;
+        settings.Save();
+    }
+
+    private static async Task SetDeviceFormAsync(string change)
+    {
+        var output = await RunElevatedAsync("try { $k = 'HKLM:\\" + OemKey + "'; if (-not (Test-Path $k)) { New-Item -Path $k -Force -ErrorAction Stop | Out-Null }; " +
+                                            change + "; 'DONE' } catch { 'ERROR=' + $_.Exception.Message }").ConfigureAwait(false);
+        if (output.Contains("DONE")) return;
+        string error = output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("ERROR="))?[6..] ?? output.Trim();
+        throw new InvalidOperationException(error.Contains("prompt was declined") ? "Windows asked for administrator permission and it was declined, so nothing was changed."
+            : error.Length > 0 ? error : "Windows didn't say why.");
+    }
+
+    /// <summary>Setup can offer it: a Windows that has Xbox mode, and a copy of SquareDeck with its package files.</summary>
+    public static bool CanOffer => WindowsSupports && FilesPresent;
+
+    /// <summary>
+    /// The whole of turning it on (Settings and first-time setup): registers this copy and picks it as the home app. False
+    /// when it's registered but has to be picked in Windows' own settings. Throws with a plain reason when it can't be done.
+    /// </summary>
+    public static async Task<bool> TurnOnAsync(Settings settings)
+    {
+        var package = await Task.Run(() => RegisterAsync());
+        settings.HomeAppOn = true;
+        settings.Save();
+        bool picked = await MakeHomeAppAsync(package, settings);
+        // SquareDeck replaces AnyFSE's job: stop AnyFSE from also starting it.
+        if (AnyFse.IsInstalled() && AnyFse.LaunchesUs()) AnyFse.UseUs(false);
+        settings.Save();
+        return picked;
+    }
+
+    /// <summary>The whole of turning it off: Windows gets its previous home app back, and the registration goes.</summary>
+    public static async Task TurnOffAsync(Settings settings)
+    {
+        await RestoreHomeAppAsync(settings);
+        await Task.Run(UnregisterAsync);
+        settings.HomeAppOn = false;
+        settings.Save();
+    }
+
     /// <summary>Gives Windows back the home app it had before (the Xbox app if there was none).</summary>
     public static async Task RestoreHomeAppAsync(Settings settings)
     {

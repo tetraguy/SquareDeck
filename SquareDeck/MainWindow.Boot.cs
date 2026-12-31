@@ -17,6 +17,18 @@ public partial class MainWindow
 
     private Grid? _welcomeHost;
 
+    /// <summary>
+    /// The greeting's words: your own boot message when one is set (Settings > Looks > Startup), with {name} standing
+    /// for your first name and {greeting} for "Good morning" and the like; otherwise "Good morning, Name".
+    /// </summary>
+    public static string WelcomeLine(Settings s)
+    {
+        string own = (s.BootMessage ?? "").Trim();
+        string usual = $"{Greeting(DateTime.Now)}, {FirstName()}";
+        if (own.Length == 0) return usual;
+        return own.Replace("{name}", FirstName(), StringComparison.OrdinalIgnoreCase).Replace("{greeting}", Greeting(DateTime.Now), StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>"Good morning", "Good afternoon" or "Good evening", by the clock.</summary>
     public static string Greeting(DateTime now) => now.Hour switch
     {
@@ -46,7 +58,7 @@ public partial class MainWindow
 
         var text = new TextBlock
         {
-            Text = $"{Greeting(DateTime.Now)}, {FirstName()}", FontSize = 21, FontWeight = FontWeights.SemiBold,
+            Text = WelcomeLine(Settings), FontSize = 21, FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
         text.SetResourceReference(TextBlock.ForegroundProperty, "FgBrush");
@@ -156,22 +168,34 @@ public partial class MainWindow
     private static DoubleAnimation A(double from, double to, int ms, int delay = 0, IEasingFunction? ease = null) =>
         new(from, to, TimeSpan.FromMilliseconds(ms)) { BeginTime = TimeSpan.FromMilliseconds(delay), EasingFunction = ease };
 
-    private TextBlock IntroName(double size = 40)
+    private static TextBlock IntroName(double size = 40)
     {
         var t = new TextBlock { Text = "SquareDeck", FontSize = size, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 26, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
         t.SetResourceReference(TextBlock.ForegroundProperty, "FgBrush");
         return t;
     }
 
-    private static Color AccentColor => (Application.Current.Resources["AccentBrush"] as SolidColorBrush)?.Color ?? Colors.DeepSkyBlue;
+    private static Color AccentColor => BootAccent ?? (Application.Current.Resources["AccentBrush"] as SolidColorBrush)?.Color ?? Colors.DeepSkyBlue;
 
     /// <summary>Builds one of the newer animations into the intro cover. False for an id it doesn't know.</summary>
-    private bool PlayMoreIntro(string style, Grid cover, StackPanel center, ref int total)
+    private static bool PlayMoreIntro(string style, Grid cover, StackPanel center, ref int total)
     {
         var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
         var accent = AccentColor;
         switch (style)
         {
+            case "deck":
+                cover.Children.Add(new DeckIntro(accent)); // MainWindow.BootDeck.cs
+                total = DeckIntro.TotalMs;
+                return true;
+            case "tunnel":
+                cover.Children.Add(new TunnelIntro(accent)); // MainWindow.BootTunnel.cs
+                total = TunnelIntro.TotalMs;
+                return true;
+            case "forge":
+                cover.Children.Add(new ForgeIntro(accent)); // MainWindow.BootForge.cs
+                total = ForgeIntro.TotalMs;
+                return true;
             case "glitch":
             {
                 // Red and cyan copies of the logo jitter apart, slices of it shear sideways, then it all snaps clean.
@@ -462,6 +486,6 @@ public partial class MainWindow
                 return true;
             }
         }
-        return false;
+        return PlayFiveIntro(style, cover, center, ref total); // the five newest
     }
 }

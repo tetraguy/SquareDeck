@@ -307,6 +307,7 @@ public static class MyStyles
         s.PageTransition = c.PageAnimation;
         s.TileHighlight = c.TileAnimation;
         s.BootAnimation = c.BootAnimation;
+        s.BootDeckDefault = true; // chosen
         s.ExitStyle = c.ExitAnimation;
         s.ExitAnimation = true;
         s.LaunchAnimation = c.LaunchAnimation;

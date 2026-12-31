@@ -760,6 +760,9 @@ public sealed partial class SettingsScreen
         // 9.4.2: "Your looks" (My themes, looks and wallpaper) is gone; its color theme and tile corners are in Themes.
         AddHeader("Profile");
         AddRow("Profile picture", glyph: "\uE77B", click: () => Host.Push(new AvatarScreen()));
+        AddRow("Profile picture shape", AvatarShapes.NameOf(s.AvatarShape), "\uE7C5",
+            click: () => Pick("Profile picture shape", AvatarShapes.All.Select(x => (x.Id, x.Name, "")).ToArray(), id => { s.AvatarShape = id; Host.ApplyAvatar(); }),
+            subtitle: "How your picture is shown on Home. Profile picture shows each shape with your picture in it");
 
         AddHeader("Artwork");
         AddRow("Hero background behind the home row", OnOff(s.HeroBackgrounds), "\uEB9F", click: () =>
@@ -769,6 +772,7 @@ public sealed partial class SettingsScreen
         AddRow("Slowly zoom the hero background", OnOff(s.HeroZoom), "\uE8A3", click: () =>
             Toggle(() => { s.HeroZoom = !s.HeroZoom; Host.StartHeroZoom(); }),
             subtitle: "The game's artwork behind Home drifts in slowly, then rests. Off in performance mode");
+        AddHeroLook(s);
         AddRow("Animated cover on the highlighted game", OnOff(s.AnimatedCovers), "\uE714", click: () =>
             Toggle(() => s.AnimatedCovers = !s.AnimatedCovers));
         AddRow("Color the game details page from the cover art", OnOff(s.DetailsGradient), "\uE790", click: () =>
@@ -962,7 +966,18 @@ public sealed partial class SettingsScreen
             click: ChooseBootAnimation);
         AddRow("Welcome message", OnOff(s.WelcomeMessage), "\uE8BD",
             click: () => Toggle(() => s.WelcomeMessage = !s.WelcomeMessage),
-            subtitle: $"\"{MainWindow.Greeting(DateTime.Now)}, {MainWindow.FirstName()}\" slides out next to your profile picture at startup");
+            subtitle: $"\"{MainWindow.WelcomeLine(s)}\" slides out next to your profile picture at startup");
+        if (s.WelcomeMessage)
+            AddRow("Your own boot message", s.BootMessage.Trim().Length > 0 ? s.BootMessage.Trim() : "The usual greeting", "\uE70F", click: async () =>
+            {
+                var typed = await Host.PromptAsync("Your own boot message",
+                    "Shown instead of the usual greeting. Put {name} where your name goes and {greeting} for \"Good morning\" and the like. Leave it empty for the usual one.",
+                    s.BootMessage, "Save");
+                if (typed == null) return;
+                Toggle(() => s.BootMessage = typed.Trim().Length > 80 ? typed.Trim()[..80] : typed.Trim());
+            }, subtitle: "For example: Ready to play, {name}?");
+        AddRow("Shimmer while pictures load", OnOff(s.LoadingSkeletons), "\uE9F5", click: () => Toggle(() => s.LoadingSkeletons = !s.LoadingSkeletons),
+            subtitle: "A soft sheen sweeps across covers and store pictures that are still on their way, instead of an empty tile");
         AddRow("Open where you left off", OnOff(s.ResumeSpot), "\uE7A7", click: () => Toggle(() => s.ResumeSpot = !s.ResumeSpot),
             subtitle: "The same Home tab, highlighted game and page as when SquareDeck was closed");
         if (s.WelcomeMessage) AddRow("Show the welcome message now", glyph: "\uE768", click: () => { if (Host.RootScreen is { } root) Host.Pop(root); Host.ShowWelcome(); },
@@ -975,6 +990,13 @@ public sealed partial class SettingsScreen
         // 10.7.0
         AddRow("Sleep animation", MainWindow.SleepAnimations.FirstOrDefault(x => x.Id == s.SleepAnimation).Name ?? "Old TV switch-off", "\uE708",
             click: ChooseSleepAnimation, subtitle: "Plays before the device sleeps or hibernates from SquareDeck's power menu");
+        AddRow("Restart and shut down animation", MainWindow.PowerAnimations.FirstOrDefault(x => x.Id == s.PowerAnimation).Name ?? "Blend into Windows", "\uE777",
+            click: async () => { if (await Host.ChoosePowerAnimationAsync()) Rebuild(); }, subtitle: "Plays first, then turns into Windows' own screen");
+        AddRow("Lock animation", OnOff(s.LockAnimation), "\uE72E", click: () =>
+        {
+            Toggle(() => s.LockAnimation = !s.LockAnimation);
+            if (s.LockAnimation) _ = Host.PreviewLockAnimationAsync();
+        }, subtitle: "Your lock screen picture comes down over SquareDeck, then the PC locks");
 
         AddHeader("Covers and companion");
         AddFeature("coverstyle");
@@ -985,5 +1007,39 @@ public sealed partial class SettingsScreen
         AddFeature("dust");
         AddFeature("companion");
         if (Labs.On("companion")) { AddFeature("updatecompanion"); AddFeature("companionplay"); } // 9.0.20: the playground
+    }
+
+    /// <summary>"Customize the hero artwork": its switch and, while it's on, a small Home as it looks now and every choice.</summary>
+    private void AddHeroLook(Settings s)
+    {
+        if (!s.HeroBackgrounds) return;
+        AddRow("Customize the hero artwork", OnOff(s.HeroCustom), "\uE771", click: () => Toggle(() => s.HeroCustom = !s.HeroCustom),
+            subtitle: "Its shape, size, place, edge fades, corners, blur and strength, in place of the UI style's own look");
+        if (!s.HeroCustom) return;
+        var (height, blur, strength) = Host.HeroLookNow();
+        Rows.Children.Add(HeroLook.Preview(s, height, blur, strength));
+
+        void One(string title, string glyph, (string Id, string Name)[] list, string now, Action<string> set, string? about = null) =>
+            AddRow(title, HeroLook.NameOf(list, now), glyph, subtitle: about,
+                click: () => Pick(title, list.Select(x => (x.Id, (x.Id == now ? "\u2713 " : "") + Loc.T(x.Name), "")).ToArray(), set));
+
+        One("Artwork shape", "\uE799", HeroLook.Shapes.Select(x => (x.Id, x.Name)).ToArray(), s.HeroShape, id => s.HeroShape = id, "Its aspect ratio. Most hero pictures are 3:1 banners, so the other shapes cut off some of the sides");
+        One("Artwork size", "\uE740", HeroLook.Sizes, s.HeroSize.ToString(), id => s.HeroSize = int.Parse(id));
+        One("Artwork position", "\uE7C2", HeroLook.Spots.Select(x => (x.Id, x.Name)).ToArray(), s.HeroSpot, id => s.HeroSpot = id);
+        if (s.HeroShape != "banner")
+            One("Part of the picture to keep", "\uE7A8", HeroLook.Parts, s.HeroPart, id => s.HeroPart = id);
+        One("Edges that fade", "\uE8B2", HeroLook.Fades, s.HeroFade, id => s.HeroFade = id, "The artwork melts into the background, or your wallpaper, at these edges");
+        if (s.HeroFade != "none")
+            One("Fade length", "\uE7EA", HeroLook.FadeSizes, s.HeroFadeSize.ToString(), id => s.HeroFadeSize = int.Parse(id));
+        One("Artwork corners", "\uE71A", HeroLook.Corners, s.HeroCorners.ToString(), id => s.HeroCorners = int.Parse(id), s.HeroFade is "all" or "round" ? "Hidden by the fade while every edge fades" : null);
+        One("Artwork blur", "\uE727", HeroLook.Blurs, s.HeroSoftness.ToString(), id => s.HeroSoftness = int.Parse(id));
+        One("Artwork strength", "\uE706", HeroLook.Strengths, s.HeroStrength.ToString(), id => s.HeroStrength = int.Parse(id), "How clearly it shows. Lower lets more of the background through");
+        AddRow("Start over", null, "\uE72C", click: () => Toggle(() =>
+        {
+            var fresh = new Settings();
+            (s.HeroShape, s.HeroSize, s.HeroSpot, s.HeroPart, s.HeroFade) = (fresh.HeroShape, fresh.HeroSize, fresh.HeroSpot, fresh.HeroPart, fresh.HeroFade);
+            (s.HeroFadeSize, s.HeroCorners, s.HeroSoftness, s.HeroStrength) = (fresh.HeroFadeSize, fresh.HeroCorners, fresh.HeroSoftness, fresh.HeroStrength);
+        }), subtitle: "Every choice above back to how it started");
+        AddNote("Some Home layouts add shading of their own over the artwork so the game's name and buttons stay easy to read, and the Katana layout doesn't show it.");
     }
 }

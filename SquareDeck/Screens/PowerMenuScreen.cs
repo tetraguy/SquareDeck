@@ -12,6 +12,9 @@ namespace SquareDeck.Screens;
 /// The power menu: big round buttons in a row (lock, sleep, hibernate, restart, shut down, exit to the desktop) under
 /// your profile picture, name and the battery. Restart and shut down ask on the button itself: the first press turns
 /// it red and says "Press again", the second does it. A running game is named as a warning first.
+///
+/// 10.9.9: drawn like the in-game menu (MenuLook): the glass sheet, each option a card that glows when chosen, Restart
+/// and Shut down in red while they wait for the second press, and the button hints along the bottom.
 /// </summary>
 public sealed class PowerMenuScreen : Screen
 {
@@ -64,8 +67,9 @@ public sealed class PowerMenuScreen : Screen
         if (_list)
         {
             var heading = Looks.Current.Id == "ubiquity" ? Ui.Text(LookChrome.Spaced("Power"), 26, "FgBrush") : Ui.Text("Power", 30, "FgBrush");
-            heading.FontWeight = FontWeights.Light;
-            heading.Margin = new Thickness(4, 0, 0, 22);
+            heading.FontWeight = FontWeights.SemiBold;
+            heading.FontSize = 26;
+            heading.Margin = new Thickness(4, 0, 0, 18);
             panel.Children.Insert(0, heading);
             panel.HorizontalAlignment = HorizontalAlignment.Stretch;
             who.HorizontalAlignment = HorizontalAlignment.Left;
@@ -86,7 +90,11 @@ public sealed class PowerMenuScreen : Screen
         if (_list) _hint.MaxWidth = 420;
         _hint.TextWrapping = TextWrapping.Wrap;
         _hint.MaxWidth = 760;
+        _hint.FontSize = 13;
+        _hint.MinHeight = 34;
+        _hint.Margin = new Thickness(4, 18, 4, 0);
         panel.Children.Add(_hint);
+        panel.Children.Add(new HintBar("{Select}  Choose      {Back}  Back") { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0) });
         if (warning != null)
         {
             var warn = new Border { CornerRadius = new CornerRadius(QuickSettingsScreen.Round(14)), Padding = new Thickness(18, 10, 18, 11), Margin = new Thickness(0, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
@@ -151,7 +159,9 @@ public sealed class PowerMenuScreen : Screen
             scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new System.Windows.Media.Animation.DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
             card.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
         }
-        var backdrop = new Grid { Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xB0, 0, 0, 0)) };
+        // 10.9.9: the in-game menu's sheet.
+        if (_side is "left" or "right") MenuLook.StyleSheet(card, _side == "right");
+        var backdrop = new Grid { Background = _side is "left" or "right" ? MenuLook.Scrim(_side == "right") : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xB0, 0, 0, 0)) };
         backdrop.Children.Add(card);
         Content = backdrop;
     }
@@ -185,7 +195,7 @@ public sealed class PowerMenuScreen : Screen
             glyphText.Margin = new Thickness(0, 0, 18, 0);
             line.Children.Add(glyphText);
             line.Children.Add(label);
-            circle = new Border { Height = 62, Padding = new Thickness(20, 0, 20, 0), BorderThickness = new Thickness(3), BorderBrush = System.Windows.Media.Brushes.Transparent, Child = line };
+            circle = new Border { Height = 64, Padding = new Thickness(20, 0, 20, 0), CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1), BorderBrush = System.Windows.Media.Brushes.Transparent, Child = line };
             content = circle;
         }
         else
@@ -214,7 +224,7 @@ public sealed class PowerMenuScreen : Screen
         var button = new Button
         {
             Style = Ui.StyleOf("BareButton"), Focusable = true, Content = content, FocusVisualStyle = null,
-            Margin = _list ? new Thickness(0, 4, 0, 4) : new Thickness(6, 0, 6, 0),
+            Margin = _list ? new Thickness(0, 5, 0, 5) : new Thickness(6, 0, 6, 0),
             HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = _list ? HorizontalAlignment.Stretch : HorizontalAlignment.Center,
             RenderTransformOrigin = new Point(0.5, 0.4), RenderTransform = scale
         };
@@ -259,6 +269,15 @@ public sealed class PowerMenuScreen : Screen
         var glyph = _glyphs[index];
         bool armed = index == _armed;
         string shown = Looks.Current.Id == "solaris" && !_list ? name.ToUpperInvariant() : name;
+        if (_list)
+        {
+            // 10.9.9: the in-game menu's cards.
+            label.Text = armed ? name + "?" : shown;
+            label.FontSize = 17;
+            label.FontWeight = FontWeights.SemiBold;
+            MenuLook.PaintCard(circle, focused || armed, armed: armed, danger: _items[index].Confirm && focused, glyph: glyph, label: label);
+            return;
+        }
         if (armed)
         {
             Ui.SkinCorners(circle, false);

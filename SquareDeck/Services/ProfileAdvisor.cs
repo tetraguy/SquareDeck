@@ -27,12 +27,13 @@ public static class ProfileAdvisor
     public static List<Preset> Presets(TdpControl.ChipInfo chip)
     {
         var rates = Rates();
-        int W(double share) => (int)Math.Round(chip.Min + (chip.Max - chip.Min) * share);
+        var power = PowerPresets.For(chip); // the same limits as the presets at the top of the profile
+        int W(string id) => power.First(p => p.Id == id).Watts;
         return new()
         {
-            new("battery", "Battery saver", W(0.15), Saver(rates), "Longest play time; fine for indie, 2D and older games"),
-            new("balanced", "Balanced", W(0.45), 0, "Smooth in most games at a sensible battery cost"),
-            new("performance", "Performance", W(0.8), rates.Count > 1 ? rates[^1] : 0, "Demanding games; best plugged in"),
+            new("battery", "Battery saver", W("saver"), Saver(rates), "Longest play time; fine for indie, 2D and older games"),
+            new("balanced", "Balanced", W("balanced"), 0, "Smooth in most games at a sensible battery cost"),
+            new("performance", "Performance", W("performance"), rates.Count > 1 ? rates[^1] : 0, "Demanding games; best plugged in"),
         };
     }
 

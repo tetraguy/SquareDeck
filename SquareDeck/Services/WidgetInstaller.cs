@@ -167,7 +167,7 @@ public static class WidgetInstaller
     /// Installs (or updates) the widget from the Widget folder, step by step: check the package, trust its certificate
     /// (one administrator prompt the first time, at most two minutes), close Game Bar so nothing holds the old widget
     /// open (Windows otherwise waits for it, which looked like a frozen install), install with Windows' own progress
-    /// (at most four minutes), then check it's there. Cancel stops at any step. Every step is logged.
+    /// (at most four minutes, see DeployAsync), then check it's there. Cancel stops at any step. Every step is logged.
     /// </summary>
     public static async Task<(bool Ok, string Message)> InstallAsync(Package? package = null, IProgress<Step>? progress = null, CancellationToken cancel = default)
     {
@@ -218,17 +218,8 @@ public static class WidgetInstaller
 
             // 4. Installed by Windows' package manager, off the interface thread, with its progress and a time limit.
             Report("install", "active", "Windows is installing the widget", 0);
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-            limit.CancelAfter(TimeSpan.FromMinutes(4));
-            var deploy = new Progress<DeploymentProgress>(p => Report("install", "progress", "Windows is installing the widget", Math.Clamp((double)p.percentage, 0, 100)));
-            var dependencies = package.Dependencies.Select(d => new Uri(d)).ToList();
-            DeploymentResult result;
-            try
-            {
-                result = await Task.Run(async () => await new PackageManager().AddPackageAsync(new Uri(package.Path), dependencies,
-                    DeploymentOptions.ForceApplicationShutdown | DeploymentOptions.ForceUpdateFromAnyVersion).AsTask(limit.Token, deploy), limit.Token);
-            }
-            catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+            var result = await DeployAsync(package, (detail, percent) => Report("install", "progress", detail, percent), cancel);
+            if (result == null)
             {
                 Report("install", "failed", "Windows didn't finish in four minutes");
                 return (false, "Windows didn't finish installing the widget in four minutes. Restarting the PC usually clears what it was waiting for; then try again.");
@@ -261,6 +252,134 @@ public static class WidgetInstaller
             return (false, "Windows couldn't install the widget: " + ex.Message);
         }
         finally { Busy = false; }
+    }
+
+    /// <summary>
+    /// The install itself. The package is small, so it's seconds of work, but Windows does one app at a time and waits
+    /// for whatever else it's busy with (Microsoft Store updates, say) and for apps that hold on to what's replaced. So:
+    /// the frameworks it needs are only handed over when this PC doesn't have them yet (replacing one waits for every
+    /// app using it); when the progress stands still, Game Bar is closed once more in case it came back; and an
+    /// install that still doesn't move is stopped and asked for again. Null: not finished in four minutes.
+    /// </summary>
+    private static async Task<DeploymentResult?> DeployAsync(Package package, Action<string, double> show, CancellationToken cancel)
+    {
+        const string Working = "Windows is installing the widget";
+        var began = DateTime.UtcNow;
+        var needed = await Task.Run(() => MissingDependencies(package), cancel);
+        bool all = needed.Count == package.Dependencies.Count, waited = false;
+        try
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                using var stop = new CancellationTokenSource();
+                double percent = 0;
+                var moved = DateTime.UtcNow;
+                bool current = true, nudged = false, asked = false;
+                var progress = new Progress<DeploymentProgress>(p =>
+                {
+                    double now = Math.Clamp((double)p.percentage, 0, 100);
+                    if (!current || now <= percent) return;
+                    percent = now;
+                    moved = DateTime.UtcNow;
+                    show(Working, percent);
+                });
+                var files = (all ? package.Dependencies : needed).Select(d => new Uri(d)).ToList();
+                var work = Task.Run(async () => await new PackageManager().AddPackageAsync(new Uri(package.Path), files,
+                    DeploymentOptions.ForceApplicationShutdown | DeploymentOptions.ForceUpdateFromAnyVersion).AsTask(stop.Token, progress));
+                _ = work.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // one that was given up on
+                try
+                {
+                    while (!work.IsCompleted)
+                    {
+                        await Task.WhenAny(work, Task.Delay(1000));
+                        if (work.IsCompleted) break;
+                        bool late = DateTime.UtcNow - began > TimeSpan.FromMinutes(4);
+                        if (cancel.IsCancellationRequested || late)
+                        {
+                            // Windows may not let go straight away; the page doesn't wait for it.
+                            stop.Cancel();
+                            await Task.WhenAny(work, Task.Delay(4000));
+                            if (work.IsCompletedSuccessfully) break;
+                            cancel.ThrowIfCancellationRequested();
+                            return null;
+                        }
+                        double still = (DateTime.UtcNow - moved).TotalSeconds;
+                        if (still >= 20)
+                        {
+                            if (!nudged)
+                            {
+                                nudged = waited = true;
+                                Log($"install: no movement at {percent:0}% for 20 seconds; closing Game Bar again");
+                                await Task.Run(CloseGameBar);
+                            }
+                            show("Windows is busy with something else, like an app updating. This goes on by itself.", percent);
+                        }
+                        if (still >= 90 && !asked && attempt < 3)
+                        {
+                            asked = true;
+                            Log($"install: still at {percent:0}% after 90 seconds; stopping it to ask again");
+                            stop.Cancel(); // when Windows lets go, it's asked for again below; when it doesn't, this keeps waiting
+                        }
+                    }
+                    return await work;
+                }
+                catch (OperationCanceledException) when (!cancel.IsCancellationRequested && asked)
+                {
+                    Log("install: asking Windows again");
+                    show(Working, 0);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !all)
+                {
+                    // Perhaps a framework it needs after all: once more with everything that came with it.
+                    Log("install: " + ex.Message + "  Trying again with every framework");
+                    all = true;
+                    show(Working, 0);
+                }
+                finally { current = false; }
+            }
+        }
+        finally
+        {
+            if (waited) await Task.Run(() => LogWindowsSide(began));
+        }
+    }
+
+    /// <summary>The frameworks that came with the widget and that this PC doesn't have, or has older.</summary>
+    private static List<string> MissingDependencies(Package package)
+    {
+        try
+        {
+            var have = new PackageManager().FindPackagesForUserWithPackageTypes(string.Empty, PackageTypes.Framework)
+                .Select(p => (p.Id.Name, Architecture: p.Id.Architecture.ToString(), Version: new Version(p.Id.Version.Major, p.Id.Version.Minor, p.Id.Version.Build, p.Id.Version.Revision)))
+                .ToList();
+            var missing = package.Dependencies.Where(file => ReadIdentity(file) is not { } id || !have.Any(h =>
+                h.Name.Equals(id.Name, StringComparison.OrdinalIgnoreCase) && h.Architecture.Equals(id.Architecture, StringComparison.OrdinalIgnoreCase) && h.Version >= id.Version)).ToList();
+            Log($"install: {package.Dependencies.Count - missing.Count} of {package.Dependencies.Count} frameworks are on this PC already");
+            return missing;
+        }
+        catch (Exception) { return package.Dependencies.ToList(); }
+    }
+
+    /// <summary>After an install that had to wait: what Windows' own app installer was doing meanwhile, in widget-install.log.</summary>
+    private static void LogWindowsSide(DateTime since)
+    {
+        try
+        {
+            string from = since.AddSeconds(-30).ToString("yyyy-MM-ddTHH:mm:ss.000Z", System.Globalization.CultureInfo.InvariantCulture);
+            var query = new System.Diagnostics.Eventing.Reader.EventLogQuery("Microsoft-Windows-AppXDeploymentServer/Operational",
+                System.Diagnostics.Eventing.Reader.PathType.LogName, $"*[System[TimeCreated[@SystemTime>='{from}']]]");
+            using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(query);
+            var lines = new List<string>();
+            while (lines.Count < 400 && reader.ReadEvent() is { } e)
+                using (e)
+                {
+                    string text = (e.FormatDescription() ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+                    if (text.Length > 0) lines.Add($"    {e.TimeCreated:HH:mm:ss} [{e.Id}] {(text.Length > 260 ? text[..260] + "\u2026" : text)}");
+                }
+            var some = lines.Count <= 40 ? lines : lines.Take(20).Append("    \u2026").Concat(lines.TakeLast(20)).ToList();
+            if (some.Count > 0) Log("What Windows was doing:" + Environment.NewLine + string.Join(Environment.NewLine, some));
+        }
+        catch (Exception ex) { Log("Windows' own record couldn't be read: " + ex.Message); }
     }
 
     /// <summary>Closes Game Bar and the widget's own process (Game Bar starts again by itself). How many were closed.</summary>

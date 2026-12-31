@@ -699,6 +699,15 @@ public abstract class ListScreen : Screen
             Content = Rows
         };
         RowsScroll = scroll;
+        // Remember where you were: a page opened again within a few minutes of leaving it comes back on the same row
+        // (and so at the same place down the page), instead of at the top. Kept by the page's kind and title.
+        string memory = GetType().FullName + "|" + title;
+        if (Remembered.TryGetValue(memory, out var spot) && (DateTime.UtcNow - spot.At).TotalMinutes < 5)
+        {
+            _lastIndex = spot.Index;
+            _lastLabel = spot.Label;
+        }
+        Unloaded += (_, _) => Remembered[memory] = (_lastLabel, _lastIndex, DateTime.UtcNow);
         // Remember the row with the highlight, so a rebuild (after changing a setting, or coming back from a page
         // opened from it) puts the highlight back on that row instead of the top of the page.
         Rows.PreviewGotKeyboardFocus += (_, e) =>
@@ -735,6 +744,7 @@ public abstract class ListScreen : Screen
 
     private int _lastIndex;
     private string? _lastLabel;
+    private static readonly Dictionary<string, (string? Label, int Index, DateTime At)> Remembered = new();
 
     protected abstract void Build();
 

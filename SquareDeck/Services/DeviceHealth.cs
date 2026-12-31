@@ -167,7 +167,7 @@ public static class DeviceHealth
         {
             var installed = WidgetInstaller.InstalledVersion();
             var bundled = WidgetInstaller.Find();
-            if (installed == null && bundled != null)
+            if (installed == null && bundled != null && s.InGameMenu != "squaredeck") // not missed when the quick menu is chosen
                 checks.Add(new Check("widget-missing", Level.Warning, "Game Bar widget", "The Game Bar widget isn't installed",
                     "SquareDeck's widget brings its controls into Xbox Game Bar over a game.", installWidget != null ? "Install it" : null, installWidget));
             else if (installed != null && bundled != null && installed < bundled.Version)

@@ -72,7 +72,10 @@ public static class FrameCounter
     private static string MarkerPath => Path.Combine(Settings.DataDir, "framecounter.txt");
     private static string ExePath => Environment.ProcessPath ?? "";
 
-    /// <summary>The Windows task is set up, for SquareDeck where it is now (moving SquareDeck needs it set up again).</summary>
+    /// <summary>
+    /// The Windows task is set up, and the SquareDeck it starts is still there. That may be another copy than this one (the
+    /// installed one while a build of your own runs, say): any copy counts frames the same way, so it isn't asked for again.
+    /// </summary>
     public static bool SetUp
     {
         get
@@ -81,7 +84,7 @@ public static class FrameCounter
             long tick = Environment.TickCount64;
             if (_setUpKnown is bool known && tick - _setUpAt < 5000) return known;
             bool setUp;
-            try { setUp = File.Exists(MarkerPath) && string.Equals(File.ReadAllText(MarkerPath).Trim(), ExePath, StringComparison.OrdinalIgnoreCase); }
+            try { setUp = File.Exists(MarkerPath) && File.ReadAllText(MarkerPath).Trim() is { Length: > 0 } exe && File.Exists(exe); }
             catch (Exception) { setUp = false; }
             _setUpKnown = setUp;
             _setUpAt = tick;
@@ -118,7 +121,7 @@ public static class FrameCounter
     private static readonly string[] IgnoredNames =
     {
         "SquareDeck", "msedgewebview2", "GameBar", "GameBarFTServer", "XboxGameBarWidgets", "XboxPcAppFT", "explorer", "SearchHost",
-        "StartMenuExperienceHost", "ShellExperienceHost", "TextInputHost", "dwm", "ApplicationFrameHost", "LockApp", "SquareDeck.Widget",
+        "StartMenuExperienceHost", "ShellExperienceHost", "TextInputHost", "dwm", "ApplicationFrameHost", "LockApp", "SquareDeck.Widget", "ally_fg",
     };
 
     private static bool IsIgnored(int pid)
@@ -263,7 +266,7 @@ public static class FrameCounter
                 if (error == 0) { _own = trace; Problem = null; return; }
                 if (!SetUp) { Problem = Explain(error); return; }
             }
-            if (!SetUp) { Problem = "The frame counter isn't set up yet"; return; }
+            if (!SetUp && !FindTask()) { Problem = "The frame counter isn't set up yet"; return; }
 
             // Through the task: listen, then have Windows start the counting copy.
             if (_listen == null)
@@ -275,6 +278,9 @@ public static class FrameCounter
             var (code, _) = ProcessUtil.RunAsync("schtasks.exe", $"/Run /TN \"{TaskName}\"").GetAwaiter().GetResult();
             if (code != 0)
             {
+                // Only forgotten when the task is really gone: Windows can also refuse to start it for a moment.
+                var (there, _) = ProcessUtil.RunAsync("schtasks.exe", $"/Query /TN \"{TaskName}\"").GetAwaiter().GetResult();
+                if (there == 0) { Problem = "Windows didn't start the frame counter's task"; return; }
                 try { File.Delete(MarkerPath); } catch (Exception) { }
                 _setUpKnown = null;
                 Problem = "The frame counter's Windows task is missing; set it up again";
@@ -283,6 +289,40 @@ public static class FrameCounter
         }
         catch (Exception ex) { Problem = ex.Message; }
         finally { Interlocked.Exchange(ref _starting, 0); }
+    }
+
+    private static readonly object LookGate = new();
+    private static bool _lookedForTask;
+
+    /// <summary>
+    /// The note that it's set up is gone (SquareDeck's data was reset, say) but the Windows task may still be there:
+    /// looked for once, and used when the SquareDeck it starts still exists.
+    /// </summary>
+    public static bool FindTask()
+    {
+        lock (LookGate) // asked by the overlay and by its switch at once: the second waits for the first one's answer
+        {
+            if (SetUp) return true;
+            if (_lookedForTask) return false;
+            _lookedForTask = true;
+            return ReadTask();
+        }
+    }
+
+    private static bool ReadTask()
+    {
+        try
+        {
+            var (code, xml) = ProcessUtil.RunAsync("schtasks.exe", $"/Query /TN \"{TaskName}\" /XML").GetAwaiter().GetResult();
+            if (code != 0) return false;
+            var found = System.Text.RegularExpressions.Regex.Match(xml, "<Command>(.*?)</Command>", System.Text.RegularExpressions.RegexOptions.Singleline);
+            string exe = System.Net.WebUtility.HtmlDecode(found.Groups[1].Value).Trim();
+            if (!found.Success || !File.Exists(exe)) return false;
+            File.WriteAllText(MarkerPath, exe);
+            _setUpKnown = null;
+            return true;
+        }
+        catch (Exception) { return false; }
     }
 
     private static string Explain(int error) => error switch

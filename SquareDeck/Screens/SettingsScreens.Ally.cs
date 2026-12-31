@@ -794,16 +794,18 @@ public sealed partial class SettingsScreen
     }
 
     /// <summary>Search: every row of the device's pages, opened on its tab.</summary>
-    private static void AddAllyIndex(MainWindow host, List<SearchSetting> list)
+    private static void AddAllySteps(MainWindow host, List<Action<List<SearchSetting>>> steps)
     {
         if (!Handheld.IsHandheld) return;
         foreach (var page in AllyPages)
         {
             var p = page;
-            list.Add(new SearchSetting(p.Name, p.About, Handheld.DisplayName, p.Glyph, () => AllyPage(p.Id)));
+            steps.Add(list => list.Add(new SearchSetting(p.Name, p.About, Handheld.DisplayName, p.Glyph, () => AllyPage(p.Id))));
             foreach (var tab in p.Tabs)
             {
                 var t = tab;
+                steps.Add(list =>
+                {
                 try
                 {
                     var screen = new SettingsScreen(t.Id, p.Id) { Host = host };
@@ -814,6 +816,7 @@ public sealed partial class SettingsScreen
                     }
                 }
                 catch (Exception) { }
+                });
             }
         }
     }

@@ -57,7 +57,10 @@ public static class NetworkService
     }
 
     /// <summary>Cheap status check for the top bar: no scanning, no permission prompts.</summary>
-    public static async Task<ConnectionStatus> GetStatusAsync()
+    /// <remarks>Away from the window's thread: while Wi-Fi and Bluetooth start again after sleep, Windows can take seconds to answer.</remarks>
+    public static Task<ConnectionStatus> GetStatusAsync() => Task.Run(ReadStatusAsync);
+
+    private static async Task<ConnectionStatus> ReadStatusAsync()
     {
         bool wifi = false, bluetooth = false;
         int? bars = null;

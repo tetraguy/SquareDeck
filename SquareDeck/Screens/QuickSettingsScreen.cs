@@ -13,6 +13,9 @@ namespace SquareDeck.Screens;
 /// at the top, a grid of tiles that light up in the highlight color when on (Wi-Fi, Bluetooth, airplane mode, night
 /// light, mute, settings), sliders for volume, brightness and TDP, and the power menu at the bottom.
 /// It follows the UI style's colors and corners.
+///
+/// 10.9.9: drawn like the in-game menu (MenuLook): the glass sheet, the battery in a pill, cards that glow when chosen
+/// with a light in the corner of each switch, the sliders and Power as cards, and the button hints along the bottom.
 /// </summary>
 public sealed class QuickSettingsScreen : Screen
 {
@@ -23,6 +26,7 @@ public sealed class QuickSettingsScreen : Screen
     private readonly System.Windows.Threading.DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly QuickTile _wifiTile, _bluetoothTile, _airplaneTile, _nightTile, _muteTile;
     private readonly Border _sheet;
+    private readonly Border _batteryPill = new() { CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 5, 12, 6), VerticalAlignment = VerticalAlignment.Center };
     private readonly string _side = "center";
     private bool? _wifi, _bluetooth;
     private bool _syncing;           // true while we set a slider ourselves, so that isn't treated as the user
@@ -48,11 +52,14 @@ public sealed class QuickSettingsScreen : Screen
         _battery.VerticalAlignment = VerticalAlignment.Center;
         batteryRow.Children.Add(_batteryGlyph);
         batteryRow.Children.Add(_battery);
-        DockPanel.SetDock(batteryRow, Dock.Right);
-        top.Children.Add(batteryRow);
+        _batteryGlyph.FontSize = 17;
+        _battery.FontSize = 14;
+        _batteryPill.Child = batteryRow;
+        DockPanel.SetDock(_batteryPill, Dock.Right);
+        top.Children.Add(_batteryPill);
         var when = new StackPanel();
-        _clock = Ui.Text("", 40, "FgBrush", bold: true);
-        _date = Ui.Text("", 15, "SubtleBrush");
+        _clock = Ui.Text("", 28, "FgBrush", bold: true);
+        _date = Ui.Text("", 14, "SubtleBrush");
         when.Children.Add(_clock);
         when.Children.Add(_date);
         top.Children.Add(when);
@@ -87,6 +94,7 @@ public sealed class QuickSettingsScreen : Screen
         _muteTile.Click += (_, _) => { Audio.SetMute(!Audio.GetMute()); ShowAudio(); };
         var settings = new QuickTile("\uE713", "Settings");
         settings.Set(false, "All settings");
+        settings.IsSwitch = false;
         settings.Click += (_, _) => { Host.Pop(this); Host.Push(new SettingsScreen()); };
         foreach (var t in new[] { _wifiTile, _bluetoothTile, _airplaneTile, _nightTile, _muteTile, settings }) grid.Children.Add(t);
         panel.Children.Add(grid);
@@ -131,11 +139,22 @@ public sealed class QuickSettingsScreen : Screen
         panel.Children.Add(sliders);
 
         // ---- power, along the bottom
-        var power = new Button { Style = Ui.StyleOf("PanelButton"), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 16, 0, 0) };
-        var powerRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        powerRow.Children.Add(new TextBlock { Text = "\uE7E8", FontFamily = Ui.IconFont, FontSize = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 10, 0) });
-        powerRow.Children.Add(new TextBlock { Text = "Power", VerticalAlignment = VerticalAlignment.Center });
-        power.Content = powerRow;
+        var power = new Button { Style = Ui.StyleOf("BareButton"), Focusable = true, FocusVisualStyle = null, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 14, 0, 0) };
+        var powerRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var powerGlyph = new TextBlock { Text = "\uE7E8", FontFamily = Ui.IconFont, FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        var powerWords = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var powerLabel = new TextBlock { Text = "Power", FontSize = 15, FontWeight = FontWeights.SemiBold };
+        var powerValue = new TextBlock { Text = "Sleep, restart, shut down", FontSize = 12 };
+        powerWords.Children.Add(powerLabel);
+        powerWords.Children.Add(powerValue);
+        powerRow.Children.Add(powerGlyph);
+        powerRow.Children.Add(powerWords);
+        var powerFace = new Border { Height = 70, CornerRadius = new CornerRadius(18), Padding = new Thickness(18, 0, 16, 0), Child = powerRow };
+        power.Content = powerFace;
+        void PaintPower() => MenuLook.PaintCard(powerFace, power.IsKeyboardFocused, glyph: powerGlyph, label: powerLabel, value: powerValue);
+        power.GotKeyboardFocus += (_, _) => PaintPower();
+        power.LostKeyboardFocus += (_, _) => PaintPower();
+        Loaded += (_, _) => PaintPower();
         power.Click += (_, _) => { Host.Pop(this); _ = Host.PowerMenuAsync(); };
         panel.Children.Add(power);
 
@@ -220,11 +239,23 @@ public sealed class QuickSettingsScreen : Screen
                 row.BorderThickness = new Thickness(0, 0, 0, 1);
                 row.Padding = new Thickness(6, 12, 6, 12);
             }
-            power.Style = Switch2Settings.RowStyle;
-            power.MinHeight = 56;
-            power.HorizontalContentAlignment = HorizontalAlignment.Center;
         }
-        var backdrop = new Grid { Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x70, 0, 0, 0)) };
+        // 10.9.9: the in-game menu's look over whatever the look set above.
+        bool right = _side == "right";
+        if (_side is "left" or "right") MenuLook.StyleSheet(_sheet, right);
+        foreach (var row in sliders.Children.OfType<Border>())
+        {
+            row.CornerRadius = new CornerRadius(18);
+            row.Padding = new Thickness(16, 12, 16, 12);
+            row.Margin = new Thickness(0, 5, 0, 5);
+            var slid = row;
+            void PaintRow() => MenuLook.PaintCard(slid, slid.IsKeyboardFocusWithin);
+            row.IsKeyboardFocusWithinChanged += (_, _) => PaintRow();
+            PaintRow();
+        }
+        var hints = new HintBar("{Select}  Choose      {Options}  Open its page      {Back}  Close") { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 22, 0, 0) };
+        panel.Children.Add(hints);
+        var backdrop = new Grid { Background = _side is "left" or "right" ? MenuLook.Scrim(right) : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x70, 0, 0, 0)) };
         backdrop.Children.Add(_sheet);
         Content = backdrop;
     }
@@ -296,7 +327,10 @@ public sealed class QuickSettingsScreen : Screen
         _batteryGlyph.Visibility = battery == null ? Visibility.Collapsed : Visibility.Visible;
         // Battery glyphs, from empty (E850) to nine tenths (E859), and full (E83F).
         if (battery is int b) _batteryGlyph.Text = b >= 100 ? "\uE83F" : ((char)(0xE850 + Math.Clamp(b / 10, 0, 9))).ToString();
-        if (battery is <= 15) _battery.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+        _batteryPill.Visibility = battery == null ? Visibility.Collapsed : Visibility.Visible;
+        bool plugged = Battery.IsPluggedIn();
+        if (plugged) _batteryGlyph.Text = "\uE83E";
+        MenuLook.PaintBattery(_batteryPill, _batteryGlyph, _battery, battery, plugged);
     }
 
     private void ShowNight()
@@ -375,6 +409,7 @@ public sealed class QuickSettingsScreen : Screen
 public sealed class QuickTile : Button
 {
     private readonly Border _face;
+    private readonly Border _dot = MenuLook.Dot();
     private readonly TextBlock _glyph, _label, _state;
     private readonly System.Windows.Media.ScaleTransform _scale = new(1, 1);
     private bool _on;
@@ -390,19 +425,23 @@ public sealed class QuickTile : Button
         Focusable = true; // the bare style can't take the highlight by itself; the controller needs it to
         Margin = new Thickness(5);
         FocusVisualStyle = null;
-        _glyph = new TextBlock { Text = glyph, FontFamily = Ui.IconFont, FontSize = 24, Margin = new Thickness(0, 0, 0, 10) };
-        _label = Ui.Text(label, 16, bold: true);
+        _glyph = new TextBlock { Text = glyph, FontFamily = Ui.IconFont, FontSize = 22, Margin = new Thickness(0, 0, 0, 10) };
+        _label = Ui.Text(label, 15, bold: true);
         _label.TextTrimming = TextTrimming.CharacterEllipsis;
         _state = Ui.Text("", 13);
         _state.TextTrimming = TextTrimming.CharacterEllipsis;
-        var stack = new StackPanel();
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(_glyph);
         stack.Children.Add(_label);
         stack.Children.Add(_state);
+        var holder = new Grid();
+        holder.Children.Add(stack);
+        _dot.Margin = new Thickness(0, 2, 0, 0);
+        holder.Children.Add(_dot);
         _face = new Border
         {
-            Height = 112, Padding = new Thickness(16, 14, 12, 12), CornerRadius = new CornerRadius(QuickSettingsScreen.Round(18)),
-            BorderThickness = new Thickness(3), BorderBrush = System.Windows.Media.Brushes.Transparent, Child = stack,
+            Height = 104, Padding = new Thickness(16, 12, 12, 12), CornerRadius = new CornerRadius(18),
+            BorderThickness = new Thickness(1), BorderBrush = System.Windows.Media.Brushes.Transparent, Child = holder,
             RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = _scale
         };
         Content = _face;
@@ -422,43 +461,22 @@ public sealed class QuickTile : Button
         Paint();
     }
 
+    /// <summary>The tile has an on and off (Settings, say, doesn't): its card gets the light in the corner.</summary>
+    private bool _isSwitch = true;
+    public bool IsSwitch { get => _isSwitch; set { _isSwitch = value; Paint(); } }
+
     private void Paint()
     {
-        if (Switch2Pages.SystemOn)
-        {
-            // Switch 2 style (Experimental): a plain card; on, the symbol and state in blue; highlighted, the rimmed card.
-            _face.SetResourceReference(Border.BackgroundProperty, "S2Card");
-            _face.CornerRadius = new CornerRadius(14);
-            if (IsKeyboardFocused) { _face.SetResourceReference(Border.BorderBrushProperty, "S2Rim"); _face.SetResourceReference(EffectProperty, "S2Glow"); }
-            else { _face.BorderBrush = System.Windows.Media.Brushes.Transparent; _face.Effect = null; }
-            _glyph.SetResourceReference(TextBlock.ForegroundProperty, _on ? "AccentBrush" : "SubtleBrush");
-            _label.SetResourceReference(TextBlock.ForegroundProperty, "FgBrush");
-            _label.FontWeight = FontWeights.Normal;
-            _state.SetResourceReference(TextBlock.ForegroundProperty, _on ? "AccentBrush" : "SubtleBrush");
-            _state.Opacity = 1;
-            return;
-        }
-        if (LookChrome.PaintFace(_face, new[] { _glyph, _label, _state }, _on, IsKeyboardFocused))
-        {
-            _state.Opacity = 0.8;
-            return;
-        }
-        if (_on) { Ui.SkinCorners(_face, false); _face.SetResourceReference(Border.BackgroundProperty, "AccentBrush"); }
-        else Ui.SkinFill(_face, _art, "CircleBrush"); // an Advanced style's button artwork when off
-        string fore = _on ? "BgBrush" : "FgBrush";
-        _glyph.SetResourceReference(TextBlock.ForegroundProperty, fore);
-        _label.SetResourceReference(TextBlock.ForegroundProperty, fore);
-        _state.SetResourceReference(TextBlock.ForegroundProperty, _on ? "BgBrush" : "SubtleBrush");
-        _state.Opacity = _on ? 0.8 : 1;
+        // 10.9.9: the in-game menu's cards.
+        MenuLook.PaintCard(_face, IsKeyboardFocused, on: _on, glyph: _glyph, label: _label, value: _state, dot: _dot, isSwitch: IsSwitch);
+        _label.FontWeight = FontWeights.SemiBold;
+        _state.Opacity = 1;
     }
 
     private void Highlight(bool on)
     {
-        if (Switch2Pages.SystemOn) Paint();
-        else if (LookChrome.Design.Rows != "card") Paint();
-        else if (on) _face.SetResourceReference(Border.BorderBrushProperty, _on ? "FgBrush" : "AccentBrush");
-        else _face.BorderBrush = System.Windows.Media.Brushes.Transparent;
-        double to = on && !Theme.ReduceMotion ? 1.04 : 1;
+        Paint();
+        double to = on && !Theme.ReduceMotion ? 1.03 : 1;
         _scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(120)));
         _scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(120)));
     }

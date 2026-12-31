@@ -95,11 +95,6 @@ public static class InstalledApps
         return results;
     }
 
-    public static async Task<bool> InstallFromStoreAsync(string id, CancellationToken ct = default)
-    {
-        var (exit, _) = await ProcessUtil.RunAsync("winget",
-            $"install --id \"{id}\" --source msstore --accept-package-agreements --accept-source-agreements --disable-interactivity --silent",
-            ct).ConfigureAwait(false);
-        return exit == 0;
-    }
+    public static Task<bool> InstallFromStoreAsync(string id, AppInstallJob job) =>
+        job.WingetAsync($"install --id \"{id}\" --source msstore --accept-package-agreements --accept-source-agreements --disable-interactivity --silent");
 }

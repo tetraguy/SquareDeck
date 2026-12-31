@@ -384,6 +384,12 @@ namespace SquareDeck.Widget
         private TextBlock _companionSays;
         private StackPanel _companionBox;
         private string _companionAsked = "";
+        // The companion's frames (eyes open, a blink, an arm up) and the little clock that moves it.
+        private BitmapImage _companionOpen, _companionBlink, _companionWave;
+        private readonly TranslateTransform _companionHop = new TranslateTransform();
+        private DispatcherTimer _companionTimer;
+        private int _companionTick;
+        private DateTime _companionPoked = DateTime.MinValue;
         private Button _editButton;
 
         private void BuildHeaderExtras()
@@ -393,8 +399,21 @@ namespace SquareDeck.Widget
             _companionBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), Visibility = Visibility.Collapsed };
             _companionSays = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Subtle), MaxWidth = 120, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 0, 6, 0) };
             _companionBox.Children.Add(_companionSays);
-            _companionImage = new Image { Width = 34, Height = 34 };
-            _companionBox.Children.Add(_companionImage);
+            _companionImage = new Image { Width = 40, Height = 40, RenderTransform = _companionHop };
+            // Tap it (or press A on it) and it waves, hops and says something.
+            var companionButton = new Button
+            {
+                Content = _companionImage, Padding = new Thickness(0), Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0), MinWidth = 0, MinHeight = 0, FocusVisualPrimaryBrush = _accentBrush, CornerRadius = new CornerRadius(10)
+            };
+            companionButton.Click += (s, e) =>
+            {
+                _companionPoked = DateTime.Now;
+                _link.Send("companionpoke");
+            };
+            _companionBox.Children.Add(companionButton);
+            _companionTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+            _companionTimer.Tick += (s, e) => CompanionStep();
             right.Children.Insert(0, _companionBox);
             _editButton = new Button { Style = DeckButton, Content = Glyph("", 15), Width = 40, Height = 36, Padding = new Thickness(0), Margin = new Thickness(0, 0, 8, 0), Background = new SolidColorBrush(Colors.Transparent), Visibility = Visibility.Collapsed };
             ToolTipService.SetToolTip(_editButton, "Arrange the cards");
@@ -405,7 +424,32 @@ namespace SquareDeck.Widget
         private async void ApplyCompanionImage(JsonObject m)
         {
             var image = await Decode(Str(m, "image"));
-            if (image != null) _companionImage.Source = image;
+            if (image == null) return;
+            _companionOpen = image;
+            // Older SquareDeck versions send only the one picture: it still bobs, it just doesn't blink or wave.
+            _companionBlink = await Decode(Str(m, "blink"));
+            _companionWave = await Decode(Str(m, "wave"));
+            _companionImage.Source = image;
+        }
+
+        /// <summary>One beat of the companion's life: a gentle bob, a blink every few seconds, and a wave with hops after a tap.</summary>
+        private void CompanionStep()
+        {
+            if (_companionImage == null || _companionOpen == null) return;
+            _companionTick++;
+            bool poked = (DateTime.Now - _companionPoked).TotalSeconds < 1.8;
+            BitmapImage frame = _companionOpen;
+            if (poked)
+            {
+                if (_companionWave != null && _companionTick % 2 == 0) frame = _companionWave;
+                _companionHop.Y = _companionTick % 2 == 0 ? -5 : 0;
+            }
+            else
+            {
+                if (_companionBlink != null && _companionTick % 18 == 17) frame = _companionBlink;
+                _companionHop.Y = (_companionTick / 3) % 2 == 0 ? 0 : -1.5;
+            }
+            if (!ReferenceEquals(_companionImage.Source, frame)) _companionImage.Source = frame;
         }
 
         // ---- the card editor
@@ -644,6 +688,11 @@ namespace SquareDeck.Widget
                 if (themeKey == null && _themed) ResetTheme();
                 var companion = _labs.Contains("wcompanion") ? Obj(s, "companion") : null;
                 if (_companionBox != null) _companionBox.Visibility = companion != null ? Visibility.Visible : Visibility.Collapsed;
+                if (_companionTimer != null)
+                {
+                    if (companion != null && !_companionTimer.IsEnabled) _companionTimer.Start();
+                    else if (companion == null && _companionTimer.IsEnabled) _companionTimer.Stop();
+                }
                 if (companion != null && _companionBox != null)
                 {
                     _companionSays.Text = Str(companion, "says") ?? "";

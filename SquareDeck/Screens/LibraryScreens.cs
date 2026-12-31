@@ -915,14 +915,18 @@ public sealed partial class DetailsScreen : Screen
         Resources["TileBrush"] = card;
         _hero.Visibility = Visibility.Collapsed;
         _scroll.Margin = new Thickness(0);
-        _page.Margin = new Thickness(0, 0, 18, 30);
+        _page.Margin = new Thickness(40, 0, 40, 30); // 10.9.9: the whole width (no list of sections down the side)
         _coverBox.Width = _coverBox.Height = 168;
         if (_coverBox.Child is Grid g) g.Clip = new RectangleGeometry(new Rect(0, 0, 168, 168), CardRadius, CardRadius);
         _logoHost.Margin = new Thickness(18, 0, 0, 0);
         (_scroll.Parent as Panel)?.Children.Remove(_scroll);
         if (_scroll.Parent is Decorator d) d.Child = null;
         if (_scroll.Parent is ContentControl c) c.Content = null;
-        ReplaceBody(Switch2Pages.Shell(_s2Nav, _scroll, _s2Under, drawer: false));
+        // 10.9.9: the page takes the whole width. The list of sections down the left took a lot of the screen; LT / RT
+        // still jump from section to section.
+        var whole = new Grid();
+        whole.Children.Add(_scroll);
+        ReplaceBody(whole);
         UseSwitch2Chrome(_game.Name, "\uE7FC"); // the whole name: it scrolls when it's too long (9.2.6)
         _titleHost.Visibility = Visibility.Collapsed; // the name is in the title
         Switch2Pages.AutoRestyle(_page);
@@ -1499,6 +1503,7 @@ public sealed partial class DetailsScreen : Screen
         _ = TintFromCoverAsync();
         _ = LoadHeroAsync();
         _ = LoadAsync();
+        AddSimilar(); // other games of the same genre you own (DetailsSimilar.cs)
         if (_s2) RefreshS2Nav(); // the whole list on the left now, before anything has loaded
     }
 
@@ -1596,6 +1601,15 @@ public sealed partial class DetailsScreen : Screen
         if (Labs.On("gamegenie") && _game.IsGame)
             Pill("", Ask.Button, Ask.UseCompanion ? "Questions and answers about this game, found by " + CompanionArt.Name : "Questions and answers about this game, by Game Genie", () => Host.Push(new GameGenieScreen(_game, _details, _wiki)), wand: true);
         Pill("\uE734", "Notebook", "Notebook, rating and status", () => Host.Push(new GameNotesScreen(_game)));
+        // 10.9.9: the game's Steam Community pages, as Steam has them, in SquareDeck's own browser (any game with a Steam page).
+        if (_storeId > 0)
+        {
+            string hub = "https://steamcommunity.com/app/" + _storeId;
+            Pill("\uE8BD", "Discussions", "Players' discussions about this game on Steam", () => Host.Push(BrowserScreen.Open(Host, hub + "/discussions/")));
+            Pill("\uE736", "Guides", "Players' guides for this game on Steam", () => Host.Push(BrowserScreen.Open(Host, hub + "/guides/")));
+            Pill("\uE7BC", "News", "The game's announcements and news on Steam", () => Host.Push(BrowserScreen.Open(Host, hub + "/allnews/")));
+            Pill("\uE716", "Community", "Its Steam Community hub: screenshots, artwork, videos and reviews", () => Host.Push(BrowserScreen.Open(Host, hub + "/")));
+        }
         if (_storeId > 0) Pill("\uE719", "Store", _game.IsSteam ? "Open the Steam store page" : "Open its page on the Steam store", () => ProcessUtil.Open("steam://store/" + _storeId));
         if (_wiki?.Url is { Length: > 0 } wikiUrl) Pill("\uE774", "Wikipedia", "Read the full article", () => Host.Push(BrowserScreen.Open(Host, wikiUrl)));
         if (!_game.IsSteam && InstallFolder() is string dir)
@@ -2095,6 +2109,7 @@ public sealed partial class DetailsScreen : Screen
         if (_heroImage.Source == null && details.Screenshots.Count > 0)
             _ = LoadHeroFallbackAsync(details.Screenshots[0].Full, ct);
         AddScreenshots(details);
+        AddRequirements(details); // what the game asks for against this device (DetailsRequirements.cs)
         return true;
     }
 
@@ -2338,19 +2353,28 @@ public sealed partial class DetailsScreen : Screen
 
     private void OpenSteamDb() => Host.Push(BrowserScreen.Open(Host, GameStats.SteamDbUrl(_storeId)));
 
-    /// <summary>DLC the store lists (and which of it is installed), and installed Steam Workshop mods.</summary>
+    /// <summary>
+    /// The game's DLC in two groups, the ones you have and the ones you don't (with what each costs now), and installed
+    /// Steam Workshop mods. "Have" is what Steam has downloaded for the game: it's the only record of DLC another
+    /// program can read, so an add-on with no files of its own can't be told apart from one you don't own.
+    /// </summary>
     private async Task LoadDlcAsync(CancellationToken ct)
     {
+        bool known = _game.IsSteam && _game.IsInstalled && SteamLibrary.HasManifest(_game.AppId);
         var (dlc, mods) = await Task.Run(async () =>
         {
-            var dlcRows = new List<(string Name, bool Installed, int Id)>();
-            var installed = SteamLibrary.GetInstalledDlcIds(_game.AppId);
+            var dlcRows = new List<(string Name, bool Installed, int Id, string? Price)>();
+            var installed = known ? SteamLibrary.GetInstalledDlcIds(_game.AppId) : new HashSet<int>();
             // 9.2.7: asked for side by side (they were one after another), and kept on disk for next time.
             var ids = (_details?.DlcIds ?? new List<int>()).Take(25).ToList();
             var names = await Task.WhenAll(ids.Select(id => SteamStoreClient.GetAppNameAsync(id, ct)));
             ct.ThrowIfCancellationRequested();
+            // What the ones you don't have cost now.
+            var prices = await Task.WhenAll(ids.Select((id, i) => names[i] == null || installed.Contains(id)
+                ? Task.FromResult<string?>(null) : SteamStoreClient.GetAppPriceAsync(id, ct)));
+            ct.ThrowIfCancellationRequested();
             for (int i = 0; i < ids.Count; i++)
-                if (names[i] != null) dlcRows.Add((names[i]!, installed.Contains(ids[i]), ids[i]));
+                if (names[i] != null) dlcRows.Add((names[i]!, installed.Contains(ids[i]), ids[i], prices[i]));
 
             var modIds = SteamLibrary.GetWorkshopItemIds(_game.AppId).Take(30).ToList();
             var modNames = modIds.Count == 0 ? new List<string>() : await SteamStoreClient.GetWorkshopTitlesAsync(modIds, ct);
@@ -2358,7 +2382,13 @@ public sealed partial class DetailsScreen : Screen
         }, ct);
         if (ct.IsCancellationRequested || (dlc.Count == 0 && mods.Count == 0)) return;
 
-        var wrap = new WrapPanel();
+        WrapPanel? wrap = null;
+        void Group(string title)
+        {
+            wrap = new WrapPanel();
+            _sections.Children.Add(SectionTitle(title));
+            _sections.Children.Add(wrap);
+        }
         void Chip(string glyph, string name, string status, bool dim, string id, Action click)
         {
             var row = new DockPanel { Width = 300 };
@@ -2373,15 +2403,41 @@ public sealed partial class DetailsScreen : Screen
             row.Children.Add(text);
             var card = Card(row, new Thickness(16, 12, 16, 12));
             if (dim) card.Opacity = 0.7;
-            wrap.Children.Add(CardButton(card, id, click));
+            wrap!.Children.Add(CardButton(card, id, click));
         }
-        foreach (var (name, installed, id) in dlc.OrderByDescending(d => d.Installed))
-            Chip("\uE7B8", name, installed ? "Installed" : "Not installed", !installed, "dlc:" + id, () => ProcessUtil.Open("steam://store/" + id));
-        foreach (var mod in mods)
-            Chip("\uE8B1", mod, "Workshop mod", false, "mod:" + mod, () => ProcessUtil.Open($"steam://url/SteamWorkshopPage/{_game.AppId}"));
-
-        _sections.Children.Add(SectionTitle(mods.Count > 0 ? "DLC and mods" : "DLC"));
-        _sections.Children.Add(wrap);
+        var have = dlc.Where(d => d.Installed).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var missing = dlc.Where(d => !d.Installed).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (!known && dlc.Count > 0)
+        {
+            // Not installed (or not from Steam): nothing says which of these you have.
+            Group(Loc.F("DLC ({0})", dlc.Count));
+            foreach (var d in missing) Chip("\uE7B8", d.Name, d.Price ?? "On the Steam store", true, "dlc:" + d.Id, () => ProcessUtil.Open("steam://store/" + d.Id));
+            var unknown = Line("Install the game to see which of these you have.", 13, wrap: true);
+            unknown.Margin = new Thickness(2, 6, 0, 0);
+            _sections.Children.Add(unknown);
+        }
+        else if (dlc.Count > 0)
+        {
+            if (have.Count > 0)
+            {
+                Group(Loc.F("DLC you have ({0})", have.Count));
+                foreach (var d in have) Chip("\uE7B8", d.Name, "Installed", false, "dlc:" + d.Id, () => ProcessUtil.Open("steam://store/" + d.Id));
+            }
+            if (missing.Count > 0)
+            {
+                Group(Loc.F("DLC you don't have ({0})", missing.Count));
+                foreach (var d in missing) Chip("\uE7B8", d.Name, d.Price ?? "On the Steam store", true, "dlc:" + d.Id, () => ProcessUtil.Open("steam://store/" + d.Id));
+            }
+            var how = Line("Worked out from what Steam has downloaded for this game. An add-on with no files of its own (some cosmetics and unlocks) can show as one you don't have.", 13, wrap: true);
+            how.Margin = new Thickness(2, 6, 0, 0);
+            _sections.Children.Add(how);
+        }
+        if (mods.Count > 0)
+        {
+            Group(Loc.F("Workshop mods ({0})", mods.Count));
+            foreach (var mod in mods)
+                Chip("\uE8B1", mod, "Workshop mod", false, "mod:" + mod, () => ProcessUtil.Open($"steam://url/SteamWorkshopPage/{_game.AppId}"));
+        }
     }
 
     /// <summary>Puts the game's logo artwork on the right of the banner, when SteamGridDB has one.</summary>
@@ -2698,7 +2754,6 @@ public sealed class StoreSearchScreen : ListScreen
     private readonly string _query;
     private List<StoreResult>? _results;
     private string? _message;
-    private bool _installing;
 
     public StoreSearchScreen(string query) : base("Microsoft Store – “" + query + "”")
     {
@@ -2732,7 +2787,8 @@ public sealed class StoreSearchScreen : ListScreen
         AddRow("Show these results in the Microsoft Store app", glyph: "\uE719",
             click: () => ProcessUtil.Open("ms-windows-store://search/?query=" + Uri.EscapeDataString(_query)));
 
-        if (_installing) { AddNote("Installing… this can take a few minutes. You can keep using the launcher."); }
+        if (AppInstalls.Current is { } job)
+            AddRow(Loc.F("Installing {0}\u2026", job.Name), "Show progress", "\uE896", click: () => { if (AppInstalls.Current is { } now) Host.Push(new AppInstallScreen(now)); else Rebuild(); });
         if (_results == null) { AddNote("Searching…"); return; }
         if (_message != null) AddNote(_message);
 
@@ -2746,25 +2802,32 @@ public sealed class StoreSearchScreen : ListScreen
 
     private async void Install(StoreResult result)
     {
-        if (_installing) return;
+        if (AppInstalls.Current is { } busy) { Host.Push(new AppInstallScreen(busy)); return; }
         if (await Host.AskAsync("Install " + result.Name + "?",
                 "It will be downloaded from the Microsoft Store. Windows may ask for confirmation.",
                 "Install", "Cancel") != 0) return;
 
-        _installing = true;
-        Rebuild();
-        bool ok;
-        try { ok = await Task.Run(() => InstalledApps.InstallFromStoreAsync(result.Id)); }
-        catch (Exception) { ok = false; }
-        _installing = false;
-        Rebuild();
+        if (AppInstalls.Current is { } other) { Host.Push(new AppInstallScreen(other)); return; }
+        var host = Host;
+        var job = new AppInstallJob { Name = result.Name, FromMicrosoftStore = true };
+        host.Push(new AppInstallScreen(job));
+        await AppInstalls.RunAsync(host, job, async j =>
+        {
+            bool ok;
+            try { ok = await Task.Run(() => InstalledApps.InstallFromStoreAsync(result.Id, j)); }
+            catch (Exception) { ok = false; }
+            j.EndText = ok ? "Go back to \u201CAdd apps\u201D to put it on the launcher."
+                           : "Try installing it from the Microsoft Store app instead (first row on this page).";
+            j.EndButtons = new[] { ("\uE73E", "OK") };
+            return ok ? InstallPhase.Done : InstallPhase.Failed;
+        });
+        if (host.IsTop(this)) Rebuild();
+    }
 
-        if (ok)
-            await Host.AskAsync(result.Name + " was installed",
-                "Go back to “Add apps” to put it on the launcher.", "OK");
-        else
-            await Host.AskAsync("Couldn't install " + result.Name,
-                "Try installing it from the Microsoft Store app instead (first row on this page).", "OK");
+    public override void OnResumed()
+    {
+        base.OnResumed();
+        Rebuild(); // the install that's under way, or no longer
     }
 }
 
@@ -3710,6 +3773,7 @@ public sealed partial class LibraryScreen : Screen
         if (!ShelfLayout && !ListLayout && Layout is not ("posters" or "showcase" or "mini")) AddTool("\uE91B", ViewLabel, ChooseView, "Cover shape");
         if (_groupBy.Length > 0) AddTool("\uE8FD", Groupings.First(x => x.Id == _groupBy).Name, ChooseGrouping, "Group by");
         if (Host.InstallQueue.Count > 0) AddTool("\uE896", $"Queue ({Host.InstallQueue.Count})", ShowQueue, "Install queue");
+        AddTool("\uE72C", "Scan", () => _ = Host.ScanForNewGamesAsync(), "Look for newly installed games");
         AddTool("\uE712", "More", () => _ = MoreAsync(), "Add a game, group by, play time, achievements");
     }
 

@@ -71,7 +71,7 @@ public partial class MainWindow
             var game = new JsonObject
             {
                 ["name"] = running.Name, ["key"] = running.Key,
-                ["profile"] = profile is { TdpWatts: > 0 },
+                ["profile"] = OwnsPower(profile),
                 ["hours"] = Math.Round(Playtime.TotalSeconds(running.Key) / 3600, 1),
                 ["close"] = s.WidgetCloseGame,
                 ["suspend"] = QuickResume.On && QuickResume.Blocker(running.Actual) == null, // 9.4.3
@@ -91,18 +91,31 @@ public partial class MainWindow
         else if (s.WidgetCloseGame && WindowActivator.FrontApp() is { } front)
             state["game"] = new JsonObject { ["name"] = front.Title, ["key"] = "", ["profile"] = false, ["close"] = true, ["other"] = true };
 
+        // A different game on the card than last time: its pictures go out by themselves a moment after this state,
+        // instead of only when the widget asks (a widget that had shown the game before didn't ask a second time).
+        string shownKey = "";
+        try { shownKey = (state["game"] as JsonObject)?["key"]?.GetValue<string>() ?? ""; } catch (Exception) { }
+        if (shownKey != _widgetGameShown)
+        {
+            _widgetGameShown = shownKey;
+            if (shownKey.Length > 0) _ = PushWidgetArtSoonAsync(shownKey);
+        }
+
         // Power (TDP): the range, four steps across it (as the quick menu has them) and what's in effect.
         var tdp = new JsonObject { ["ready"] = TdpControl.Ready, ["enabled"] = s.TdpEnabled, ["canApply"] = TdpControl.CanApply };
         if (TdpControl.Chip is { } chip)
         {
-            int At(double part) => (int)Math.Round(chip.Min + (chip.Max - chip.Min) * part);
+            var presets = PowerPresets.For(chip); // the same five as in a game's profile
             tdp["chip"] = chip.Name;
             tdp["min"] = chip.Min;
             tdp["max"] = chip.Max;
-            tdp["presets"] = new JsonArray(At(0.15), At(0.45), At(0.75), chip.Max);
+            // Four limits for a Game Bar widget from before the five presets, which shows nothing else.
+            tdp["presets"] = new JsonArray(presets.Where(p => p.Id != "plus").Select(p => (JsonNode)p.Watts).ToArray());
+            tdp["profiles"] = new JsonArray(presets.Select(p => (JsonNode)new JsonObject { ["id"] = p.Id, ["name"] = p.Name, ["watts"] = p.Watts, ["boost"] = p.Boost }).ToArray());
+            tdp["preset"] = TdpControl.CurrentPreset?.Id ?? "";
             tdp["watts"] = TdpControl.EffectiveWatts;
             tdp["session"] = TdpControl.SessionWatts != null;
-            tdp["profile"] = RunningProfile() is { TdpWatts: > 0 };
+            tdp["profile"] = OwnsPower(RunningProfile());
             tdp["method"] = TdpControl.MethodName(TdpControl.Method);
             tdp["result"] = TdpControl.LastResult;
         }
@@ -112,6 +125,8 @@ public partial class MainWindow
         state["plugged"] = Battery.IsPluggedIn();
         state["saver"] = Battery.SaverOn();
         if (Battery.GetTimeRemaining() is { } left && !Battery.IsPluggedIn()) state["left"] = (int)left.TotalMinutes;
+        // Plugged in: the same spot shows how long until it's full (beside the charging bolt).
+        else if (Charging.Now(Settings.AllyChargeLimit) is { UntilFull: { } toFull }) state["left"] = Math.Max(1, (int)toFull.TotalMinutes);
         if (SquareDeck.Screens.FrameCounter.Fps is double fps) state["fps"] = Math.Round(fps);
         if (AsusAcpi.Available && AsusAcpi.FanRpm(AsusAcpi.CpuFan) is int fan) state["fan"] = fan;
         if (Audio.GetVolume() is int volume) state["volume"] = volume;
@@ -188,22 +203,43 @@ public partial class MainWindow
         {
             case "tdp" when Int("watts") is int watts && TdpControl.Ready:
                 // With the game's own profile on, the widget edits that profile; otherwise it's a change for this session.
-                if (RunningProfile() is { TdpWatts: > 0 } own)
+                if (RunningProfile() is { } own && OwnsPower(own))
                 {
-                    own.TdpWatts = TdpControl.Clamp(watts);
-                    if (own.TdpPluggedWatts > 0) own.TdpPluggedWatts = own.TdpWatts;
+                    // Only the one in use now: battery and plugged in can each have their own.
+                    if (own.TdpPluggedWatts > 0 && Battery.IsPluggedIn()) own.TdpPluggedWatts = TdpControl.Clamp(watts);
+                    else own.TdpWatts = TdpControl.Clamp(watts);
                     Library.Save();
                     TdpControl.SetGame(own);
                     TdpControl.ClearSession();
                 }
                 else TdpControl.SetSessionWatts(watts);
                 break;
+            case "powerpreset" when Str("id") is { } presetId && TdpControl.Ready && TdpControl.Chip is { } presetChip
+                                    && PowerPresets.For(presetChip).FirstOrDefault(x => x.Id == presetId) is { } preset:
+                // As with the limit: a game with a power profile of its own has it changed (for battery or plugged in, whichever is in use).
+                if (RunningProfile() is { } mine && OwnsPower(mine))
+                {
+                    if (mine.TdpPluggedWatts > 0 && Battery.IsPluggedIn()) (mine.TdpPluggedWatts, mine.CpuBoostPlugged, mine.PowerModePlugged) = (preset.Watts, preset.Boost, preset.PowerMode);
+                    else (mine.TdpWatts, mine.CpuBoost, mine.PowerMode) = (preset.Watts, preset.Boost, preset.PowerMode);
+                    Library.Save();
+                    TdpControl.SetGame(mine);
+                    TdpControl.ClearSession();
+                }
+                else TdpControl.SetSessionPreset(preset);
+                break;
             case "gameprofile" when Bool("on") is bool on && AllGames.FirstOrDefault(g => g.IsRunning) is { } game && TdpControl.Ready:
             {
                 // On: the game keeps its own TDP (what's in effect now), every time it starts. Off: back to your usual one.
                 var profile = Library.For(game.Key).Profile ??= new GameProfile();
+                // A preset is kept (or let go) whole: its CPU boost and power mode go with its limit.
+                var kept = on ? TdpControl.CurrentPreset : null;
+                bool wasPreset = TdpControl.Chip is { } c && PowerPresets.Match(PowerPresets.For(c), profile.TdpWatts, profile.CpuBoost, profile.PowerMode) != null;
                 profile.TdpWatts = on ? TdpControl.Clamp(TdpControl.EffectiveWatts) : 0;
+                if (kept != null) (profile.CpuBoost, profile.PowerMode) = (kept.Boost, kept.PowerMode);
+                else if (!on && wasPreset) (profile.CpuBoost, profile.PowerMode) = (null, null);
                 profile.TdpPluggedWatts = 0;
+                profile.CpuBoostPlugged = null;
+                profile.PowerModePlugged = null;
                 Library.Save();
                 TdpControl.SetGame(profile.HasPower ? profile : null);
                 TdpControl.ClearSession();
@@ -299,11 +335,11 @@ public partial class MainWindow
                     {
                         switch (what)
                         {
-                            case "lock": Power.Lock(); break;
+                            case "lock": _ = LockAsync(); break;
                             case "sleep": _ = SleepAsync(); break;
                             case "hibernate": _ = SleepAsync(hibernate: true); break;
-                            case "restart": Power.Restart(); break;
-                            case "shutdown": Power.ShutDown(); break;
+                            case "restart": _ = RestartOrShutDownAsync(restart: true); break;
+                            case "shutdown": _ = RestartOrShutDownAsync(restart: false); break;
                         }
                     });
                 });
@@ -388,6 +424,9 @@ public partial class MainWindow
     }
 
     /// <summary>The running game's own profile, if it has one.</summary>
+    /// <summary>This profile sets the power limit in use now (on battery, or while plugged in).</summary>
+    private static bool OwnsPower(GameProfile? p) => p is { TdpWatts: > 0 } || p is { TdpPluggedWatts: > 0 } && Battery.IsPluggedIn();
+
     private GameProfile? RunningProfile() =>
         AllGames.FirstOrDefault(g => g.IsRunning) is { } g ? Library.Find(g.Key)?.Profile : null;
 
@@ -532,10 +571,28 @@ public partial class MainWindow
         // ran into each other (a file read while another ask was still writing it), which left the card without art.
         if (!_widgetArtBusy.Add(key)) return;
         try { await SendGameArtAsync(game, key); }
+        catch (Exception ex) { CrashLog.Write("Widget art", ex); }
         finally { _widgetArtBusy.Remove(key); }
     }
 
     private readonly HashSet<string> _widgetArtBusy = new();
+    private string _widgetGameShown = "";
+
+    /// <summary>The card's pictures, sent unasked shortly after the game appears on it (the widget must know the game first).</summary>
+    private async Task PushWidgetArtSoonAsync(string key)
+    {
+        try
+        {
+            // Twice: straight after the state that names the game, and once more in case that one was still on its way.
+            foreach (int wait in new[] { 1500, 6000 })
+            {
+                await Task.Delay(wait);
+                if (_widgetGameShown != key) return;
+                await SendWidgetArtAsync(key);
+            }
+        }
+        catch (Exception ex) { CrashLog.Write("Widget art", ex); }
+    }
 
     /// <summary>A picture file read off the interface thread; a file still being written is tried once more.</summary>
     private static BitmapSource? ReadArt(string? file, int width)
@@ -557,7 +614,7 @@ public partial class MainWindow
         // Every file the cover could be in, in turn: the one it was put away from (square, then tall: with tall covers in
         // the library that's the only one there is), a cover of your own, then the saved one (Steam's, or by name for
         // a game from anywhere else, which used to be missed).
-        var coverFiles = cover != null ? new List<string?>() : new List<string?>
+        var coverFiles = new List<string?>
         {
             game.ParkedCoverFile, game.ParkedPortraitFile, CustomCoverPath(game),
             game.IsSteam ? SteamGridDbClient.FindCachedCover(game.AppId) : null, SteamGridDbClient.FindCachedCoverByName(game.Key),
@@ -570,14 +627,27 @@ public partial class MainWindow
         BitmapSource? localIcon = null;
         var first = await Task.Run(() =>
         {
-            foreach (var file in coverFiles) { cover ??= ReadArt(file, 640); if (cover != null) break; }
-            if (cover == null) localIcon = LocalWidgetIcon(game); // Steam's own icon for the game, else the program's
-            return new JsonObject
+            string? iconText = Encode(cover, 128, jpeg: false), heroText = Encode(cover, 640, jpeg: true);
+            if (iconText == null && heroText == null)
             {
-                ["type"] = "art", ["key"] = key,
-                ["icon"] = Encode(cover ?? localIcon, 128, jpeg: false),
-                ["hero"] = Encode(cover, 640, jpeg: true),
-            };
+                // No cover in memory, or one that couldn't be turned into a picture to send: its files, in turn.
+                cover = null;
+                foreach (var file in coverFiles)
+                {
+                    if (ReadArt(file, 640) is not { } read) continue;
+                    iconText = Encode(read, 128, jpeg: false);
+                    heroText = Encode(read, 640, jpeg: true);
+                    if (iconText == null && heroText == null) continue;
+                    cover = read;
+                    break;
+                }
+            }
+            if (iconText == null)
+            {
+                localIcon = LocalWidgetIcon(game); // Steam's own icon for the game, else the program's
+                iconText = Encode(localIcon, 128, jpeg: false);
+            }
+            return new JsonObject { ["type"] = "art", ["key"] = key, ["icon"] = iconText, ["hero"] = heroText };
         });
         bool sentFirst = first["icon"] != null || first["hero"] != null;
         if (sentFirst) WidgetBridge.Send(first);
@@ -689,6 +759,9 @@ public partial class MainWindow
 
     private bool _widgetOffered;
 
+    /// <summary>The Game Bar widget is the in-game menu chosen, rather than SquareDeck's quick menu.</summary>
+    private bool WidgetChosen => Settings.InGameMenu != "squaredeck";
+
     /// <summary>
     /// The start-up offer: if the widget isn't installed, asks whether to install it now, later (asked again next
     /// time) or never (and says where to find it in Settings). Waits until no game is running and SquareDeck is in front.
@@ -707,10 +780,13 @@ public partial class MainWindow
         }
         if (installed != null) await AutoWidgetFirstAsync(afterInstall: false);
 
-        if (!Settings.GameBarWidget || Settings.WidgetPromptIgnored || _widgetOffered) return;
-        var package = await Task.Run(WidgetInstaller.Missing);
-        if (package == null) return;
+        // The widget is only offered to someone who chose it as the in-game menu (setup, or Settings > In-game menu).
+        if (!WidgetChosen || !Settings.GameBarWidget || Settings.WidgetPromptIgnored || _widgetOffered) return;
+        if (await Task.Run(WidgetInstaller.Missing) == null) return;
         await WaitForQuietAsync();
+        // Setup may have been open in the meantime: the choice made there counts.
+        var package = await Task.Run(WidgetInstaller.Missing);
+        if (package == null || !WidgetChosen || _widgetOffered) return;
         _widgetOffered = true;
         int choice = await AskAsync("Install the Game Bar widget?",
             "SquareDeck comes with a widget for Xbox Game Bar (Win + G, or the Xbox button): the TDP, sound, brightness, the game's own power profile, " +
@@ -767,7 +843,7 @@ public partial class MainWindow
         try
         {
             if (!Settings.GameBarWidget || Settings.WidgetFirst == false) return;
-            if (!afterInstall && Settings.WidgetFirstTried) return;
+            if (!afterInstall && (Settings.WidgetFirstTried || !WidgetChosen)) return;
             var (id, ours, wanted) = await Task.Run(() => (GameBarFirst.OurId(), GameBarFirst.IsOurs(), GameBarFirst.Wanted(Settings)));
             if (id == null || ours || !wanted) return;
             Settings.WidgetFirstTried = true;

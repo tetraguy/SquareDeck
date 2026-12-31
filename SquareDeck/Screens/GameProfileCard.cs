@@ -117,7 +117,10 @@ public sealed partial class GameProfileScreen
         if (p.Hdr is bool hdr) set.Add(("\uE706", hdr ? "HDR on" : "HDR off"));
         if (p.TdpWatts > 0) set.Add(("\uE83F", TdpControl.Clamp(p.TdpWatts) + " W"));
         if (p.TdpPluggedWatts > 0) set.Add(("\uEBB5", TdpControl.Clamp(p.TdpPluggedWatts) + " W plugged in"));
-        if (p.CpuBoost is bool boost) set.Add(("\uE9F5", boost ? "CPU boost on" : "CPU boost off"));
+        if (p.CpuBoost is bool boost) set.Add(("\uE9F5", (p.CpuBoostPlugged ?? boost) != boost ? boost ? "CPU boost on battery" : "CPU boost plugged in" : boost ? "CPU boost on" : "CPU boost off"));
+        else if (p.CpuBoostPlugged is bool charging) set.Add(("\uE9F5", charging ? "CPU boost on when plugged in" : "CPU boost off when plugged in"));
+        if (p.PerformanceBoost is bool free) set.Add(("\uE945", free ? "Performance Boost on" : "Performance Boost off"));
+        if (p.FrameGen is bool frames) set.Add(("\uE916", frames ? "Frame generation on" : "Frame generation off"));
         if (p.PowerPlanName != null) set.Add(("\uE945", p.PowerPlanName));
         if (p.AudioDeviceName != null) set.Add(("\uE767", p.AudioDeviceName));
         if (p.Lights != null) set.Add(("\uE781", "Own lights"));

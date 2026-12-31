@@ -116,9 +116,32 @@ public sealed class Gamepad
     private bool _summonHeld;
     private bool _guideDown, _guideSpoiled;
 
+    private const uint NotConnected = 1167;
+
+    // What the sampler (below) last read. While it runs, only its thread asks the controllers: just after waking from sleep
+    // they're connected again, XInput can take seconds to answer, and asking from the window's thread froze SquareDeck.
+    private readonly object _statesLock = new();
+    private readonly XInputState[] _states = new XInputState[4];
+    private readonly uint[] _results = { NotConnected, NotConnected, NotConnected, NotConnected };
+    private long _sampledAt, _batteryAt;
+    private string? _batteryText;
+
     private uint GetState(uint index, out XInputState state)
     {
-        const uint NotConnected = 1167;
+        if (index < 4)
+            lock (_statesLock)
+                if (_sampledAt != 0)
+                {
+                    // Not answered for half a second: nothing counts as held.
+                    bool stale = Environment.TickCount64 - _sampledAt > 500;
+                    state = stale ? default : _states[index];
+                    return stale ? NotConnected : _results[index];
+                }
+        return AskState(index, out state);
+    }
+
+    private uint AskState(uint index, out XInputState state)
+    {
         var now = DateTime.UtcNow;
         if (index < 4 && now < _emptyUntil[index]) { state = default; return NotConnected; }
         uint result = NotConnected;
@@ -164,15 +187,13 @@ public sealed class Gamepad
             try
             {
                 ushort buttons = 0;
-                var now = DateTime.UtcNow;
+                int first = -1;
                 for (uint i = 0; i < 4; i++)
                 {
-                    if (now < _emptyUntil[i]) continue; // an empty slot (Poll keeps this up to date): asking it is slow
-                    uint result;
-                    XInputState state;
-                    try { result = _extended ? XInputGetStateEx(i, out state) : XInputGetState(i, out state); }
-                    catch (EntryPointNotFoundException) { result = XInputGetState(i, out state); }
+                    uint result = AskState(i, out var state); // (empty slots are only asked once a second)
+                    lock (_statesLock) { _states[i] = state; _results[i] = result; }
                     if (result != 0) continue;
+                    if (first < 0) first = (int)i;
                     var pad = state.Gamepad;
                     buttons |= pad.Buttons;
                     if (pad.ThumbLX < -StickThreshold) buttons |= DpadLeft;
@@ -183,9 +204,16 @@ public sealed class Gamepad
                 ushort down = (ushort)(buttons & ~_samplePrevious);
                 _samplePrevious = buttons;
                 if (down != 0) lock (_latchLock) _latched |= down;
+                lock (_statesLock) _sampledAt = Environment.TickCount64;
+                if (Environment.TickCount64 - _batteryAt >= 5000)
+                {
+                    _batteryAt = Environment.TickCount64;
+                    Volatile.Write(ref _batteryText, first < 0 ? null : ReadBattery((uint)first));
+                }
             }
+            catch (DllNotFoundException) { _available = false; }
             catch (Exception) { }
-            Thread.Sleep(Fast ? 8 : 60);
+            Thread.Sleep(Fast ? 8 : 30);
         }
     }
 
@@ -395,22 +423,25 @@ public sealed class Gamepad
     public string? GetBattery()
     {
         if (!_available) return null;
+        if (_sampler != null) return Volatile.Read(ref _batteryText); // read by the sampler every few seconds
         try
         {
             for (uint i = 0; i < 4; i++)
-            {
-                if (GetState(i, out _) != 0) continue;
-                if (XInputGetBatteryInformation(i, 0, out var battery) != 0) return null;
-                return battery.Type switch
-                {
-                    1 => "Wired",
-                    2 or 3 => battery.Level switch { 0 => "Empty", 1 => "Low", 2 => "Medium", _ => "Full" },
-                    _ => null
-                };
-            }
+                if (GetState(i, out _) == 0) return ReadBattery(i);
         }
         catch (Exception) { }
         return null;
+    }
+
+    private static string? ReadBattery(uint index)
+    {
+        if (XInputGetBatteryInformation(index, 0, out var battery) != 0) return null;
+        return battery.Type switch
+        {
+            1 => "Wired",
+            2 or 3 => battery.Level switch { 0 => "Empty", 1 => "Low", 2 => "Medium", _ => "Full" },
+            _ => null
+        };
     }
 
     /// <summary>

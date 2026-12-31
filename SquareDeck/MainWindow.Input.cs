@@ -34,6 +34,14 @@ public partial class MainWindow
             return;
         }
 
+        if (home && e.Key == Key.C && Keyboard.FocusedElement is not TextBox && FavoritesPicked)
+        {
+            Hints.SetKeyboard(true);
+            SwitchFavorites();
+            e.Handled = true;
+            return;
+        }
+
         // A rich-text page (notes) keeps every key except Escape (leave) and Page Up / Down.
         if (Keyboard.FocusedElement is RichTextBox && e.Key is not (Key.Escape or Key.PageUp or Key.PageDown)) return;
         // While typing, letters and the left/right arrows belong to the text box.
@@ -114,16 +122,29 @@ public partial class MainWindow
             Hints.SetKeyboard(false); // back to controller buttons in the hints
             Handle(action);
         }
+        WatchRightStickPress(); // Home: Favorites or collections
         ScrollWithRightStick();
     }
 
     private void Handle(NavAction action)
     {
+        if (_powerLeaving)
+        {
+            // Restarting, shutting down or locking. A button pressed with SquareDeck in front after a lock: it's unlocked.
+            if (LockIsOver && IsActive) BackFromLock();
+            return;
+        }
+        if (_boot != null)
+        {
+            _boot.Skip(); // any button skips the startup animation (Home shows as soon as it's ready)
+            return;
+        }
         if (_bootVideo != null)
         {
             EndBootVideo(); // any button skips the boot video
             return;
         }
+        DrawAfterWakePress();
         if (WakeFromScreensaver()) return; // the press that wakes the screen does nothing else
         if (PointerMode.GetActive(this)) PointerMode.SetActive(this, false); // the controller or keys: no hover looks
 
@@ -595,6 +616,7 @@ public partial class MainWindow
                 // suspended game's tile, to close it. (These were on View, which opens quick settings.)
                 if (selected is { IsRunning: true }) _ = QuitFromHomeAsync(selected.Actual); // the real game, not the Continue tile
                 else if (selected != null && QuickResume.IsSuspended(selected.Actual.Key)) _ = CloseSuspendedAsync(selected);
+                else if (LeaveCollection()) { } // from a collection's games to the collections
                 // With a game running, B goes back to it; otherwise it leaves Favorites / Apps.
                 // (ReturnToGame only ever switches to it; it never starts a game that has closed.)
                 else if (AllGames.FirstOrDefault(g => g.IsRunning) is { } runningGame) ReturnToGame(runningGame);
@@ -820,7 +842,7 @@ public partial class MainWindow
         e.Handled = true; // no mouse click made from this tap as well
         _tileWasSelected = false;
         item.IsSelected = true;
-        if (_touchWasSelected || g.IsActionTile) _ = ActivateAsync(g);
+        if (_touchWasSelected || g.OpensPage) _ = ActivateAsync(g);
     }
 
     private void Tile_RightClick(object sender, MouseButtonEventArgs e)
@@ -901,6 +923,12 @@ public partial class MainWindow
     private void Favorites_Click(object sender, RoutedEventArgs e)
     {
         SetButtonIndex(-1);
+        if (_favoritesSwitched && _mode == HomeView.Favorites)
+        {
+            _favoritesSwitched = false; // just switched with the right stick: A goes up into the row, not back to Home
+            UpdateHomeHints();
+            return;
+        }
         SetMode(_mode == HomeView.Favorites ? HomeView.Games : HomeView.Favorites);
     }
 
@@ -929,11 +957,11 @@ public partial class MainWindow
         Push(menu);
         switch (await menu.Result)
         {
-            case 0: Power.Lock(); break;
+            case 0: await LockAsync(); break;                  // each with its own animation first
             case 1: await SleepAsync(); break;                 // 10.7.0: with the sleep animation
             case 2: await SleepAsync(hibernate: true); break;
-            case 3: Power.Restart(); break;   // confirmed on the button itself
-            case 4: Power.ShutDown(); break;
+            case 3: await RestartOrShutDownAsync(restart: true); break;   // confirmed on the button itself
+            case 4: await RestartOrShutDownAsync(restart: false); break;
             case 5: await ExitToDesktopAsync(); break;
         }
     }
@@ -963,11 +991,16 @@ public partial class MainWindow
     private (string Name, int Percent)? _phones;
 
     /// <summary>Refreshes the Wi-Fi and Bluetooth icons in the top bar.</summary>
+    private bool _readingConnections;
+
     private async void UpdateConnections()
     {
+        if (_readingConnections) return; // the last time hasn't been answered yet
+        _readingConnections = true;
         ConnectionStatus status;
         try { status = await NetworkService.GetStatusAsync(); }
         catch (Exception) { return; }
+        finally { _readingConnections = false; }
 
         WifiButton.Visibility = status.WifiOn ? Visibility.Visible : Visibility.Collapsed;
         // Signal strength when connected; a dimmed icon when Wi-Fi is on but not connected.

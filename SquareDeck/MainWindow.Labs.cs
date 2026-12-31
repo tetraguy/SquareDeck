@@ -44,6 +44,10 @@ public partial class MainWindow
     private void InitLabs()
     {
         Labs.Init(Settings);
+        // The covers' shape again, now that everything about the layout is settled (a feature switched on just now
+        // by an update can change which layout is in use).
+        UiStyles.Select(Settings.UiStyle);
+        UiStyles.ApplyOverrides(Settings);
         Net.Init(); // 9.2.7: knows whether the internet is there before the first request
         // 9.0.30: Experimental > UI layout is known only now (the home screen was first laid out just before this).
         if (UiLayouts.Active) ApplyUiStyle();
@@ -134,7 +138,7 @@ public partial class MainWindow
     /// <summary>Once a minute: the background parts of the experimental features.</summary>
     private async Task LabsTickAsync()
     {
-        if (_labsBusy) return;
+        if (_labsBusy || WokeWithin(10)) return;
         _labsBusy = true;
         try
         {

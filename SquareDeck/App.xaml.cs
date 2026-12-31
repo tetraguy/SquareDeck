@@ -31,6 +31,8 @@ public partial class App : Application
     {
         // Touch: Windows' modern pointer input instead of the old tablet stack, for quicker, smoother touch scrolling.
         AppContext.SetSwitch("Switch.System.Windows.Input.Stylus.EnablePointerSupport", true);
+        // Handhelds with Modern Standby can wake with WPF still believing there's no screen: it then draws nothing at all.
+        AppContext.SetSwitch("Switch.System.Windows.Media.ShouldRenderEvenWhenNoDisplayDevicesAreAvailable", true);
     }
 
     /// <summary>Closes other SquareDeck processes older than this one; true if any were closed.</summary>
@@ -164,6 +166,13 @@ public partial class App : Application
             Environment.Exit(0);
             return;
         }
+        // Left in sign-in by an earlier version (it answered the buttons with SquareDeck closed): taken out, and nothing opens.
+        if (e.Args.Contains(SquareDeck.Services.ButtonHelper.Argument))
+        {
+            SquareDeck.Services.ButtonHelper.Forget();
+            Environment.Exit(0);
+            return;
+        }
         // 9.4.2: no tooltips anywhere (the little white boxes repeating a tile's name). ToolTip is still read as a
         // button's name in places (Home's footer hints), so only showing it is stopped.
         EventManager.RegisterClassHandler(typeof(FrameworkElement), FrameworkElement.ToolTipOpeningEvent,
@@ -236,18 +245,23 @@ public partial class App : Application
         };
 
         base.OnStartup(e);
+        SquareDeck.Services.Perf.CapFrameRate(SquareDeck.Services.StartupLoads.ReadSettings()); // must happen before any animation exists
+        // The startup animation first, in a window of its own, while the launcher is made behind it.
+        if (!background) BootShow.Start(SquareDeck.Services.StartupLoads.ReadSettings());
         // The squaredeck: link (the Game Bar widget's "Start SquareDeck"), registered at every start, so it points at
         // this copy even after SquareDeck moves, and whether or not the widget connection is on.
         SquareDeck.Services.WidgetBridge.RegisterProtocol();
-        SquareDeck.Services.Perf.CapFrameRate(SquareDeck.Services.StartupLoads.ReadSettings()); // must happen before any animation exists
         var window = new MainWindow();
         MainWindow = window;
+        BootShow.Note("launcher made");
         window.Show();
         // Minimized straight after showing (WPF refuses to show a maximized window without activating it).
         if (background)
             window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => window.WindowState = WindowState.Minimized));
         // Started by Game Bar's Library button: the Library opens once the launcher has settled.
         else if (StartRequest == "library") window.GameBarGo("library", fresh: true);
+        // Nothing of SquareDeck stays running once it's closed: the background copy an earlier version could start goes.
+        _ = Task.Run(SquareDeck.Services.ButtonHelper.Forget);
     }
 
     protected override void OnExit(ExitEventArgs e)

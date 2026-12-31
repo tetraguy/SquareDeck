@@ -304,7 +304,7 @@ public static class Loc
 
     private static void OnTextLoaded(object sender, RoutedEventArgs e)
     {
-        if (sender is not TextBlock tb) return;
+        if (Quiet || sender is not TextBlock tb) return;
         Translate(tb);
         if (tb.GetValue(DoneProperty) is not "hooked")
         {
@@ -323,6 +323,9 @@ public static class Loc
     }
 
     [ThreadStatic] private static bool _busy;
+
+    /// <summary>Set on a thread whose windows have nothing to translate (the startup animation's).</summary>
+    [ThreadStatic] internal static bool Quiet;
 
     private static void OnTextChanged(object? sender, EventArgs e)
     {

@@ -33,11 +33,24 @@ public sealed class Settings
 
     /// <summary>"preset:N" for a built-in picture, or the path of a custom image.</summary>
     public string Avatar { get; set; } = "preset:0";
+    /// <summary>Its shape on Home: an id from AvatarShapes.All.</summary>
+    public string AvatarShape { get; set; } = "round";
 
     /// <summary>Blurred artwork of the highlighted game behind the home row. On to start with, the Switch style included (10.8.3).</summary>
     public bool HeroBackgrounds { get; set; } = true;
     /// <summary>10.8.3: the Switch style got the artwork behind Home switched on once (it used to start without it).</summary>
     public bool HeroOnSwitch1083 { get; set; }
+    /// <summary>"Customize the hero artwork" (HeroLook): the choices below are used instead of the style's or layout's own look.</summary>
+    public bool HeroCustom { get; set; }
+    public string HeroShape { get; set; } = "banner";   // an id from HeroLook.Shapes: its aspect ratio
+    public int HeroSize { get; set; } = 100;            // percent of the largest that shape can be
+    public string HeroSpot { get; set; } = "top";       // where it sits (HeroLook.Spots)
+    public string HeroPart { get; set; } = "middle";    // which part of the picture is kept: left, middle or right
+    public string HeroFade { get; set; } = "bottom";    // which edges fade out (HeroLook.Fades)
+    public int HeroFadeSize { get; set; } = 30;         // how far in, percent
+    public int HeroCorners { get; set; }                // corner radius
+    public int HeroSoftness { get; set; } = -1;         // blur (-1: the style's)
+    public int HeroStrength { get; set; } = -1;         // percent (-1: the style's)
     /// <summary>10.6.2: the artwork behind Home slowly zooms in, as in Steam Big Picture. Off to start with.</summary>
     public bool HeroZoom { get; set; }
 
@@ -275,6 +288,8 @@ public sealed class Settings
 
     /// <summary>Large "Continue playing" tile at the start of the home row.</summary>
     public bool ContinueTile { get; set; } = true;
+    /// <summary>Home's Favorites button shows your collections instead (the right stick pressed in switches).</summary>
+    public bool HomeCollections { get; set; }
     /// <summary>9.0.35: games show their logo (SteamGridDB) in place of their name wherever the name is big (Settings > Themes).</summary>
     public bool GameLogos { get; set; }
 
@@ -308,6 +323,14 @@ public sealed class Settings
     public string QuickMenuSide { get; set; } = "left";
     /// <summary>9.0.21: the quick menu takes the focus (and so the controller) from the game while it's open.</summary>
     public bool QuickMenuFocus { get; set; } = true;
+    /// <summary>10.9.7: the quick menu pauses the game while it's open (not games with anti-cheat).</summary>
+    public bool QuickMenuPause { get; set; }
+    /// <summary>10.9.9: the quick menu plays its sounds as you move around in it.</summary>
+    public bool QuickMenuSounds { get; set; } = true;
+    /// <summary>10.9.9: the quick menu vibrates the controller as you move around in it.</summary>
+    public bool QuickMenuVibration { get; set; } = true;
+    /// <summary>The quick menu's Spotify tab, after Device.</summary>
+    public bool QuickMenuSpotify { get; set; } = true;
     /// <summary>No longer used (10.6.2: View on Home always opens quick settings; B on the running game's tile quits or suspends it); kept so saved settings still read.</summary>
     public bool HomeViewQuick { get; set; } = true;
 
@@ -441,6 +464,8 @@ public sealed class Settings
 
     /// <summary>Windows' home app before SquareDeck took over, given back when it's switched off.</summary>
     public string PreviousHomeApp { get; set; } = "";
+    /// <summary>Windows' "DeviceForm" before SquareDeck set this device up for Xbox mode (-1: there was none; null: SquareDeck didn't).</summary>
+    public int? DeviceFormBefore { get; set; }
 
     /// <summary>The pages LB / RB flip through, in order (ids from MainWindow.CyclePages).</summary>
     public List<string> PageOrder { get; set; } = new();
@@ -498,6 +523,10 @@ public sealed class Settings
     public string ExitStyle { get; set; } = "logo";
     /// <summary>10.7.0: the animation before the device sleeps (MainWindow.SleepAnimations; "off" for none).</summary>
     public string SleepAnimation { get; set; } = "crt";
+    /// <summary>The animation before a restart or shut down (MainWindow.PowerAnimations; "off" for none).</summary>
+    public string PowerAnimation { get; set; } = "blend";
+    /// <summary>Your lock screen picture comes down over SquareDeck before the PC locks.</summary>
+    public bool LockAnimation { get; set; } = true;
     /// <summary>10.7.0: what the Ally's stick lights do while an update downloads (LightFx.UpdateEffects; "off" for nothing).</summary>
     public string UpdateLightFx { get; set; } = "progress";
     /// <summary>10.7.0: adaptive hibernation (Services/AdaptiveHibernate.cs): off by default, it changes a Windows power setting.</summary>
@@ -562,7 +591,23 @@ public sealed class Settings
     /// <summary>Auto TDP remembers, per game, the lowest power that held the frame rate, and starts there next time (8.5.49, off).</summary>
     public bool AutoTdpLearn { get; set; }
     /// <summary>Game lights: while a game runs, the lights use its game profile's effect (its cover's colors by default).</summary>
-    public bool AllyGameLights { get; set; } = true;
+    public bool AllyGameLights { get; set; } // off to start with (it used to start on)
+    /// <summary>Game lights were switched off once, when off became the default.</summary>
+    public bool GameLightsOff1087 { get; set; }
+    /// <summary>When a game closes, SquareDeck comes back to the front (also when the game's store launcher took it).</summary>
+    public bool FocusAfterGame { get; set; } = true;
+    /// <summary>Stuck game detector: a running game with no window for two minutes is offered to be closed. Off to start with.</summary>
+    public bool StuckGameDetector { get; set; }
+    /// <summary>Flash the Ally's lights when a notification pops up (a download finished, an achievement). Off to start with.</summary>
+    public bool AllyNotifyFlash { get; set; }
+    /// <summary>Haptic patterns: an error, a notification and a low battery each feel different (with vibration on).</summary>
+    public bool HapticPatterns { get; set; } = true;
+    /// <summary>The companion speaks up about a low battery, a full charge and finished downloads.</summary>
+    public bool CompanionReminders { get; set; } = true;
+    /// <summary>Your own line for the greeting by the profile picture at startup; empty for the usual one.</summary>
+    public string BootMessage { get; set; } = "";
+    /// <summary>The tour was offered after first-time setup (it's offered once).</summary>
+    public bool TourOffered { get; set; }
     /// <summary>The lights go off while a game is running, and come back after.</summary>
     public bool AllyLightsOffPlaying { get; set; }
     /// <summary>The lights' power states have been chosen here (otherwise Armoury Crate SE's stay).</summary>
@@ -672,6 +717,17 @@ public sealed class Settings
     public bool RumbleOnNotifications { get; set; } = true; // a short buzz when a notification pops up
     public bool RumbleOnButtons { get; set; } = true;       // A taps, B thuds, on every page
     public bool RumbleInSettings { get; set; } = true;      // a light tick moving from row to row in Settings
+    /// <summary>Extra frames between the game's own, made on the AMD NPU by Ally FrameGen (FrameGen.cs), in every game unless its profile says otherwise.</summary>
+    public bool FrameGen { get; set; }
+    /// <summary>How many: an id from FrameGen.Modes.</summary>
+    public string FrameGenMode { get; set; } = "2x";
+    /// <summary>Ally FrameGen's own counter (the game's frames and what's shown) and its frame time graph.</summary>
+    public bool FrameGenCounter { get; set; } = true;
+    public bool FrameGenGraph { get; set; }
+    /// <summary>When a newer Ally FrameGen was last looked for, the last one a notification told you about, and one you chose to skip.</summary>
+    public DateTime LastFrameGenCheck { get; set; }
+    public string FrameGenTold { get; set; } = "";
+    public string FrameGenSkipped { get; set; } = "";
     public bool PerformanceBoost { get; set; }              // free memory before a game starts, with an animation
     public string BoostAnimation { get; set; } = "switch2"; // switch2, rings, warp, gauge, orbit, shockwave… or random
     public bool BoostRumble { get; set; } = true;           // the animation's vibration pattern
@@ -752,8 +808,10 @@ public sealed class Settings
     /// <summary>Fade-out animation when leaving with "Exit SquareDeck".</summary>
     public bool ExitAnimation { get; set; } = true;
 
-    /// <summary>Startup animation: "logo", "tiles", "sweep", "rings", "typed", "zoom" or "random".</summary>
-    public string BootAnimation { get; set; } = "logo";
+    /// <summary>Startup animation: an id from MainWindow.BootAnimations. "deck" (Square deck) unless another is picked.</summary>
+    public string BootAnimation { get; set; } = "deck";
+    /// <summary>Square deck has taken over from Logo pop, the one everybody had before (once; picking Logo pop again keeps it).</summary>
+    public bool BootDeckDefault { get; set; }
 
     /// <summary>Controller buttons that summon the launcher / in-game menu: "default", "guide", "view+menu", "l3+r3", "lb+rb+view".</summary>
     public string SummonCombo { get; set; } = "default";
@@ -786,6 +844,10 @@ public sealed class Settings
     public int SaleAlertMin { get; set; } = 1;
     /// <summary>A notification on the day a wishlist game comes out.</summary>
     public bool ReleaseAlerts { get; set; } = true;
+    /// <summary>A notification when a game on the wishlist gets a free demo.</summary>
+    public bool DemoAlerts { get; set; } = true;
+    /// <summary>A sweeping sheen where a cover or store picture is still loading.</summary>
+    public bool LoadingSkeletons { get; set; } = true;
 
     /// <summary>Show the battery percentage next to the battery icon.</summary>
     public bool ShowBatteryPercent { get; set; } = true;
@@ -855,7 +917,12 @@ public sealed class Settings
                     s.LaunchChime ??= "rise";
                     s.BackupFolder ??= "";
                     s.BootVideo ??= "";
-                    s.BootAnimation ??= "logo";
+                    s.BootAnimation ??= "deck";
+                    if (!s.BootDeckDefault)
+                    {
+                        if (s.BootAnimation == "logo") s.BootAnimation = "deck";
+                        s.BootDeckDefault = true;
+                    }
                     s.SummonCombo ??= "default";
                     s.SummonKey ??= "none";
                     s.MainDisplay ??= "";
@@ -1056,6 +1123,7 @@ public sealed class Settings
                     if (s.BrowserZoom < 50 || s.BrowserZoom > 300) s.BrowserZoom = 125;
                     s.ExitStyle ??= "logo";
                     s.SleepAnimation ??= "crt";
+                    s.PowerAnimation ??= "blend";
                     s.UpdateLightFx ??= "progress";
                     s.AspectRatio ??= "16:9";
                     s.SetupDone ??= true;                                   // an existing user: don't run first-time setup
@@ -1073,6 +1141,13 @@ public sealed class Settings
                     {
                         if (s.RumbleStrength == 60) s.RumbleStrength = 20;
                         s.Rumble1081 = true;
+                    }
+                    // "Game lights while playing" is off by default now: switched off once (it can be turned back on,
+                    // and that sticks). An effect chosen in a game's own profile is still used either way.
+                    if (!s.GameLightsOff1087)
+                    {
+                        s.AllyGameLights = false;
+                        s.GameLightsOff1087 = true;
                     }
                     s.LaunchChimeFile ??= "";
                     s.SoundSet ??= "classic";
@@ -1094,7 +1169,8 @@ public sealed class Settings
         {
             // Corrupt settings file: fall back to defaults.
         }
-        return new Settings { ThemeMode = "system", SetupDone = false, RumbleStrength = 20, Rumble917 = true, Rumble1081 = true };
+        return new Settings { ThemeMode = "system", SetupDone = false, RumbleStrength = 20, Rumble917 = true, Rumble1081 = true, GameLightsOff1087 = true,
+                              InGameMenu = "squaredeck" }; // nothing to install; setup offers the Game Bar widget instead
     }
 
     public void Save()

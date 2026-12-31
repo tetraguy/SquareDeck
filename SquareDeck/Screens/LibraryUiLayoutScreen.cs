@@ -8,7 +8,7 @@ namespace SquareDeck.Screens;
 
 /// <summary>
 /// 10.6.1: Settings > Themes > Library UI layout. Every library design as a card with a small drawing of it: Default
-/// (the library SquareDeck has always had), Big Picture and Desktop. A picks one.
+/// (the library SquareDeck has always had), Big Picture, Desktop and Blades. A picks one.
 /// </summary>
 public sealed class LibraryUiLayoutScreen : ListScreen
 {
@@ -141,6 +141,8 @@ public sealed class LibraryUiLayoutScreen : ListScreen
                 for (int i = 0; i < 3; i++) Box(159, 103 + i * 4.5, 26, 2.5, faint, 1, null, 0.7);
                 Footer(8);
                 break;
+
+            case "blades": BladeArt.Sketch(c, W, H, library: true, Gradient); break;
 
             case "bigpicture":
                 Head(); Tabs(12, 20);

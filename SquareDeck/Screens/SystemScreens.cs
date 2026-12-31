@@ -83,6 +83,13 @@ public sealed class HomeAppScreen : ListScreen
                       : "None";
         AddRow("Home app now", status, "\uE7FC");
 
+        // A ROG Ally Windows doesn't know as a gaming handheld: this comes first.
+        if (HomeApp.DeviceNeedsSetup)
+            AddRow("Set up Xbox mode on this device", "Not set up", "\uE7BA", click: async () => { await SetUpDeviceAsync(Host, restart: true); Rebuild(); },
+                subtitle: "Xbox mode isn't completely set up here. SquareDeck can't be its home app until it is");
+        else if (HomeApp.DeviceSetUpByUs(s))
+            AddRow("Xbox mode on this device", "Set up", "\uE73E", click: () => _ = UndoDeviceAsync(), subtitle: "Set up by SquareDeck. Press to put it back as it was");
+
         if (supported && files)
         {
             AddRow("Use SquareDeck as the Xbox mode home app", on ? "On" : "Off", "\uE80F", click: () => _ = SetAsync(!on),
@@ -119,6 +126,7 @@ public sealed class HomeAppScreen : ListScreen
     private async Task SetAsync(bool on)
     {
         var s = Host.Settings;
+        if (on && HomeApp.DeviceNeedsSetup && !await SetUpDeviceAsync(Host, restart: false)) { Rebuild(); return; }
         if (on && !HomeApp.DeveloperMode)
         {
             if (await Host.AskAsync("Turn on Developer Mode first",
@@ -134,41 +142,14 @@ public sealed class HomeAppScreen : ListScreen
         try
         {
             bool picked = true;
-            if (on)
-            {
-                var package = await Task.Run(() => HomeApp.RegisterAsync());
-                s.HomeAppOn = true;
-                s.Save();
-                picked = await HomeApp.MakeHomeAppAsync(package, s);
-                // SquareDeck replaces AnyFSE's job: stop AnyFSE from also starting it.
-                if (AnyFse.IsInstalled() && AnyFse.LaunchesUs()) AnyFse.UseUs(false);
-            }
-            else
-            {
-                await HomeApp.RestoreHomeAppAsync(s);
-                await Task.Run(HomeApp.UnregisterAsync);
-                s.HomeAppOn = false;
-            }
-            s.Save();
+            if (on) picked = await HomeApp.TurnOnAsync(s);
+            else await HomeApp.TurnOffAsync(s);
             _busy = null;
             await CheckAsync();
-            if (on && !picked)
+            if (on)
             {
-                // Registered, but Windows wouldn't let SquareDeck pick itself: one step in Windows' own settings.
-                if (await Host.AskAsync("One step left: pick SquareDeck in Windows",
-                        "SquareDeck is registered, but Windows only lets its own settings change the home app on this device. " +
-                        "In Settings > Gaming > Xbox mode, under \"Choose home app\", select SquareDeck.",
-                        "Open Xbox mode settings", "Later") == 0)
-                    ProcessUtil.Open(HomeApp.WindowsSettingsPage);
-                return;
-            }
-            if (on && !HomeApp.StartsAtSignIn &&
-                await Host.AskAsync("SquareDeck is the Xbox mode home app",
-                    "Xbox mode now opens SquareDeck, and the Home button in Game Bar brings it back. Also start Xbox mode " +
-                    "(and so SquareDeck) when Windows starts?", "Yes, at startup", "Not now") == 0)
-            {
-                HomeApp.StartsAtSignIn = true;
-                Rebuild();
+                await AskNextAsync(Host, picked);
+                if (Host.IsTop(this)) Rebuild();
             }
         }
         catch (Exception ex)
@@ -177,6 +158,58 @@ public sealed class HomeAppScreen : ListScreen
             Rebuild();
             await Host.AskAsync(on ? "Couldn't make SquareDeck the home app" : "Couldn't remove the registration", ex.Message, "OK");
         }
+    }
+
+    /// <summary>
+    /// Says that Xbox mode isn't completely set up on this ROG Ally, and sets it up if you say so. Used here, when
+    /// SquareDeck is made the home app, and in first-time setup. True when it's set up.
+    /// </summary>
+    internal static async Task<bool> SetUpDeviceAsync(MainWindow host, bool restart)
+    {
+        if (!HomeApp.DeviceNeedsSetup) return true;
+        if (await host.AskAsync("Xbox mode isn't completely set up",
+                "Windows doesn't know this device as a gaming handheld yet. To have SquareDeck as the Xbox mode home app, the system needs to be configured first.\n\n" +
+                "SquareDeck can do it now: it changes one Windows setting, and Windows asks for administrator permission. " +
+                "Or do it later in Settings > System and tools > Xbox mode home app.",
+                "Yes, set it up", "Do it later") != 0) return false;
+        try { await host.RunBusyAsync("Setting up Xbox mode…", () => HomeApp.SetUpDeviceAsync(host.Settings)); }
+        catch (Exception ex)
+        {
+            await host.AskAsync("Xbox mode wasn't set up", ex.Message, "OK");
+            return false;
+        }
+        const string done = "Windows now knows this device as a gaming handheld. Restart it for Xbox mode to pick this up.";
+        if (!restart) await host.AskAsync("Xbox mode is set up", done, "OK");
+        else if (await host.AskAsync("Xbox mode is set up", done, "Restart now", "Later") == 0) await host.RestartOrShutDownAsync(restart: true);
+        return true;
+    }
+
+    private async Task UndoDeviceAsync()
+    {
+        if (await Host.AskAsync("Put it back as it was?", "Windows no longer knows this device as a gaming handheld, and Xbox mode may stop working after a restart.", "Cancel", "Put it back") != 1) return;
+        try { await Host.RunBusyAsync("Putting it back…", () => HomeApp.UndoDeviceSetupAsync(Host.Settings)); }
+        catch (Exception ex) { await Host.AskAsync("Couldn't put it back", ex.Message, "OK"); }
+        Rebuild();
+    }
+
+    /// <summary>After it's turned on (here or in first-time setup): the step left in Windows, or starting in Xbox mode.</summary>
+    internal static async Task AskNextAsync(MainWindow host, bool picked)
+    {
+        if (!picked)
+        {
+            // Registered, but Windows wouldn't let SquareDeck pick itself: one step in Windows' own settings.
+            if (await host.AskAsync("One step left: pick SquareDeck in Windows",
+                    "SquareDeck is registered, but Windows only lets its own settings change the home app on this device. " +
+                    "In Settings > Gaming > Xbox mode, under \"Choose home app\", select SquareDeck.",
+                    "Open Xbox mode settings", "Later") == 0)
+                ProcessUtil.Open(HomeApp.WindowsSettingsPage);
+            return;
+        }
+        if (!HomeApp.StartsAtSignIn &&
+            await host.AskAsync("SquareDeck is the Xbox mode home app",
+                "Xbox mode now opens SquareDeck, and the Home button in Game Bar brings it back. Also start Xbox mode " +
+                "(and so SquareDeck) when Windows starts?", "Yes, at startup", "Not now") == 0)
+            HomeApp.StartsAtSignIn = true;
     }
 }
 

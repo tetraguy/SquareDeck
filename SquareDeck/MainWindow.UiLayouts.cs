@@ -35,10 +35,10 @@ public partial class MainWindow
     private bool UiActions => false;
 
     /// <summary>10.5.0: the Play / favorite / More buttons this layout shows under the game: "words" (Spotlight), "icons" or none.</summary>
-    private string UiActionsKind => _uiApplied == "spotlight" ? "words" : _uiApplied is "deckstation" or "desktop" || IsStageLayout(_uiApplied) || UiActions ? "icons" : "";
+    private string UiActionsKind => _uiApplied == "spotlight" ? "words" : _uiApplied is "deckstation" or "desktop" || (IsStageLayout(_uiApplied) && _uiApplied != "blades") || UiActions ? "icons" : "";
 
     /// <summary>10.5.0, Desktop and Magazine: the game's description and genres from its store page, under its details.</summary>
-    private bool UiStoreWords => _uiApplied is "desktop" or "magazine" or "marquee";
+    private bool UiStoreWords => _uiApplied is "desktop" or "magazine" or "marquee" or "blades";
 
     /// <summary>10.5.0, Desktop: Play, More and favorite sit above the covers (Up from the covers reaches them).</summary>
     private bool UiActionsAbove => _uiApplied is "desktop" or "magazine" or "cartridge";
@@ -132,6 +132,7 @@ public partial class MainWindow
         _uiPanel = new Border { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         _uiDecor = new Grid { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         foreach (var e in new FrameworkElement[] { _uiArt, _uiPanel, _uiDecor }) { Place(e, 0, 7); RootGrid.Children.Insert(behind++, e); }
+        _uiArtHolder = HoldArt(_uiArt); // shaped and faded by "Customize the hero artwork"
     }
 
     // ---------------------------------------------------------------- resources the layout changes, and gives back
@@ -208,6 +209,7 @@ public partial class MainWindow
         HideDeskParts();
         TopBarOverButtons(id is "spotlight" or "deckstation" or "katana" or "dashboard2" || IsStageLayout(id));
         if (_scrollName != null) _scrollName.Visibility = Visibility.Collapsed;
+        HideBigCaption();
         if (id != "katana") HideKatana();
         if (id != "dashboard2") HideDashboard();
         if (!IsStageLayout(id) || _stageFor != id) HideStage();
@@ -239,7 +241,7 @@ public partial class MainWindow
         ArrangeTopBar(id);
         // Spotlight has no "where you left off" banner: the row is made again when coming to it or leaving it.
         bool rowChanges = _mode == HomeView.Games && (((id == "spotlight") != (_uiApplied == "spotlight") && Settings.ContinueTile)
-                                                      || (id == "shelf") != (_uiApplied == "shelf")); // 10.6.0: Shelf shows fifteen games
+                                                      || (id is "shelf" or "blades") != (_uiApplied is "shelf" or "blades")); // 10.6.0: Shelf shows fifteen games (and Blades' list)
         _uiApplied = id;
         if (rowChanges) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(ApplyView));
         SpreadSelectedTile(); // DeckStation's larger cover; undone for the others
@@ -357,7 +359,7 @@ public partial class MainWindow
                 _ = ShowUiArtAsync();
                 break;
             }
-            case "wheel" or "magazine" or "timeline" or "marquee" or "shelf" or "cartridge" or "cascade":
+            case "wheel" or "magazine" or "timeline" or "marquee" or "shelf" or "cartridge" or "cascade" or "blades":
             {
                 // 10.5.0: the layouts that draw the games themselves (MainWindow.Stage.cs). The games row is
                 // hidden; the wallpaper stays behind, darkened so the words read. The top bar is Spotlight's.
@@ -379,6 +381,7 @@ public partial class MainWindow
                 StyleLogo.MaxWidth = 380;
                 switch (id)
                 {
+                    case "blades": ArrangeBlades(); break;
                     case "wheel":
                         Pin(StylePanel, 502, 486, HorizontalAlignment.Left, VerticalAlignment.Top);
                         StyleTitle.FontSize = 30;
@@ -633,8 +636,13 @@ public partial class MainWindow
 
                 // 10.6.1: the band is 10 taller and the buttons sit 10 higher in it, so the dot under the button of the view
                 // that's showing (it hangs below its button) clears the footer's line instead of sitting on it.
-                const double band = 66, left = 30; // the band under the covers: the name and the buttons
+                // The band also holds the highlighted game's name and playtime, over the buttons (MainWindow.BigPicture.cs).
+                const double left = 30;
                 double k = ScaleRow(0.8);
+                // Very large covers give way a little, so the row stays clear of the top bar.
+                double room = RootGrid.Height - 72 - 74 - BigPictureBand(k), wants = (270 + _rowPad.Bottom) * k;
+                if (room > 0 && wants > room) k = ScaleRow(0.8 * room / wants);
+                double band = BigPictureBand(k);
                 double rowH = (_rowPad.Top + 322 + _rowPad.Bottom) * k;
                 Pin(GameList, 0, 0, HorizontalAlignment.Stretch, VerticalAlignment.Bottom, 0, band);
                 _rowSide = Math.Max(0, left / k - 8 - s.TileGap); // the first cover starts at the left edge, under the label
@@ -647,17 +655,18 @@ public partial class MainWindow
                 StyleTitle.FontSize = 18;
                 StyleTitle.MaxHeight = 0; // its scrolling copy shows instead (a long name scrolls; it isn't cut off)
                 EnsureScrollingName();
-                // 10.6.3: no game name (or its line) in the bottom left corner in Big Picture: the covers say which game it is.
+                // 10.6.3: no game name (or its line) in the bottom left corner in Big Picture: it's under the highlighted cover.
                 _scrollName!.Visibility = Visibility.Collapsed;
                 StylePanel.Visibility = Visibility.Collapsed;
                 StyleInfo.FontSize = 12;
                 StyleInfo.Margin = new Thickness(1, 1, 0, 0);
-                Pin(ButtonRow, 0, 0, HorizontalAlignment.Center, VerticalAlignment.Bottom, 0, 16);
-                _uiNavScale = 0.62;
+                Pin(ButtonRow, 0, 0, HorizontalAlignment.Center, VerticalAlignment.Bottom, 0, BigButtonsBottom);
+                _uiNavScale = BigButtonsScale;
                 Pin(EmptyText, 0, 0, HorizontalAlignment.Center, VerticalAlignment.Bottom, 0, Math.Max(4, band + rowH / 2 - 34));
                 TopBar.Margin = new Thickness(left, 10, 22, 0);
                 TopBar.LayoutTransform = new ScaleTransform(0.78, 0.78);
                 KeepNameLeftOfButtons();
+                SyncBigCaption();
                 _ = ShowUiArtAsync();
                 break;
             }
@@ -707,6 +716,7 @@ public partial class MainWindow
         if (UiArtLayout) _ = ShowUiArtAsync();
         if (UiStoreWords) _ = ShowDeskDetailsAsync();
         StageSync();
+        if (_uiApplied == "bigpicture") SyncBigCaption();
         if (_uiApplied == "katana") KatanaSync();
         if (_uiApplied == "dashboard2") DashboardSync();
     }
@@ -1180,6 +1190,41 @@ public partial class MainWindow
 
     private string? _uiArtKey;
 
+    private ScaleTransform? _uiArtZoom;
+
+    /// <summary>
+    /// "Slowly zoom the hero background" for the Home layouts, which show the game's artwork sharp in their own picture
+    /// (not the blurred one behind the classic row, the only one the setting reached). Each time a game's artwork
+    /// arrives it starts at its normal size and drifts in by a tenth over 24 seconds, then rests. Where a layout keeps
+    /// the picture clear of a side panel it grows away from that edge, so it never slides under the panel.
+    /// </summary>
+    private void StartUiArtZoom()
+    {
+        if (_uiArt == null) return;
+        if (!Settings.HeroZoom || Perf.Active || Theme.ReduceMotion)
+        {
+            if (_uiArtZoom == null) return;
+            _uiArtZoom.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            _uiArtZoom.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _uiArtZoom.ScaleX = _uiArtZoom.ScaleY = 1;
+            return;
+        }
+        if (_uiArtZoom == null || !ReferenceEquals(_uiArt.RenderTransform, _uiArtZoom))
+        {
+            _uiArtZoom = new ScaleTransform(1, 1);
+            _uiArt.RenderTransform = _uiArtZoom;
+        }
+        var m = _uiArt.Margin;
+        _uiArt.RenderTransformOrigin = new Point(m.Left > 0 ? 0 : m.Right > 0 ? 1 : 0.5, m.Top > 0 ? 0 : m.Bottom > 0 ? 1 : 0.5);
+        var drift = new System.Windows.Media.Animation.DoubleAnimation(1.0, 1.10, TimeSpan.FromSeconds(24))
+        {
+            EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+        };
+        System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(drift, 30); // a slow drift doesn't need more
+        _uiArtZoom.BeginAnimation(ScaleTransform.ScaleXProperty, drift);
+        _uiArtZoom.BeginAnimation(ScaleTransform.ScaleYProperty, drift);
+    }
+
     private async Task ShowUiArtAsync()
     {
         if (_uiArt == null || GameList.SelectedItem is not Game item) return;
@@ -1187,8 +1232,12 @@ public partial class MainWindow
         if (key == _uiArtKey && _uiArt.Source != null) return;
         _uiArtKey = key;
         var picture = await UiArtAsync(item);
+        double soft = HeroLook.Blur(Settings, 0);
+        if (soft > 0 && !Perf.Active && picture is { IsFrozen: true })
+            picture = await Task.Run(() => (ImageSource?)ImageLoader.Blurred(picture, soft)) ?? picture;
         if (_uiArtKey != key || !UiArtLayout) return;
         _uiArt.Source = picture;
+        StartUiArtZoom();
         if (!Perf.Active && !Theme.ReduceMotion)
             _uiArt.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(320)));
     }
@@ -1205,6 +1254,7 @@ public partial class MainWindow
         string id = UiId;
         bool onGames = _buttonIndex < 0;
 
+        if (id == "blades" && onGames) return BladesNav(action, viewButton);
         if (id is "wheel" or "marquee" && onGames)
         {
             // The list goes up and down. Above its first name are the round buttons, under its last the footer;

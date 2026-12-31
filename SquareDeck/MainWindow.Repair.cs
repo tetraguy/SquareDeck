@@ -104,6 +104,7 @@ public partial class MainWindow
         // Undo what lives outside SquareDeck's folders, so nothing points at it afterwards.
         try { if (Startup.ReplacesDesktop) Startup.ReplacesDesktop = false; } catch (Exception) { }
         try { if (Startup.RunAtSignIn) Startup.RunAtSignIn = false; } catch (Exception) { }
+        ButtonHelper.Forget();
         try { if (Settings.ToastsSuppressed) DoNotDisturb.Set(false); } catch (Exception) { }
         try { QuickResume.ThawAll(); } catch (Exception) { } // 10.0.1: suspended games carry on; nothing could resume them after
         UnregisterSummonKey();

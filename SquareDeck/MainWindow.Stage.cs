@@ -39,7 +39,7 @@ public partial class MainWindow
     private int _stageAt = -1;
     private string _stageFor = "";
 
-    private static bool IsStageLayout(string id) => id is "wheel" or "magazine" or "timeline" or "marquee" or "shelf" or "cartridge" or "cascade";
+    private static bool IsStageLayout(string id) => id is "wheel" or "magazine" or "timeline" or "marquee" or "shelf" or "cartridge" or "cascade" or "blades";
 
     // Parts of one layout or another.
     private ImageBrush? _stagePicture;      // Wheel's and Cartridge's artwork, Magazine's cover
@@ -72,6 +72,8 @@ public partial class MainWindow
         _stagePicture = null;
         _stageFrame = null;
         _stageCount = null;
+        _bladeSheets = null;
+        _bladeTitle = null;
         _stageAt = -1;
         _stageFor = "";
         _stageArtKey = null;
@@ -92,12 +94,18 @@ public partial class MainWindow
     private void BuildStage(string id)
     {
         EnsureStage();
-        if (_stageFor == id) { _stage!.Visibility = Visibility.Visible; return; }
+        if (_stageFor == id)
+        {
+            _stage!.Visibility = Visibility.Visible;
+            if (id == "blades") DrawHomeBlades(false); // another style or highlight color: the sheets take it on
+            return;
+        }
         HideStage();
         _stageFor = id;
         _stage!.Visibility = Visibility.Visible;
         switch (id)
         {
+            case "blades": BuildBlades(); break;
             case "wheel":
             {
                 // A mark beside the highlighted name, and the game's artwork to the right.
@@ -187,6 +195,11 @@ public partial class MainWindow
         string id = _uiApplied;
         if (!IsStageLayout(id) || _stage == null || _stageFor != id) return;
         int count = _view.Count, selected = GameList.SelectedIndex;
+        if (id == "blades")
+        {
+            DrawHomeBlades(true);
+            if (selected >= 0) ScrollBlades(selected, count);
+        }
         if (count == 0 || selected < 0)
         {
             foreach (var old in _stageTiles.Values) _stage.Children.Remove(old.Root);
@@ -200,7 +213,7 @@ public partial class MainWindow
         bool move = animate && _stageAt >= 0 && Math.Abs(selected - _stageAt) <= 4 && !Theme.ReduceMotion && !Perf.Active;
         var (before, after) = id switch
         {
-            "wheel" => (4, 4), "magazine" => (3, 8), "marquee" => (3, 3), "shelf" => (5, 20),
+            "wheel" => (4, 4), "magazine" => (3, 8), "marquee" => (3, 3), "shelf" => (5, 20), "blades" => (BladeRows, BladeRows),
             "cartridge" => (5, 5), "cascade" => (2, 10), _ => (2, 9)
         };
         int from = Math.Max(0, selected - before), to = Math.Min(count - 1, selected + after);
@@ -230,7 +243,7 @@ public partial class MainWindow
         if (_stageCount != null) _stageCount.Text = $"{selected + 1:00}  /  {count:00}";
         if (id == "magazine" && _stagePicture != null)
             BindingOperations.SetBinding(_stagePicture, ImageBrush.ImageSourceProperty, new Binding(nameof(Game.TileImage)) { Source = now, Mode = BindingMode.OneWay });
-        if (id is "wheel" or "cartridge") _ = ShowWheelArtAsync();
+        if (id is "wheel" or "cartridge" or "blades") _ = ShowWheelArtAsync();
     }
 
     private void PlaceStageTile(string id, StageTile tile, int index, int selected, bool animate)
@@ -240,6 +253,14 @@ public partial class MainWindow
         int z = 100;
         switch (id)
         {
+            case "blades":
+            {
+                int slot = index - _bladeFirst;
+                left = BladeListLeft;
+                top = BladeListTop + slot * BladeRowTall;
+                see = slot is >= 0 and < BladeRows ? 1 : 0;
+                break;
+            }
             case "wheel":
             {
                 // The names above and below get smaller and fainter; the fifth away is gone.
@@ -383,6 +404,7 @@ public partial class MainWindow
         var tile = new StageTile { Item = item };
         switch (id)
         {
+            case "blades": tile.Root = BladeRow(item, tile); break;
             case "wheel":
             {
                 // The game's logo (its name until the logo has loaded, and for a game or page that has none).
@@ -540,9 +562,9 @@ public partial class MainWindow
         try
         {
             await Task.Delay(140);
-            if (_stageArtKey != key || _uiApplied is not ("wheel" or "cartridge") || _stagePicture == null) return;
+            if (_stageArtKey != key || _uiApplied is not ("wheel" or "cartridge" or "blades") || _stagePicture == null) return;
             var picture = await UiArtAsync(item);
-            if (_stageArtKey != key || _uiApplied is not ("wheel" or "cartridge") || _stagePicture == null) return;
+            if (_stageArtKey != key || _uiApplied is not ("wheel" or "cartridge" or "blades") || _stagePicture == null) return;
             _stagePicture.ImageSource = picture;
             if (!Theme.ReduceMotion && !Perf.Active && _stageFrame is Border { Child: UIElement inner })
                 inner.BeginAnimation(OpacityProperty, new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(300)));

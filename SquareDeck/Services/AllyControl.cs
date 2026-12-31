@@ -484,11 +484,13 @@ public static class AllyControl
     /// both sticks and a flash, "download" a green double pulse (a download, install or update has finished). Only with
     /// "Lights react" on, and while SquareDeck has the lights (not "leave as it is", off, or dark while idle).
     /// </summary>
-    public static void React(string kind)
+    public static void React(string kind, bool notification = false)
     {
         var s = _settings;
-        if (s == null || !IsAlly || !s.AllyLightReactions || s.AllyLights is "" or "off" || _idleDark || _lowFlash) return;
-        if (_playing && s.AllyLightsOffPlaying && !s.AllyGameLights && _runningProfile?.Lights == null) return; // kept dark while playing
+        // A notification's flash has its own switch ("Flash the lights for notifications", off to start with).
+        bool wanted = notification ? s?.AllyNotifyFlash == true : s?.AllyLightReactions == true;
+        if (s == null || !IsAlly || !wanted || s.AllyLights is "" or "off" || _idleDark || _lowFlash) return;
+        if (_playing && s.AllyLightsOffPlaying && !AutoGameLights(s) && _runningProfile?.Lights == null) return; // kept dark while playing
         if (Interlocked.Exchange(ref _reacting, 1) == 1) return;
         LightLog("react:" + kind, "lights reacting (Settings > Lights react to achievements and downloads)");
         _ = Task.Run(async () =>
@@ -548,6 +550,13 @@ public static class AllyControl
         return Color.FromRgb(r, g, 0);
     }
 
+    /// <summary>
+    /// "Game lights while playing" is on and has something to do: not when the everyday effect is Ambilight, which
+    /// already takes its colors from the game on screen. An effect chosen in a game's own profile is separate, and
+    /// still used.
+    /// </summary>
+    public static bool AutoGameLights(Settings s) => s.AllyGameLights && s.AllyLights != "ambilight";
+
     /// <summary>Applies the light setting. Repeated identical requests are skipped unless forced.</summary>
     public static void ApplyLights(bool force = false) => _ = ApplyLightsAsync(force);
 
@@ -573,7 +582,9 @@ public static class AllyControl
         // Game lights: while a game runs, its profile's effect (its own colors by default).
         // 9.2.5: a light effect chosen in the game's own profile is used even with "Game lights while playing" off (that
         // switch is for the automatic cover color; it used to make a profile's own choice do nothing).
-        bool gameLights = _playing && _running != null && (s.AllyGameLights || _runningProfile?.Lights != null);
+        // With Ambilight as the everyday effect, the automatic cover color stands down: the sticks follow the screen
+        // while you play, which is the point of Ambilight (the cover color used to take over the moment a game started).
+        bool gameLights = _playing && _running != null && (AutoGameLights(s) || _runningProfile?.Lights != null);
         if (gameLights)
         {
             var p = _runningProfile;
@@ -992,7 +1003,9 @@ public static class AllyControl
         return Math.Min(sincePad, other);
     }
 
-    private static void IdleTick()
+    private static bool _idleAsking;
+
+    private static async void IdleTick()
     {
         var s = _settings;
         if (s != null && s.AllyLightSyncScreen && s.AllyLights is not ("" or "off"))
@@ -1003,7 +1016,14 @@ public static class AllyControl
             ApplyLights(); // only writes to the controller when the level has changed
         }
         // Only over an effect SquareDeck set ("leave as it is" has no brightness to come back to).
-        bool want = s != null && s.AllyLightBatteryIdleOff && s.AllyLights is not ("" or "off") && !Battery.IsPluggedIn() && IdleSeconds() >= 60;
+        bool want = s != null && s.AllyLightBatteryIdleOff && s.AllyLights is not ("" or "off") && !Battery.IsPluggedIn();
+        if (want)
+        {
+            if (_idleAsking) return;
+            _idleAsking = true;
+            try { want = await Task.Run(IdleSeconds) >= 60; } // off the window's thread: controllers answer slowly after sleep
+            finally { _idleAsking = false; }
+        }
         if (want == _idleDark) return;
         _idleDark = want;
         ApplyLights(force: true); // dark now, or back the moment you touch it

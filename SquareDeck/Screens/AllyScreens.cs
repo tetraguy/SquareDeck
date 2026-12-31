@@ -194,11 +194,14 @@ public sealed class AllyControlScreen : ListScreen
                 subtitle: "The thumbstick lights dim and brighten with the screen, instead of the brightness above");
             AddRow("Off while playing", OnOff(s.AllyLightsOffPlaying), "\uE7FC",
                 click: () => Save(() => s.AllyLightsOffPlaying = !s.AllyLightsOffPlaying, () => AllyControl.ApplyLights(force: true)),
-                subtitle: s.AllyGameLights ? "Game lights are on, so they win: turn those off to use this" : "Saves a little battery and keeps them out of your eyes; they come back when the game closes");
+                subtitle: AllyControl.AutoGameLights(s) ? "Game lights are on, so they win: turn those off to use this" : "Saves a little battery and keeps them out of your eyes; they come back when the game closes");
         }
         AddRow("Game lights while playing", OnOff(s.AllyGameLights), "\uE7FC",
             click: () => Save(() => s.AllyGameLights = !s.AllyGameLights, () => AllyControl.ApplyLights(force: true)),
-            subtitle: "While a game runs, the lights take its colors from its cover, or the effect chosen in its game profile");
+            subtitle: s.AllyLights == "ambilight" ? "Ambilight is your effect, so the lights follow the screen while you play; this is for the other effects" : "While a game runs, the lights take its colors from its cover, or the effect chosen in its game profile");
+        AddRow("Flash the lights for notifications", OnOff(s.AllyNotifyFlash), "\uEA8F",
+            click: () => Save(() => s.AllyNotifyFlash = !s.AllyNotifyFlash),
+            subtitle: "A short flash when a notification pops up: a download finishing, an achievement");
         AddRow("Pulse red when the battery is low", OnOff(s.AllyLowBatteryFlash), "\uEBA0",
             click: () => Save(() => s.AllyLowBatteryFlash = !s.AllyLowBatteryFlash, () => AllyControl.ApplyLights(force: true)),
             subtitle: "At 15% or less, over whatever the lights are doing, until you plug in");

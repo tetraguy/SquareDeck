@@ -46,6 +46,8 @@ public static class UiLayouts
         new("timeline", "Timeline", "Tall covers hung on a line by when you last played them: today, yesterday, last week. The highlighted one is first and larger, with its name and Play under the line", "", ""),
         // 10.5.0
         new("katana", "Katana", "Every game is a slanted blade. The highlighted one is open, with its artwork and its logo; the games after it are thin blades beside it, each with its logo along it. Moving along slides the next blade in over it. The buttons are small, at the top in the middle", "", ""),
+        // Curved sheets (MainWindow.Blades.cs), after a console menu of the 2000s: the arrangement only.
+        new("blades", "Blades", "Favorites, Games, Apps and the Game library as curved sheets stacked at the sides, with their names up the edges: left and right turn them. The open one has its games in a list, with the highlighted game's artwork, details and description beside it", "", ""),
         // 10.5.0
         new("deckstation", "DeckStation", "A row of small square covers under the top bar, the highlighted one larger with its name beside it. The game's artwork fills the screen, with its logo, details and Play at the bottom left. The buttons sit in the top bar beside your picture", "", ""),
     };
@@ -53,7 +55,7 @@ public static class UiLayouts
     // (10.5.0: Desktop is added to the list just above.)
 
     /// <summary>10.5.0: DeckStation's covers are squares unless you've chosen a shape yourself (Settings > Game art).</summary>
-    public static bool SquareByDefault => Current is "deckstation" or "cartridge";
+    public static bool SquareByDefault => Current is "deckstation" or "cartridge" or "blades";
 
     /// <summary>10.5.0: Big Picture's covers are tall grids unless you've chosen a shape yourself (Settings > Game art).</summary>
     public static bool TallByDefault => Current is "bigpicture" or "spotlight" or "desktop" or "dashboard2" or "timeline" or "magazine" or "shelf" or "cascade";
@@ -154,6 +156,7 @@ public static class UiLayouts
         ("default", "Default", "The library you know: the sections down the left, the games in a grid and the highlighted game's card on the right"),
         ("bigpicture", "Big Picture", "Sections as tabs, two rows of tall covers, and the highlighted game's name and Play along the bottom"),
         ("desktop", "Desktop", "The sections down a sidebar with their counts, and a grid of covers with their names beside it"),
+        ("blades", "Blades", "Every section a curved sheet stacked at the sides, the open one with its games in a list and the highlighted game's artwork, description and Play beside it"),
     };
 
     /// <summary>The library design in use: the one picked (Default to start with, and for anyone who had a removed one).</summary>

@@ -221,7 +221,8 @@ public static class TdpControl
         {
             // Sleep can put the firmware's own limit back.
             var ui = System.Windows.Application.Current?.Dispatcher;
-            if (e.Mode == PowerModes.Resume && Ready) ui?.BeginInvoke(new Action(() => { _cpuApplied = null; _ = ApplyAsync(quiet: true); }));
+            // A few seconds later: this starts several programs, just when the device has the most to do.
+            if (e.Mode == PowerModes.Resume && Ready) ui?.BeginInvoke(new Action(async () => { await Task.Delay(4000); _cpuApplied = null; _ = ApplyAsync(quiet: true); }));
             else if (e.Mode == PowerModes.StatusChange) ui?.BeginInvoke(new Action(CheckPower)); // charger plugged in or out
         };
         UpdateReapplyTimer();
@@ -254,17 +255,21 @@ public static class TdpControl
         }
     }
 
-    public static bool EffectiveBoost => GameProfile?.CpuBoost ?? _settings!.CpuBoost;
+    /// <summary>CPU boost and Windows' power mode from a preset picked in the in-game menu or the widget, until the game closes or "Back to usual".</summary>
+    public static bool? SessionBoost { get; set; }
+    private static string? _sessionMode;
+
+    public static bool EffectiveBoost => SessionBoost ?? (Battery.IsPluggedIn() ? GameProfile?.CpuBoostPlugged : null) ?? GameProfile?.CpuBoost ?? _settings!.CpuBoost;
     public static int EffectiveMaxCpu => GameProfile is { MaxCpu: > 0 } g ? g.MaxCpu : _settings!.MaxCpu;
     /// <summary>The share of cores in use: the running game's own, or the everyday one.</summary>
     public static int EffectiveCores => GameProfile is { CpuCores: > 0 } g ? g.CpuCores : _settings!.CpuCores;
-    public static string EffectivePowerMode => GameProfile?.PowerMode ?? _settings!.WindowsPowerMode;
+    public static string EffectivePowerMode => _sessionMode ?? (Battery.IsPluggedIn() ? GameProfile?.PowerModePlugged : null) ?? GameProfile?.PowerMode ?? _settings!.WindowsPowerMode;
 
     /// <summary>A game started (its profile, may be null) or closed (null).</summary>
     public static void SetGame(GameProfile? profile)
     {
         GameProfile = profile;
-        if (profile == null) SessionWatts = null;
+        if (profile == null) DropSession();
         if (Ready) _ = ApplyAsync(quiet: true);
     }
 
@@ -276,10 +281,22 @@ public static class TdpControl
         Debounce.Start();
     }
 
+    /// <summary>One of the five presets for now: its limit, CPU boost and power mode.</summary>
+    public static void SetSessionPreset(PowerPreset preset)
+    {
+        (SessionBoost, _sessionMode) = (preset.Boost, preset.PowerMode);
+        SetSessionWatts(preset.Watts);
+    }
+
+    /// <summary>The preset in effect, or null when the limit or CPU boost is something else.</summary>
+    public static PowerPreset? CurrentPreset => Chip is { } c ? PowerPresets.For(c).FirstOrDefault(p => p.Watts == EffectiveWatts && p.Boost == EffectiveBoost) : null;
+
+    private static void DropSession() => (SessionWatts, SessionBoost, _sessionMode) = (null, null, null);
+
     /// <summary>Drops the quick menu's (or the Game Bar widget's) limit: back to the game's profile or your usual one.</summary>
     public static void ClearSession()
     {
-        SessionWatts = null;
+        DropSession();
         if (Ready) _ = ApplyAsync(quiet: true);
         Changed?.Invoke();
     }
@@ -287,7 +304,9 @@ public static class TdpControl
     /// <summary>Called every few seconds: "plugged in" limits follow the charger.</summary>
     public static void CheckPower()
     {
-        if (!Ready || (_settings!.TdpPluggedWatts <= 0 && GameProfile is not { TdpPluggedWatts: > 0 })) return;
+        if (!Ready) return;
+        bool own = GameProfile is { } g && (g.TdpPluggedWatts > 0 || g.CpuBoostPlugged != null || g.PowerModePlugged != null);
+        if (_settings!.TdpPluggedWatts <= 0 && !own && ModeBefore.IsEmpty) return;
         bool plugged = Battery.IsPluggedIn();
         if (_lastPluggedIn == plugged) return;
         _lastPluggedIn = plugged;
@@ -305,7 +324,9 @@ public static class TdpControl
         {
             var s = _settings;
             int watts = s.TdpEnabled ? EffectiveWatts : 0;
-            ApplyPowerMode(EffectivePowerMode);
+            string? powerMode = EffectivePowerMode;
+            bool forGame = _sessionMode != null || GameProfile is { } playing && (playing.PowerMode ?? playing.PowerModePlugged) != null, plugged = Battery.IsPluggedIn();
+            await Task.Run(() => ApplyPowerMode(powerMode, forGame, plugged));
 
             string method = Method;
             if (method == "asus")
@@ -485,8 +506,24 @@ public static class TdpControl
     [DllImport("powrprof.dll")] private static extern uint PowerSetActiveOverlayScheme(Guid scheme);
 
     /// <summary>The "Power mode" slider in Windows Settings (it works while the Balanced plan is active).</summary>
-    private static void ApplyPowerMode(string? mode)
+    [DllImport("powrprof.dll")] private static extern uint PowerGetActualOverlayScheme(out Guid scheme);
+
+    /// <summary>
+    /// Windows' own power mode from before a game's profile changed it, by "plugged in" (Windows keeps one for each).
+    /// Put back when the game is done, unless Settings has a mode of its own.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<bool, Guid> ModeBefore = new();
+
+    private static void ApplyPowerMode(string? mode, bool forGame, bool plugged)
     {
+        if (string.IsNullOrEmpty(mode))
+        {
+            if (ModeBefore.TryRemove(plugged, out var before)) try { PowerSetActiveOverlayScheme(before); } catch (Exception) { }
+            return;
+        }
+        if (!forGame) ModeBefore.TryRemove(plugged, out _);
+        else if (string.IsNullOrEmpty(_settings?.WindowsPowerMode) && !ModeBefore.ContainsKey(plugged))
+            try { if (PowerGetActualOverlayScheme(out var now) == 0) ModeBefore[plugged] = now; } catch (Exception) { }
         Guid? scheme = mode switch
         {
             "efficiency" => new Guid("961cc777-2547-4f9d-8174-7d86181b8a7a"),

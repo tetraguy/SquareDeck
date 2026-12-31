@@ -50,6 +50,7 @@ public partial class MainWindow
             _animatedGame.AnimatedCover = null;
             _animatedGame = null;
         }
+        ApplyHeroLook(); // its shape, place and fades
         if (Settings.HeroBackgrounds) _ = ShowHeroAsync((GameList.SelectedItem as Game)?.Actual);
         else ClearHero();
         RefreshUiArt(); // 10.8.1: the layouts with artwork behind everything follow the same switch
@@ -178,10 +179,12 @@ public partial class MainWindow
     /// <summary>The built-in startup animations, by the name saved in settings.</summary>
     public static readonly (string Id, string Name)[] BootAnimations = new (string Id, string Name)[]
     {
+        ("deck", "Square deck"), ("tunnel", "Square tunnel"), ("forge", "Steel forge"), // the first is the usual one
         ("logo", "Logo pop"), ("tiles", "Falling tiles"), ("sweep", "Color sweep"), ("rings", "Ripples"),
         ("typed", "Typed name"), ("zoom", "Zoom through"),
         ("glitch", "Glitch"), ("assemble", "Pixel assemble"), ("neon", "Neon sign"), ("liquid", "Liquid fill"), ("orbit", "Orbit"),
         ("blinds", "Blinds"), ("burst", "Particle burst"), ("hologram", "Hologram scan"), ("flip", "Card flip"), ("aurora", "Aurora"),
+        ("trace", "Light trace"), ("cube", "Cube spin"), ("combo", "Button combo"), ("tv", "Old TV"), ("stars", "Constellation"),
         // 10.1.0: a video (Intros\ArmouryCrateOriginal.mp4). Only offered where the file is: it's ASUS's own, so it
         // isn't in the public repo or the releases.
         ("armoury", "Armoury Crate Original"),
@@ -205,7 +208,7 @@ public partial class MainWindow
     }
 
     /// <summary>10.6.3: how long a finished startup animation stays before Home shows.</summary>
-    private const int IntroHoldMs = 1000;
+    internal const int IntroHoldMs = 1000;
 
     /// <summary>A short animation and chime over the home screen while it loads.</summary>
     private void PlayIntro()
@@ -217,6 +220,22 @@ public partial class MainWindow
         HoldMusicForStartup(); // the menu music starts once the startup sound has finished
         if (Theme.ReduceMotion) return; // chime only
 
+        var cover = BuildIntro(Settings.BootAnimation, out int total);
+        IntroLayer.Children.Add(cover);
+
+        // 10.6.3: the finished animation stays for a second before Home shows (it used to fade away while the last of it
+        // was still playing, with Home already coming through).
+        var fade = new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(450)) { BeginTime = TimeSpan.FromMilliseconds(total + IntroHoldMs) };
+        fade.Completed += (_, _) => IntroLayer.Children.Remove(cover);
+        cover.BeginAnimation(OpacityProperty, fade);
+    }
+
+    /// <summary>
+    /// A built-in startup animation, already playing, and how long it takes. It belongs to no window, so the startup
+    /// animation's own window (BootShow.cs) can show it from another thread.
+    /// </summary>
+    internal static Grid BuildIntro(string style, out int total)
+    {
         static System.Windows.Media.Animation.DoubleAnimation Anim(double from, double to, int ms, int delayMs = 0,
             System.Windows.Media.Animation.IEasingFunction? ease = null) =>
             new(from, to, TimeSpan.FromMilliseconds(ms)) { BeginTime = TimeSpan.FromMilliseconds(delayMs), EasingFunction = ease };
@@ -238,14 +257,13 @@ public partial class MainWindow
         cover.SetResourceReference(Panel.BackgroundProperty, "BgBrush");
         var center = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
-        string style = Settings.BootAnimation;
         if (style == "random")
         {
             var choices = BootAnimations.Where(b => b.Id is not ("random" or "armoury")).ToArray();
             style = choices[Random.Shared.Next(choices.Length)].Id;
         }
 
-        int total = 1500; // when the cover starts to fade
+        total = 1500; // when the cover starts to fade
         if (style == "armoury") style = "logo"; // its video isn't here (or motion is reduced)
         if (style == "look") style = "logo"; // "From the look" (6.12 to 6.14): the looks it belonged to are gone
         if (PlayMoreIntro(style, cover, center, ref total)) style = "";
@@ -390,13 +408,7 @@ public partial class MainWindow
         }
 
         cover.Children.Add(center);
-        IntroLayer.Children.Add(cover);
-
-        // 10.6.3: the finished animation stays for a second before Home shows (it used to fade away while the last of it
-        // was still playing, with Home already coming through).
-        var fade = Anim(1, 0, 450, total + IntroHoldMs);
-        fade.Completed += (_, _) => IntroLayer.Children.Remove(cover);
-        cover.BeginAnimation(OpacityProperty, fade);
+        return cover;
     }
 
     // ---------------------------------------------------------------- hero background
@@ -431,17 +443,18 @@ public partial class MainWindow
         try
         {
             var style = UiStyles.Current;
+            double blur = HeroLook.Blur(Settings, style.HeroBlur);
             (image, soft, pageSoft) = await Task.Run(async () =>
             {
                 using var client = new SteamGridDbClient(Settings.SteamGridDbApiKey);
                 var path = await client.GetHeroAsync(game, ct);
                 // Blurred styles only need a small decode; styles that show it sharp need the full width.
                 // Performance mode loads blurred styles' artwork tiny instead of blurring it.
-                int width = style.HeroBlur < 10 ? 1600 : Perf.Active ? 64 : 480;
+                int width = blur < 10 ? 1600 : Perf.Active ? 64 : 480;
                 var picture = path == null ? null : ImageLoader.FromFile(path, width);
                 if (picture == null || Perf.Active) return (picture, (ImageSource?)null, (ImageSource?)null);
                 // Blurred here, once, rather than live by the graphics card on every frame (see ImageLoader.Blurred).
-                ImageSource? home = style.HeroBlur >= 10 ? ImageLoader.Blurred(picture, style.HeroBlur) : null;
+                ImageSource? home = blur >= 10 ? ImageLoader.Blurred(picture, blur) : null;
                 ImageSource? page = style.PageHero ? ImageLoader.Blurred(picture, style.Glass ? 50 : 36) : null;
                 return (picture, home, page);
             }, ct);
@@ -461,12 +474,12 @@ public partial class MainWindow
         HeroImage.Source = soft ?? image;
         _heroPreBlurred = soft != null;
         // Already blurred: no live blur on top (styles with only a slight blur keep the live one).
-        HeroImage.Effect = soft != null ? null : UiStyles.Current.HeroBlur > 0 && !Perf.Active ? HeroBlur : null;
+        HeroImage.Effect = soft != null ? null : HeroLook.Blur(Settings, UiStyles.Current.HeroBlur) > 0 && !Perf.Active ? HeroBlur : null;
         UpdateLayerCaches();
         Theme.CurrentHero = image;
         Theme.CurrentHeroSoft = pageSoft;
         HeroImage.BeginAnimation(OpacityProperty,
-            new System.Windows.Media.Animation.DoubleAnimation(0, UiStyles.Current.HeroOpacity, TimeSpan.FromMilliseconds(450)));
+            new System.Windows.Media.Animation.DoubleAnimation(0, HeroLook.Strength(Settings, UiStyles.Current.HeroOpacity), TimeSpan.FromMilliseconds(450)));
         StartHeroZoom();
     }
 
@@ -480,6 +493,7 @@ public partial class MainWindow
     /// </summary>
     internal void StartHeroZoom()
     {
+        StartUiArtZoom(); // the Home layouts' own artwork (it used to be left out, so the setting did nothing there)
         if (_heroHost == null) return;
         if (!Settings.HeroZoom || Perf.Active)
         {
@@ -504,7 +518,13 @@ public partial class MainWindow
         _heroZoom.BeginAnimation(ScaleTransform.ScaleYProperty, drift);
     }
 
-    public void ApplyAvatar() => AvatarButton.Content = Avatars.Build(Settings.Avatar, 58);
+    /// <summary>Your picture in the top bar, in the shape chosen for Home (the button is as wide as the shape).</summary>
+    public void ApplyAvatar()
+    {
+        var face = AvatarShapes.Build(Settings.Avatar, 58, Settings.AvatarShape);
+        AvatarButton.Width = Math.Max(48, face.Width) + 12;
+        AvatarButton.Content = face;
+    }
 
     private void ToggleFullscreen()
     {
@@ -542,8 +562,10 @@ public partial class MainWindow
         BatteryButton.Visibility = battery == null ? Visibility.Collapsed : Visibility.Visible;
         if (battery != null)
         {
-            BatteryText.Text = battery + "%";
             bool pluggedIn = Battery.IsPluggedIn();
+            // While charging: about how long until it's full (or at the charge limit), beside the percentage.
+            var charging = pluggedIn && Settings.ShowBatteryPercent ? Charging.Now(Settings.AllyChargeLimit) : null;
+            BatteryText.Text = battery + "%" + (charging is { UntilFull: { } untilFull } ? " \u00B7 " + Charging.Short(untilFull) : "");
             BatteryIcon.Text = Battery.Glyph(battery.Value, pluggedIn); // shows the charging bolt
             CheckBattery(battery.Value, pluggedIn);
         }

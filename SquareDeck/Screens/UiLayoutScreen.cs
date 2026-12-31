@@ -126,6 +126,10 @@ public sealed class UiLayoutScreen : ListScreen
                 Buttons(132, 82, 8, 7, 4);
                 Art(14, 92, 20, 20, 3, true); for (int i = 1; i < 8; i++) Art(14 + i * 24, 94, 18, 18);
                 break;
+            case "blades":
+                Status(); Buttons(22, 11, 8, 7, 3.5);
+                BladeArt.Sketch(c, W, H, library: false, Gradient);
+                break;
             case "wheel":
                 Status(); Buttons(22, 11, 8, 7, 3.5);
                 for (int i = 0; i < 7; i++)

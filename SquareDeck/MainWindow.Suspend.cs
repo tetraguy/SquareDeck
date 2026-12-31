@@ -36,10 +36,17 @@ public partial class MainWindow
                 if (int.TryParse(part, out int pid)) Resume(pid);
             Labs.Put("suspended", "");
         }
+        // 10.9.7: the same for a game the quick menu had paused.
+        if (Labs.Get("menupaused") is { Length: > 0 } menuLeft)
+        {
+            foreach (var part in menuLeft.Split(','))
+                if (int.TryParse(part, out int pid)) Resume(pid);
+            Labs.Put("menupaused", "");
+        }
         _suspendDelay.Tick += (_, _) => { _suspendDelay.Stop(); _ = SuspendGameAsync(); };
         Activated += (_, _) => { if (Settings.SuspendGames && _suspended.Count == 0) _suspendDelay.Start(); };
         Deactivated += (_, _) => { _suspendDelay.Stop(); ResumeGame(); };
-        Closed += (_, _) => { _suspendDelay.Stop(); ResumeGame(); };
+        Closed += (_, _) => { _suspendDelay.Stop(); ResumeGame(); QuickMenuUnpause(); };
     }
 
     private async Task SuspendGameAsync()

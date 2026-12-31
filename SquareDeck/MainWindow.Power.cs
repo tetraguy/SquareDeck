@@ -85,6 +85,7 @@ public partial class MainWindow
                 Settings.Save();
             });
         _heroHost = WrapInCache(HeroImage);
+        HoldHeroArt();
         _wallpaperHost = WrapInCache(WallpaperLayer);
     }
 

@@ -49,6 +49,10 @@ public sealed partial class SettingsScreen
             AddRow("Splash animation", launchName, "\uE768", click: ChooseLaunchAnimation,
                 subtitle: LaunchSplashScreen.Styles.Length + " to choose from, from Classic to Sunrise. A game's own profile can pick its own");
         }
+        AddRow("Come back to the front when a game closes", OnOff(s.FocusAfterGame), "\uE8A7", click: () => Toggle(() => s.FocusAfterGame = !s.FocusAfterGame),
+            subtitle: "SquareDeck returns with the controller on Home, also when the game's store launcher pops up instead");
+        AddRow("Stuck game detector", OnOff(s.StuckGameDetector), "\uE9F9", click: () => Toggle(() => s.StuckGameDetector = !s.StuckGameDetector),
+            subtitle: "Offers to close a game that's still running but has had no window for two minutes");
         AddFeature("switchboot");
         if (Labs.On("switchboot")) AddFeature("switchbootplus", "Logo and loading line on the Switch boot");
         AddFeature("zoneexit");
@@ -142,7 +146,18 @@ public sealed partial class SettingsScreen
         AddRow("Re-download cover art", glyph: "\uE896", click: Redownload);
         int hidden = Host.HiddenCount;
         if (hidden > 0)
-            AddRow("Restore removed games", hidden.ToString(), "\uE7A7", click: () => { Host.RestoreHidden(); Rebuild(); });
+            AddRow("Hidden games", hidden.ToString(), "\uE7A7", click: async () =>
+            {
+                // Each by name, so one can come back without the rest (it was all or nothing).
+                var games = Host.HiddenGames();
+                var names = new List<string> { "Bring them all back" };
+                names.AddRange(games.Select(g => g.Name));
+                int pick = await Host.AskAsync("Hidden games", "Games you removed from Home and the library. They're still installed. Choose one to bring it back.", names.ToArray());
+                if (pick == 0) Host.RestoreHidden();
+                else if (pick > 0 && pick <= games.Count) Host.Unhide(games[pick - 1]);
+                else return;
+                if (Host.IsTop(this)) Rebuild();
+            }, subtitle: "Hide a game from its Options (Remove from library); bring it back here");
         AddRow("Show games from other stores", OnOff(s.OtherStores), "\uE7BF", click: () =>
         {
             Toggle(() => s.OtherStores = !s.OtherStores);

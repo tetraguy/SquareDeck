@@ -24,6 +24,7 @@ public sealed partial class LayoutLibraryScreen
 
     private void DrawTiles(int first)
     {
+        if (Blades) { DrawBladeRows(first); return; }
         var (cols, rows) = GridOf;
         for (int i = first; i < Math.Min(_list.Count, first + cols * rows); i++)
         {
@@ -37,6 +38,7 @@ public sealed partial class LayoutLibraryScreen
     /// <summary>The highlight ring, and the highlighted game's name, facts and Play along the bottom.</summary>
     private void DrawInfo(Game g, int first)
     {
+        if (Blades) { DrawBladeInfo(g, first); return; }
         var (x, y, w, h) = Spot(_at - first);
         if (_zone == "games") Ring(_info, x, y, w, h, 6); // elsewhere, the highlight is on the sections or the buttons
         if (_id == "desktop") Put(_info, NameLine(g, 960, 22), 276, 578);

@@ -82,8 +82,8 @@ public partial class MainWindow
             var guid = Marshal.PtrToStructure<Guid>(lParam);
             if (guid != ConsoleDisplayState) return IntPtr.Zero;
             int state = Marshal.ReadInt32(lParam, 20); // 0 off, 1 on, 2 dimmed
-            if (state == 0) CompanionNapStart();
-            else if (state == 1) { CompanionNapResumed(); if (_sleepCoverLimit != null) EndSleepCover(); } // 10.7.0: awake again: the sleep animation's black goes
+            if (state == 0) { _displayWasOff = true; PutVideoAwayForSleep(); CompanionNapStart(); }
+            else if (state == 1) { if (_displayWasOff) { _displayWasOff = false; OnWoke(); } CompanionNapResumed(); if (_sleepCoverLimit != null) EndSleepCover(); } // 10.7.0: awake again: the sleep animation's black goes
         }
         catch (Exception) { }
         return IntPtr.Zero;

@@ -22,15 +22,28 @@ public static class DeviceSensors
     private static IntPtr _query, _zone;
     private static bool _pdhTried;
 
+    // Windows' counters must not be read from two threads at once: it can crash the whole app, with nothing in crash.log
+    // (HardwareMonitor and PowerMeter have a lock for the same reason). This one is shared by the widget, the session
+    // log, the health check and My Device, each on a thread of its own. Whoever comes second gets the last reading.
+    private static readonly object ZoneGate = new();
+    private static int? _lastZone;
+
     private static int? ThermalZone()
+    {
+        if (!Monitor.TryEnter(ZoneGate)) return _lastZone;
+        try { return _lastZone = ThermalZoneLocked(); }
+        finally { Monitor.Exit(ZoneGate); }
+    }
+
+    private static int? ThermalZoneLocked()
     {
         try
         {
             if (!_pdhTried)
             {
                 _pdhTried = true;
-                if (PdhOpenQuery(null, IntPtr.Zero, out _query) == 0 &&
-                    PdhAddEnglishCounter(_query, @"\Thermal Zone Information(*)\Temperature", IntPtr.Zero, out _zone) != 0) _zone = IntPtr.Zero;
+                if (PdhOpenQuery(null, IntPtr.Zero, out _query) != 0) { _query = _zone = IntPtr.Zero; return null; }
+                if (PdhAddEnglishCounter(_query, @"\Thermal Zone Information(*)\Temperature", IntPtr.Zero, out _zone) != 0) _zone = IntPtr.Zero;
                 PdhCollectQueryData(_query);
             }
             if (_zone == IntPtr.Zero) return null;
@@ -102,17 +115,21 @@ public static class DeviceSensors
     private static void Note(int? percent, bool plugged)
     {
         if (percent == null) return;
-        if (plugged) { History.Clear(); return; }
-        if (History.Count == 0 || History[^1].Percent != percent || (DateTime.UtcNow - History[^1].At).TotalMinutes > 2)
-            History.Add((DateTime.UtcNow, percent.Value));
-        if (History.Count > 400) History.RemoveAt(0);
+        lock (History) // read and written from the same several threads
+        {
+            if (plugged) { History.Clear(); return; }
+            if (History.Count == 0 || History[^1].Percent != percent || (DateTime.UtcNow - History[^1].At).TotalMinutes > 2)
+                History.Add((DateTime.UtcNow, percent.Value));
+            if (History.Count > 400) History.RemoveAt(0);
+        }
     }
 
     /// <summary>Percent an hour over the last half hour on battery, once there's enough to tell (null before).</summary>
     public static double? DrainPerHour()
     {
         var since = DateTime.UtcNow.AddMinutes(-30);
-        var recent = History.Where(h => h.At >= since).ToList();
+        List<(DateTime At, int Percent)> recent;
+        lock (History) recent = History.Where(h => h.At >= since).ToList();
         if (recent.Count < 2) return null;
         double hours = (recent[^1].At - recent[0].At).TotalHours;
         int dropped = recent[0].Percent - recent[^1].Percent;

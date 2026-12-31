@@ -76,7 +76,7 @@ public sealed partial class SettingsScreen : ListScreen
         ["home"] = new[] { ("home", (string[]?)new[] { "Home row and buttons", "Buttons under the games" }), ("look", new[] { "Artwork" }), ("home", new[] { "Covers and companion" }),
                            ("look", new[] { "Home touches" }), ("home", new[] { "Animations", "Screen saver", "Starting and closing" }) },
         ["sound"] = new[] { ("sound", (string[]?)null) },
-        ["gaming"] = new[] { ("games", (string[]?)new[] { "Launching games", "While playing" }), ("power", new[] { "Performance Boost", "Performance overlay" }), ("games", new[] { "Cloud gaming" }) },
+        ["gaming"] = new[] { ("games", (string[]?)new[] { "Launching games", "While playing" }), ("power", new[] { "Performance Boost", "NPU frame generation", "Game profiles", "Performance overlay" }), ("games", new[] { "Cloud gaming" }) },
         ["library"] = new[] { ("games", (string[]?)new[] { "Your library", "Wishlist and releases", "Game pages", "Store accounts", "Achievements, play time and captures", "Library and store features", "Pages and services", "Service keys" }) },
         ["controller"] = new[] { ("controller", (string[]?)new[] { "Buttons", "Vibration and testing", "Typing", "Handheld buttons" }) },
         ["ingame"] = new[] { ("controller", (string[]?)new[] { "Summon", "In-game menu", "Xbox Game Bar widget" }) },
@@ -108,13 +108,18 @@ public sealed partial class SettingsScreen : ListScreen
     private readonly System.Windows.Threading.DispatcherTimer _switchSoon = new() { Interval = TimeSpan.FromMilliseconds(110) };
     private string? _pendingCategory;
 
-    /// <summary>Every settings page and row, for Search: its name, subtitle, page, and how to open it there.</summary>
-    internal static List<SearchSetting> BuildIndex(MainWindow host)
+    /// <summary>
+    /// Every settings page and row, for Search: its name, subtitle, page, and how to open it there. A page has to be built to
+    /// know its rows, so each page is a step of its own: built all at once they held Search shut for seconds.
+    /// </summary>
+    internal static List<Action<List<SearchSetting>>> IndexSteps(MainWindow host)
     {
-        var list = new List<SearchSetting>();
+        var steps = new List<Action<List<SearchSetting>>>();
         foreach (var c in VisibleCategories)
         {
             var cat = c;
+            steps.Add(list =>
+            {
             list.Add(new SearchSetting(cat.Name, cat.About, "Settings", cat.Glyph, () => new SettingsScreen(cat.Id)));
             try
             {
@@ -126,9 +131,10 @@ public sealed partial class SettingsScreen : ListScreen
                 }
             }
             catch (Exception) { }
+            });
         }
-        AddAllyIndex(host, list);
-        return list;
+        AddAllySteps(host, steps);
+        return steps;
     }
 
     public SettingsScreen() : this((string?)null) { }
@@ -761,6 +767,19 @@ public sealed partial class SettingsScreen : ListScreen
         windows.Click += (_, _) => ProcessUtil.Open("ms-settings:");
         windows.Margin = new Thickness(0, 4, 0, 0);
         Rows.Children.Add(windows);
+        var tour = Ui.Row("Take the tour", null, "\uE7BE", subtitle: "Seven short cards on where things are: Home, the library, the widget, Settings and power");
+        tour.Click += (_, _) => _ = Host.RunTourAsync();
+        tour.Margin = new Thickness(0, 4, 0, 0);
+        Rows.Children.Add(tour);
+        var feedback = Ui.Row("Send feedback", null, "\uED15", subtitle: "Report a problem or suggest an idea on GitHub, with your version and device filled in");
+        feedback.Click += async (_, _) =>
+        {
+            int pick = await Host.AskAsync("Send feedback", "Both open in your browser on SquareDeck's GitHub page. A GitHub account is needed to post.", "Report a problem", "Suggest an idea", "Cancel");
+            if (pick == 0) Host.Push(new BugReportScreen());
+            else if (pick == 1) ProcessUtil.Open(Labs.IdeaUrl());
+        };
+        feedback.Margin = new Thickness(0, 4, 0, 0);
+        Rows.Children.Add(feedback);
         // 10.1.0: no Your play time row here any more (it's in the Game library, and under Settings > System).
         // 9.2.7: no My Device row here: it has its own section, listed just above Home.
         Rows.Children.Add(new Border { Height = 4 });

@@ -34,7 +34,7 @@ public partial class MainWindow
     public async Task OpenOptionsAsync(Game item)
     {
         item = item.Actual;
-        if (item.IsActionTile) return;
+        if (item.OpensPage) return;
         if (!item.IsInstalled)
         {
             await OfferInstallAsync(item);
@@ -281,6 +281,8 @@ public partial class MainWindow
         {
             Keyboard.ClearFocus();
             Focus();
+            // Collections may have been made, renamed, moved or removed meanwhile.
+            if (_mode == HomeView.Favorites && Settings.HomeCollections) ApplyView();
             return;
         }
 

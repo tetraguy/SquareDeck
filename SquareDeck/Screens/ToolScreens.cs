@@ -357,6 +357,7 @@ public sealed partial class GameProfileScreen : ListScreen
         var p = Host.Library.Find(_game.Key)?.Profile ?? new GameProfile();
         // 9.2.6: laid out like the game's details page: its card at the top, then the settings in groups.
         AddProfileCard(p);
+        AddPerformance(p); // five presets, on battery and plugged in
         AddInsight(p);
 
         AddHeader("Display");
@@ -381,12 +382,14 @@ public sealed partial class GameProfileScreen : ListScreen
                     : p.TdpWatts > 0 ? "Same as on battery (" + TdpControl.Clamp(p.TdpWatts) + " W)"
                     : "Default (" + TdpControl.Clamp(everydayPlugged) + " W)",
                 "\uEBB5", click: () => TdpChoice(plugged: true));
-            AddRow("CPU boost", p.CpuBoost switch { true => "On", false => "Off", _ => "Default" }, "\uE9F5", click: BoostChoice);
+            static string BoostName(bool? b) => b switch { true => "On", false => "Off", _ => "Default" };
+            AddRow("CPU boost", p.CpuBoostPlugged is { } pb && pb != p.CpuBoost ? Loc.F("{0}, plugged in: {1}", BoostName(p.CpuBoost), BoostName(pb)) : BoostName(p.CpuBoost), "\uE9F5", click: BoostChoice);
             AddRow("Maximum CPU speed", p.MaxCpu > 0 ? (p.MaxCpu >= 100 ? "No limit" : p.MaxCpu + "%") : "Default", "\uEC48", click: CpuChoice);
             AddRow("CPU cores in use", p.CpuCores > 0 ? (p.CpuCores >= 100 ? "All cores" : p.CpuCores + "% of the cores")
                     : "Default (" + (Host.Settings.CpuCores >= 100 ? "all" : Host.Settings.CpuCores + "%") + ")", "\uE964", click: CoresChoice,
                 subtitle: "Windows parks the rest while it runs. Half is plenty for older and indie games and saves battery");
-            AddRow("Windows power mode", p.PowerMode == null ? "Default" : TdpControl.PowerModeName(p.PowerMode), "\uE83F", click: PowerModeChoice);
+            string modeName = p.PowerMode == null ? "Default" : TdpControl.PowerModeName(p.PowerMode);
+            AddRow("Windows power mode", p.PowerModePlugged is { } pm && pm != p.PowerMode ? Loc.F("{0}, plugged in: {1}", modeName, TdpControl.PowerModeName(pm)) : modeName, "\uE83F", click: PowerModeChoice);
         }
         // The ROG Ally's lights while this game runs.
         if (AllyControl.IsAlly)
@@ -400,7 +403,7 @@ public sealed partial class GameProfileScreen : ListScreen
             };
             AddRow("Light effect while playing", effect, "\uE781", click: LightsChoice,
                 subtitle: p.Lights != null ? null
-                        : Host.Settings.AllyGameLights ? "The main color of the game's cover"
+                        : AllyControl.AutoGameLights(Host.Settings) ? "The main color of the game's cover"
                         : "Game lights are off in Settings > ROG Ally controls, so the lights stay as they are. Choose an effect here to use it for this game anyway");
             string mode = p.Lights ?? "game";
             if (LightFx.UsesColor(mode) && mode.Length > 0)
@@ -514,6 +517,7 @@ public sealed partial class GameProfileScreen : ListScreen
                 Saved();
             }, subtitle: p.WidgetQuick != null ? "While it runs, Edit in the widget's Quick card changes this game's tiles" : "Starts from your usual tiles; change them with Edit in the widget while the game runs");
         }
+        AddFrameGen(p);
         // AMD Adrenalin settings for this game (with Adrenaline Hook on, and AMD graphics).
         AddAmdGraphics(p);
         if (Host.Settings.ExperimentAdrenalineHook && AdrenalineHook.HasAmdGraphics) AddAmdSection(p);
@@ -529,6 +533,8 @@ public sealed partial class GameProfileScreen : ListScreen
             "random" => "Surprise me",
             var id => LaunchSplashScreen.Styles.FirstOrDefault(x => x.Id == id).Name ?? id
         };
+        AddRow("Performance Boost", p.PerformanceBoost switch { true => "On", false => "Off", _ => "Default (" + (Host.Settings.PerformanceBoost ? "On" : "Off") + ")" }, "\uE945", click: PerformanceBoostChoice,
+            subtitle: "Frees memory before this game starts, with the boost animation. Runs once, even when it's also on in Settings");
         AddRow("Startup animation", splashName, "\uE768", click: async () =>
         {
             var ids = new List<string?> { null, "none" };
@@ -555,6 +561,13 @@ public sealed partial class GameProfileScreen : ListScreen
             Saved();
             if (Profile.LaunchChime is { } id && id != "off") UiSound.PreviewChime(id);
         });
+
+        AddHeader("Import and export");
+        if (ProfileShare.Of(_game, Host.Library) != null)
+            AddRow("Export this profile", null, "\uEDE1", click: () => _ = ProfileShareUi.ExportOneAsync(Host, _game),
+                subtitle: "Saves this game's settings as a file, to keep, share or use on another device. Launch options and scripts aren't included");
+        AddRow("Import a profile", null, "\uE8B5", click: async () => { if (await ProfileShareUi.ImportOneAsync(Host, _game)) Rebuild(); },
+            subtitle: "Uses the settings from a .sdprofile file for this game");
 
         if (!p.IsEmpty) AddRow("Clear this profile", glyph: "\uE74D", click: () => { Host.Library.For(_game.Key).Profile = null; Saved(); });
     }
@@ -831,12 +844,47 @@ public sealed partial class GameProfileScreen : ListScreen
         Saved();
     }
 
+    /// <summary>NPU frame generation for this game: Settings' choice, or its own, and how many frames.</summary>
+    private void AddFrameGen(GameProfile p)
+    {
+        if (!FrameGen.Possible || !_game.IsGame) return;
+        var s = Host.Settings;
+        AddHeader("NPU frame generation");
+        string? guard = QuickResume.Blocker(_game) != null ? "This game has anti-cheat: online, an overlay like this could be against its rules" : null;
+        AddRow("NPU frame generation", p.FrameGen switch { true => "On", false => "Off", _ => "Default (" + (s.FrameGen && guard == null ? "On" : "Off") + ")" }, "\uE916", click: async () =>
+        {
+            int choice = await Host.AskAsync("NPU frame generation for this game", "Extra frames between the game's own, worked out on the AMD NPU. Default follows Settings.", "Default", "On", "Off");
+            if (choice < 0) return;
+            if (choice == 1 && !await Host.EnsureFrameGenAsync()) return;
+            Profile.FrameGen = choice switch { 1 => true, 2 => false, _ => null };
+            Saved();
+        }, subtitle: guard ?? "For smoother motion. The game needs to be in borderless or windowed mode");
+        if (!FrameGen.Wanted(s, p)) return;
+        AddRow("Frames", p.FrameGenMode == null ? "Default (" + FrameGen.ModeName(s.FrameGenMode) + ")" : FrameGen.ModeName(p.FrameGenMode), "\uE9E9", click: async () =>
+        {
+            int choice = await Host.AskAsync("Frames", null, FrameGen.Modes.Select(m => m.Name).Prepend("Default (Settings')").ToArray());
+            if (choice < 0) return;
+            Profile.FrameGenMode = choice == 0 ? null : FrameGen.Modes[choice - 1].Id;
+            Saved();
+        });
+    }
+
+    private async void PerformanceBoostChoice()
+    {
+        int choice = await Host.AskAsync("Performance Boost for this game", "Frees memory before the game starts. Default follows Settings.", "Default", "On", "Off");
+        if (choice < 0) return;
+        Profile.PerformanceBoost = choice switch { 1 => true, 2 => false, _ => null };
+        Saved();
+    }
+
     private async void BoostChoice()
     {
         int choice = await Host.AskAsync("CPU boost while playing", null, "Default", "On", "Off");
         if (choice < 0) return;
         Profile.CpuBoost = choice switch { 1 => true, 2 => false, _ => null };
+        Profile.CpuBoostPlugged = null; // the same however it's powered
         Saved();
+        UseNow();
     }
 
     private async void CpuChoice()
@@ -865,7 +913,9 @@ public sealed partial class GameProfileScreen : ListScreen
         int choice = await Host.AskAsync("Windows power mode while playing", null, modes.Select(m => m.Name).Prepend("Default").ToArray());
         if (choice < 0) return;
         Profile.PowerMode = choice == 0 ? null : modes[choice - 1].Id;
+        Profile.PowerModePlugged = null;
         Saved();
+        UseNow();
     }
 
     private async void Output()
@@ -1191,6 +1241,11 @@ public sealed class StoresScreen : GridScreen
         UseSwitch2Chrome("Stores", "\uE719");
     }
 
+    /// <summary>A store that was just installed: highlighted the next time this page fills in.</summary>
+    internal static string? HighlightNext { get; set; }
+
+    private StoreWatch? _watch;
+
     public override void OnShown() => _ = LoadAsync();
 
     public override void OnResumed()
@@ -1199,9 +1254,18 @@ public sealed class StoresScreen : GridScreen
         _ = LoadAsync(); // a store may just have been installed or removed
     }
 
+    public override void OnClosed() => _watch?.Stop();
+
+    private static string? NameOf(object? tag) => tag switch { StoreApp s => s.Name, string s => s, _ => null };
+
     private async Task LoadAsync()
     {
         _all = await Task.Run(Stores.Detect);
+        // Installed or removed while this page is open (from its website, say): the page fills in again by itself.
+        _watch ??= new StoreWatch(() => Host is { IsActive: true } && Host.IsTop(this), () => _ = LoadAsync());
+        if (Host.IsOpen(this)) _watch.Showing(_all);
+        string? highlight = HighlightNext ?? NameOf((System.Windows.Input.Keyboard.FocusedElement as Button)?.Tag);
+        HighlightNext = null;
         Tiles.Children.Clear();
         _more.Children.Clear();
         _deals.Children.Clear();
@@ -1275,7 +1339,9 @@ public sealed class StoresScreen : GridScreen
         string wish = onSale > 0 ? $"Wishlist · {onSale} on sale" : "Wishlist and sales";
         AddTile(GlyphBox(small, small, "\uE8EC"), _cine ? null : wish, small, () => Host.Push(new WishlistScreen()), wish, _deals);
         AddTile(GlyphBox(small, small, "\uE787"), _cine ? null : "Release calendar", small, () => Host.Push(new ReleaseCalendarScreen()), "Release calendar", _deals);
-        AddTile(GlyphBox(small, small, "\uE710"), _cine ? null : "Add more stores", small, () => Host.Push(new AddStoresScreen()), "Add more stores", extras);
+        var addMore = AddTile(GlyphBox(small, small, "\uE710"), _cine ? null : "Add more stores and Streaming Platforms", small, () => Host.Push(new AddStoresScreen()), "Add more stores and Streaming Platforms", extras);
+        // A long name: on more than one line under its tile, rather than cut off.
+        if (addMore.Content is StackPanel { Children: [_, TextBlock addName, ..] }) addName.TextWrapping = TextWrapping.Wrap;
         {
             // Nexus Mods' own logo (StoreLogos\nexus.png), or its icon without it.
             FrameworkElement face = GlyphBox(small, small, StoreWebScreen.NexusMods.Glyph);
@@ -1294,7 +1360,11 @@ public sealed class StoresScreen : GridScreen
             AddTile(GlyphBox(small, small, "\uE7B3"), _cine ? null : $"Hidden stores ({hiddenInstalled})", small, () => _ = ShowHiddenAsync(), $"Hidden stores ({hiddenInstalled})", extras);
         if (_cine) HookShowcase();
         if (_s2) BuildSwitch2();
-        FocusDefaultLater();
+        // Back on the same tile, or on the store that was just installed.
+        var tile = highlight == null ? null
+            : new Panel[] { Tiles, _more, _deals, _s2Rows }.SelectMany(p => p.Children.OfType<Button>()).FirstOrDefault(b => NameOf(b.Tag) == highlight);
+        if (tile != null && Host.IsTop(this)) FocusLater(tile);
+        else FocusDefaultLater();
     }
 
     /// <summary>
@@ -1311,8 +1381,8 @@ public sealed class StoresScreen : GridScreen
         var deals = _deals.Children.OfType<Button>().ToList();
         var more = _more.Children.OfType<Button>().ToList();
         // In the plain grid, Add more stores and Hidden stores sit with the stores: they belong under More here.
-        foreach (var b in stores.Where(b => b.Tag is string n && (n == "Add more stores" || n.StartsWith("Hidden stores"))).ToList()) { stores.Remove(b); more.Add(b); }
-        foreach (var b in deals.Where(b => b.Tag is string n && (n == "Add more stores" || n.StartsWith("Hidden stores"))).ToList()) { deals.Remove(b); more.Add(b); }
+        foreach (var b in stores.Where(b => b.Tag is string n && (n == "Add more stores and Streaming Platforms" || n.StartsWith("Hidden stores"))).ToList()) { stores.Remove(b); more.Add(b); }
+        foreach (var b in deals.Where(b => b.Tag is string n && (n == "Add more stores and Streaming Platforms" || n.StartsWith("Hidden stores"))).ToList()) { deals.Remove(b); more.Add(b); }
         Tiles.Children.Clear();
         _deals.Children.Clear();
         _more.Children.Clear();
@@ -1410,7 +1480,7 @@ public sealed class StoresScreen : GridScreen
         "Release calendar" => "What's coming out, day by day",
         "Free games" => "Games you can keep for free right now",
         "Buy Steam Keys" => "Cheaper Steam keys from Loaded, signed in on its own page",
-        "Add more stores" => "Install another game store or launcher",
+        "Add more stores and Streaming Platforms" => "Install another game store or launcher",
         "Nexus Mods" => "Mods for your games, signed in on its own page",
         "Recomp Zone" => "Native PC versions of classic console games, rebuilt by fans",
         "Retro Lounge" => "Emulators and your own classic games in one place",
@@ -1515,7 +1585,7 @@ public sealed class StoresScreen : GridScreen
             "Release calendar" => "What's coming out, day by day.",
             "Free games" => "Games you can keep for free right now, from the stores' giveaways.",
             "Buy Steam Keys" => "Steam keys for less from Loaded, on a page of its own. Sign in once and stay signed in; View or B closes it.",
-            "Add more stores" => "Install another game store or launcher.",
+            "Add more stores and Streaming Platforms" => "Install another game store or launcher.",
             "Nexus Mods" => "Mods for your games from Nexus Mods, on a page of its own. Sign in once and stay signed in; View or B closes it.",
             "Recomp Zone" => "Native PC versions of classic console games, rebuilt by fans. Bring your own copy of the game.",
             "Retro Lounge" => "Emulators and your own classic games in one place: get the emulators your consoles need and play.",
@@ -1631,7 +1701,9 @@ public sealed class AddStoresScreen : ListScreen
     private List<StoreApp>? _missing;
     private string? _busy;
 
-    public AddStoresScreen() : base("Add more stores") { }
+    public AddStoresScreen() : base("Add more stores and Streaming Platforms") { }
+
+    private StoreWatch? _watch;
 
     public override void OnShown()
     {
@@ -1639,9 +1711,24 @@ public sealed class AddStoresScreen : ListScreen
         _ = LoadAsync();
     }
 
+    public override void OnClosed() => _watch?.Stop();
+
+    /// <summary>Back from the install's progress: what's being installed, or what's left to install.</summary>
+    public override void OnResumed()
+    {
+        base.OnResumed();
+        if (_missing == null) return;
+        Rebuild();
+        _ = LoadAsync();
+    }
+
     private async Task LoadAsync()
     {
-        _missing = (await Task.Run(Stores.Detect)).Where(s => !s.Installed).ToList();
+        var all = await Task.Run(Stores.Detect);
+        _missing = all.Where(s => !s.Installed).ToList();
+        // One installed from its website leaves this list by itself.
+        _watch ??= new StoreWatch(() => _busy == null && Host is { IsActive: true } && Host.IsTop(this), () => _ = LoadAsync());
+        if (Host.IsOpen(this)) _watch.Showing(all);
         if (Host.IsTop(this)) Rebuild();
     }
 
@@ -1649,7 +1736,11 @@ public sealed class AddStoresScreen : ListScreen
     {
         BuildCloud();
         AddHeader("Stores to install");
-        if (_busy != null) { AddNote(_busy); return; }
+        if (AppInstalls.Current is { } job)
+        {
+            AddRow(Loc.F("Installing {0}\u2026", job.Name), "Show progress", "\uE896", click: () => { if (AppInstalls.Current is { } now) Host.Push(new AppInstallScreen(now)); else Rebuild(); });
+            return;
+        }
         if (_missing == null) { AddNote("Checking which stores are installed…"); return; }
         if (_missing.Count == 0) { AddNote("Every store this launcher knows about is already installed."); return; }
 
@@ -1695,23 +1786,56 @@ public sealed class AddStoresScreen : ListScreen
         if (choice == 1) { ProcessUtil.Open(store.DownloadUrl); return; }
         if (choice != 0) return;
 
-        _busy = github ? $"Downloading {store.Name}…" : $"Installing {store.Name}… this can take a few minutes. Windows may ask for permission.";
-        Rebuild();
-        bool ok;
-        var progress = new Progress<double>(p =>
+        // Another one is being installed: that one is shown (Windows installs one at a time).
+        if (AppInstalls.Current is { } other) { Host.Push(new AppInstallScreen(other)); return; }
+        var host = Host;
+        var job = new AppInstallJob { Name = store.Name, Picture = StoreLogos.AppTile(store.Name) ?? StoreLogos.For(store.Name), FromMicrosoftStore = store.Name == "Xbox" };
+        StoreApp? there = null;
+        job.Chosen = async index =>
         {
-            _busy = p < 0.999 ? $"Downloading {store.Name}… {p:P0}" : $"Running the {store.Name} installer… follow its steps.";
-            Rebuild();
+            if (job.Phase == InstallPhase.Failed)
+            {
+                if (index == 0) ProcessUtil.Open(store.DownloadUrl);
+                return;
+            }
+            if (job.Phase != InstallPhase.Done) return;
+            StoresScreen.HighlightNext = store.Name;
+            if (host.IsTop(this)) host.Pop(this); // back to the Stores page, which fills in again
+            if (index == 0 && there != null && !Stores.Open(there)) await host.AskAsync("Couldn't open " + store.Name, "Its app didn't start.", "OK");
+        };
+        _busy = store.Name;
+        host.Push(new AppInstallScreen(job));
+        await AppInstalls.RunAsync(host, job, async j =>
+        {
+            bool ok;
+            try { ok = await Task.Run(() => Stores.InstallAsync(store, j)); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { ok = false; }
+            // What counts is whether the store is there: some finish setting up after their installer has closed, and one
+            // that was installed already is reported as an error.
+            if (ok) j.To(InstallPhase.Finishing);
+            try { there = await Task.Run(() => Stores.WaitForAsync(store.Name, TimeSpan.FromSeconds(ok ? 60 : 5))); }
+            catch (Exception) { }
+            if (there != null)
+            {
+                // Installing it means you want to see it, even if it was hidden from the Stores page before.
+                if (host.Settings.HiddenStores.Remove(store.Name)) host.Settings.Save();
+                j.EndText = "It's on the Stores page now, ready to open and sign in.";
+                j.EndButtons = new[] { ("\uE8A7", "Open it now"), ("\uE719", "Go to Stores") };
+                return InstallPhase.Done;
+            }
+            if (ok)
+            {
+                j.EndText = "Its installer finished, but the app isn't there yet. It shows on the Stores page by itself as soon as it is.";
+                j.EndButtons = new[] { ("\uE73E", "OK") };
+                return InstallPhase.Settling;
+            }
+            j.EndText = github ? "The download or the installer didn't finish." : "The Windows Package Manager didn't complete the install.";
+            j.EndButtons = new[] { ("\uE774", "Open the download page"), ("\uE711", "Close") };
+            return InstallPhase.Failed;
         });
-        try { ok = await Task.Run(() => Stores.InstallAsync(store, progress)); }
-        catch (Exception) { ok = false; }
         _busy = null;
-
-        if (ok) await Host.AskAsync(store.Name + " was installed", "Open it from the Stores page to sign in.", "OK");
-        else if (await Host.AskAsync("Couldn't install " + store.Name,
-                     github ? "The download or the installer didn't finish." : "The Windows Package Manager didn't complete the install.", "Open the download page", "Close") == 0)
-            ProcessUtil.Open(store.DownloadUrl);
-        await LoadAsync();
+        if (host.IsOpen(this)) await LoadAsync();
     }
 }
 

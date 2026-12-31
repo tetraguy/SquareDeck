@@ -67,6 +67,7 @@ public partial class MainWindow
         if (_sleepHooked) return;
         _sleepHooked = true;
         try { Microsoft.Win32.SystemEvents.PowerModeChanged += OnSleepPowerMode; } catch (Exception) { return; }
+        HookWakeDrawing();
         Closed += (_, _) => { try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSleepPowerMode; } catch (Exception) { } };
     }
 
@@ -74,20 +75,38 @@ public partial class MainWindow
     {
         if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
         {
+            Dispatcher.BeginInvoke(PutVideoAwayForSleep);
             if (Settings.SleepAnimation == "off" || _sleepCover != null || _sleepStarting) return;
-            Dispatcher.BeginInvoke(SleepAnimationOnSuspend);
             // Windows waits (about two seconds at most) for this to return before it sleeps: long enough for the
             // short animation to be seen. Only on PCs with classic sleep; Modern Standby never comes here.
-            System.Threading.Thread.Sleep(850);
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(SleepAnimationOnSuspend);
+                System.Threading.Thread.Sleep(850);
+                return;
+            }
+            // Told on the window's own thread: it has to keep drawing meanwhile. (Waiting here held the animation back
+            // until the device woke, and it then played over the screen.)
+            SleepAnimationOnSuspend();
+            if (_sleepCover == null) return;
+            try
+            {
+                var frame = new DispatcherFrame();
+                var done = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(850) };
+                done.Tick += (_, _) => { done.Stop(); frame.Continue = false; };
+                done.Start();
+                Dispatcher.PushFrame(frame);
+            }
+            catch (InvalidOperationException) { }
         }
-        else if (e.Mode == Microsoft.Win32.PowerModes.Resume) Dispatcher.BeginInvoke(EndSleepCover);
+        else if (e.Mode == Microsoft.Win32.PowerModes.Resume) Dispatcher.BeginInvoke(() => { OnWoke(); if (!_lockCovering) EndSleepCover(); }); // locked: when it's unlocked
     }
 
-    private void LimitSleepCover()
+    private void LimitSleepCover(double seconds = 12)
     {
         if (_sleepCover == null) return;
         _sleepCoverLimit?.Stop();
-        _sleepCoverLimit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
+        _sleepCoverLimit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
         _sleepCoverLimit.Tick += (_, _) => EndSleepCover();
         _sleepCoverLimit.Start();
     }
@@ -97,8 +116,14 @@ public partial class MainWindow
     {
         _sleepCoverLimit?.Stop();
         _sleepCoverLimit = null;
+        if (_powerLeaving) { _powerLeaving = false; UpdateMenuMusic(); }
         if (_sleepCover is not { } cover) return;
         _sleepCover = null;
+        _lockCovering = false;
+        // Gone for certain shortly after, even if the fade isn't played (Windows stops drawing behind its lock screen).
+        var sure = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        sure.Tick += (_, _) => { sure.Stop(); IntroLayer.Children.Remove(cover); };
+        sure.Start();
         var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(350));
         fade.Completed += (_, _) => IntroLayer.Children.Remove(cover);
         cover.BeginAnimation(OpacityProperty, fade);

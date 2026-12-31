@@ -53,6 +53,7 @@ public static class SilentUpdate
         string exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "SquareDeck.exe");
         string logo = Path.Combine(AppContext.BaseDirectory, "HomeApp", "Assets", "Square150x150Logo.png");
         string ready = Path.Combine(folder, "update-ready.txt");
+        if (!preview) ButtonHelper.Stop(); // one left from an earlier version runs from the files about to be replaced
         try { File.Delete(ready); } catch (Exception) { }
         if (!preview) { try { File.Delete(ResultFile); } catch (Exception) { } }
 

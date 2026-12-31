@@ -153,7 +153,7 @@ public sealed class CaptureViewerScreen : Screen
         bottom.Children.Add(progress);
         _strip.Margin = new Thickness(0, 14, 0, 0);
         bottom.Children.Add(_strip);
-        bottom.Children.Add(new HintBar("LB RB  Previous / next      LT RT  Zoom      Start  Full screen      {Options}  Share      {Details}  Delete      {Back}  Back")
+        bottom.Children.Add(new HintBar("{Select}  Edit      LB RB  Previous / next      LT RT  Zoom      Start  Full screen      {Options}  Share      {Details}  Delete      {Back}  Back")
             { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0), Opacity = 0.7 });
         _chrome.Children.Add(bottom);
         _bottom = bottom;
@@ -162,6 +162,7 @@ public sealed class CaptureViewerScreen : Screen
         root.Children.Add(_chrome);
 
         Content = root;
+        if (_paths.Count > 0 && !CapturesScreen.IsVideo(Current)) ShowEditHint(root);
         _hideTimer.Tick += (_, _) => HideChrome();
         _videoTimer.Tick += (_, _) => UpdateProgress();
         // Opens full screen, with nothing over the picture; Start (or the toolbar's button) leaves it.
@@ -250,7 +251,7 @@ public sealed class CaptureViewerScreen : Screen
             {
                 case NavAction.Right when _zoomLevel == 0: Wake(); Step(+1); return true;
                 case NavAction.Left when _zoomLevel == 0: Wake(); Step(-1); return true;
-                case NavAction.Accept: Wake(); if (_video != null) TogglePlay(); return true;
+                case NavAction.Accept: Wake(); if (_video != null) TogglePlay(); else Edit(); return true;
                 case NavAction.Up or NavAction.Down or NavAction.Left or NavAction.Right: Wake(); return true;
             }
         }
@@ -266,7 +267,7 @@ public sealed class CaptureViewerScreen : Screen
                 case NavAction.LT: Zoom(-1); return true;
                 case NavAction.Y: Share(); return true;
                 case NavAction.X: _ = DeleteAsync(); return true;
-                case NavAction.Accept: if (_video != null) TogglePlay(); return true;
+                case NavAction.Accept: if (_video != null) TogglePlay(); else Edit(); return true;
                 case NavAction.Back when _zoomLevel > 0: Zoom(-_zoomLevel); return true; // B zooms out first, then closes
                 case NavAction.Start: ToggleFullScreen(); return true; // out of full screen, with the toolbar
                 case NavAction.Left or NavAction.Right or NavAction.Up or NavAction.Down: return true; // nothing hidden to move to
@@ -641,6 +642,49 @@ public sealed class CaptureViewerScreen : Screen
         _playing = false;
     }
 
+    // ---------------------------------------------------------------- editing
+
+    /// <summary>The editor: filters, crop, the game's logo and more. The copy it saves shows here next.</summary>
+    private void Edit()
+    {
+        if (_paths.Count == 0 || CapturesScreen.IsVideo(Current)) return;
+        string path = Current;
+        Host.Push(new ScreenshotEditorScreen(path, GameForCapture(path), saved =>
+        {
+            Changed = true;
+            int at = _paths.FindIndex(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
+            _index = Math.Clamp(at + 1, 0, _paths.Count);
+            _paths.Insert(_index, saved);
+            Show();
+        }));
+    }
+
+    /// <summary>A game's logo: the one kept or found on SteamGridDB, else Steam's own. Null when there's none.</summary>
+    internal static async Task<BitmapSource?> FindLogoAsync(MainWindow host, Game game)
+    {
+        string? file = null;
+        using (var client = new SteamGridDbClient(host.Settings.SteamGridDbApiKey))
+            try { file = await client.GetLogoAsync(game, CancellationToken.None); } catch (Exception) { }
+        BitmapSource? logo = null;
+        if (file != null) logo = await Task.Run(() => ImageLoader.FromFile(file, 1600) as BitmapSource);
+        if (logo == null && game.IsSteam)
+            logo = await ImageLoader.FromUrlAsync($"https://cdn.cloudflare.steamstatic.com/steam/apps/{game.AppId}/logo.png", 1600) as BitmapSource;
+        return logo;
+    }
+
+    /// <summary>It opens with nothing over the picture: for a few seconds, a line says that A edits it.</summary>
+    private void ShowEditHint(Grid root)
+    {
+        var pill = Glass(new HintBar("{Select}  Edit      {Options}  Share      Start  Details      {Back}  Back"), new Thickness(18, 8, 18, 9), 22);
+        pill.HorizontalAlignment = HorizontalAlignment.Center;
+        pill.VerticalAlignment = VerticalAlignment.Bottom;
+        pill.Margin = new Thickness(0, 0, 0, 26);
+        root.Children.Add(pill);
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(400)) { BeginTime = TimeSpan.FromSeconds(3.5) };
+        fade.Completed += (_, _) => root.Children.Remove(pill);
+        pill.BeginAnimation(OpacityProperty, fade);
+    }
+
     // ---------------------------------------------------------------- share and delete
 
     private void Share()
@@ -669,13 +713,7 @@ public sealed class CaptureViewerScreen : Screen
         {
             try
             {
-                string? logoPath = null;
-                using (var client = new SteamGridDbClient(Host.Settings.SteamGridDbApiKey))
-                    try { logoPath = await client.GetLogoAsync(game, CancellationToken.None); } catch (Exception) { }
-                BitmapSource? logo = null;
-                if (logoPath != null) logo = await Task.Run(() => ImageLoader.FromFile(logoPath, 1600) as BitmapSource);
-                if (logo == null && game.IsSteam)
-                    logo = await ImageLoader.FromUrlAsync($"https://cdn.cloudflare.steamstatic.com/steam/apps/{game.AppId}/logo.png", 1600) as BitmapSource;
+                var logo = await FindLogoAsync(Host, game);
                 if (logo == null) { problem = "No logo was found for " + game.Name + "."; return; }
                 saved = await Task.Run(() => Compose(path, logo, corner, size));
             }

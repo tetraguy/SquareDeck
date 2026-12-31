@@ -32,6 +32,12 @@ public sealed class WatchedGame
     /// <summary>The discount already announced, so a sale is only announced once (and again if it gets deeper).</summary>
     public int AlertedDiscount { get; set; }
     public bool AlertedRelease { get; set; }
+    /// <summary>The Steam app of this game's free demo (0 when it has none).</summary>
+    public int DemoAppId { get; set; }
+    /// <summary>True once demos have been looked for, so a demo that was always there isn't announced as new.</summary>
+    public bool DemoChecked { get; set; }
+    public bool AlertedDemo { get; set; }
+    public bool HasDemo => DemoAppId > 0;
 
     public string HeaderUrl => Header.Length > 0 ? Header : $"https://cdn.akamai.steamstatic.com/steam/apps/{AppId}/header.jpg";
     public bool OnSale => Discount > 0;
@@ -86,7 +92,7 @@ public sealed class PriceWatch
     }
 
     /// <summary>What a refresh found worth telling you about.</summary>
-    public sealed record Alert(WatchedGame Game, string Kind); // "sale" or "released"
+    public sealed record Alert(WatchedGame Game, string Kind); // "sale", "released" or "demo"
 
     /// <summary>
     /// Brings the list up to date: the Steam wishlist's games (added and removed), then prices and release dates for
@@ -126,7 +132,7 @@ public sealed class PriceWatch
             try
             {
                 var json = await Http.GetStringAsync(
-                    $"https://store.steampowered.com/api/appdetails?appids={g.AppId}&filters=basic,price_overview,release_date&l=english", ct).ConfigureAwait(false);
+                    $"https://store.steampowered.com/api/appdetails?appids={g.AppId}&filters=basic,price_overview,release_date,demos&l=english", ct).ConfigureAwait(false);
                 Apply(g, json);
                 await Task.Delay(250, ct).ConfigureAwait(false); // the store limits how quickly it may be asked
             }
@@ -147,6 +153,11 @@ public sealed class PriceWatch
                 g.AlertedRelease = true;
                 alerts.Add(new Alert(g, "released"));
             }
+            if (g.HasDemo && !g.AlertedDemo)
+            {
+                g.AlertedDemo = true;
+                alerts.Add(new Alert(g, "demo"));
+            }
         }
         CheckedAt = DateTime.Now;
         Save();
@@ -159,7 +170,7 @@ public sealed class PriceWatch
         try
         {
             var json = await Http.GetStringAsync(
-                $"https://store.steampowered.com/api/appdetails?appids={g.AppId}&filters=basic,price_overview,release_date&l=english", ct).ConfigureAwait(false);
+                $"https://store.steampowered.com/api/appdetails?appids={g.AppId}&filters=basic,price_overview,release_date,demos&l=english", ct).ConfigureAwait(false);
             Apply(g, json);
             if (g.Discount > 0) g.AlertedDiscount = g.Discount; // already on sale when added: nothing to announce
             Save();
@@ -199,6 +210,19 @@ public sealed class PriceWatch
             if (!g.ComingSoon && g.Price.Length == 0 && !g.Free) g.Price = "";
             if (g.ComingSoon && g.Price.Length == 0) g.Price = "Coming soon";
         }
+        // A free demo, when the store lists one.
+        int demo = 0;
+        if (data.TryGetProperty("demos", out var demos) && demos.ValueKind == JsonValueKind.Array)
+            foreach (var entry in demos.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("appid", out var demoId)) continue;
+                if (demoId.ValueKind == JsonValueKind.Number && demoId.TryGetInt32(out int number)) demo = number;
+                else if (demoId.ValueKind == JsonValueKind.String && int.TryParse(demoId.GetString(), out int parsed)) demo = parsed;
+                if (demo > 0) break;
+            }
+        g.DemoAppId = demo;
+        if (!g.DemoChecked) { g.DemoChecked = true; g.AlertedDemo = demo > 0; } // already there the first time: not news
+        if (demo == 0) g.AlertedDemo = false;
         g.CheckedAt = DateTime.Now;
     }
 

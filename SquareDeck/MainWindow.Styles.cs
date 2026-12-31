@@ -22,7 +22,7 @@ public partial class MainWindow
         var scaling = skin?.IconPixel == true ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality;
         foreach (var (button, name) in new (Button, string)[]
         {
-            (HomeBtn, "home"), (FavBtn, "favorites"), (AppsBtn, "apps"), (CapturesBtn, "captures"), (MusicBtn, "music"),
+            (HomeBtn, "home"), (FavBtn, Settings.HomeCollections ? "collections" : "favorites"), (AppsBtn, "apps"), (CapturesBtn, "captures"), (MusicBtn, "music"),
             (FriendsBtn, "friends"), (PlaygroundBtn, "playground"), (NewsBtn, "news"), (BrowserBtn, "browser"), (ExplorerBtn, "explorer"),
             (MyDeviceBtn, "device"), (StoresBtn, "stores"), (SettingsBtn, "settings"), (PowerBtn, "power")
         })
@@ -37,6 +37,7 @@ public partial class MainWindow
             else if (own is Brush brush) button.Foreground = brush;
             else button.SetResourceReference(Button.ForegroundProperty, "SubtleBrush"); // Settings and Power (Stores is yellow since 9.0.15)
         }
+        TurnFavoritesButton(animate: false);
 
         static bool SetIcon(Button b, ImageSource icon) { SkinParts.SetIcon(b, icon); return true; }
     }
@@ -99,10 +100,7 @@ public partial class MainWindow
         UpdateStyleTitle();
 
         // Artwork behind the home screen.
-        HeroBlur.Radius = s.HeroBlur;
-        // Performance mode: no live blur; the artwork is loaded tiny and stretched, which softens it for free.
-        HeroImage.Effect = s.HeroBlur > 0 && !Perf.Active && !_heroPreBlurred ? HeroBlur : null;
-        HeroImage.Margin = new Thickness(s.HeroBlur > 0 ? -40 : 0);
+        ApplyHeroBlur(s);
         HeroScrim.Fill = HeroScrimBrush(s);
         HeroScrim.Visibility = HeroScrim.Fill == null ? Visibility.Collapsed : Visibility.Visible;
 
@@ -425,7 +423,7 @@ public partial class MainWindow
         FitTitleToRoom(); // Cinema: a long name shrinks to fit beside the buttons
         _ = ShowStyleLogoAsync(game);
         StyleInfo.Text = InfoText.Text;
-        PlayPill.Visibility = UiStyles.Current.PlayPill && game != null && !game.IsActionTile ? Visibility.Visible : Visibility.Collapsed;
+        PlayPill.Visibility = UiStyles.Current.PlayPill && game != null && !game.OpensPage ? Visibility.Visible : Visibility.Collapsed;
         if (PlayPill.Child is TextBlock label) label.Text = game?.IsRunning == true || game?.Actual.IsSuspended == true ? "Resume" : game?.IsGame == true ? "Play Game" : "Open"; // 9.4.3: suspended too
         UpdateLayoutDetails();
     }
@@ -688,7 +686,7 @@ public partial class MainWindow
             else if (leaving.Glyphs is { } left && left != "oem" && s.GlyphLook == left) s.GlyphLook = OemGlyphs.Available ? "oem" : "text"; // 9.4.1: the handheld's own, on one
             // 10.6.3: its startup animation (Republic of Gamers: Armoury Crate's, where that video is); leaving puts the usual one back.
             if (style.Intro != null && BootAnimations.Any(b => b.Id == style.Intro)) s.BootAnimation = style.Intro;
-            else if (leaving.Intro != null && style.Intro == null && s.BootAnimation == leaving.Intro) s.BootAnimation = "logo";
+            else if (leaving.Intro != null && style.Intro == null && s.BootAnimation == leaving.Intro) s.BootAnimation = "deck";
             Hints.SetLook(s.GlyphLook);
             s.AccentColor = "";             // the style's own highlight color
             s.ThemePalette = style.Id == "switch" ? "steel" : ""; // and its own colors (Switch's own is the Steel color theme)

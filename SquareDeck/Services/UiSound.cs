@@ -376,7 +376,9 @@ public static class UiSound
     }
 
     /// <summary>The boot chime. Has its own setting, so it ignores <see cref="Enabled"/>.</summary>
-    public static void Startup() => Play(StartupClip, force: true);
+    public static void Startup() => Play(_startup = StartupClip, force: true);
+
+    private static Clip? _startup; // kept while it plays: the sounds are read again as the launcher is made
 
     /// <summary>How long the startup sound lasts (the menu music waits for it).</summary>
     public static TimeSpan StartupLength => StartupClip?.Length ?? TimeSpan.Zero;

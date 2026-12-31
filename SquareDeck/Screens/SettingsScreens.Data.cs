@@ -415,7 +415,7 @@ public sealed partial class SettingsScreen
         int choice = await Host.AskAsync("Startup animation", "Plays when the launcher opens. A boot video, if one is set, replaces it.",
             MainWindow.BootAnimations.Select(b => b.Name).ToArray());
         if (choice < 0) return;
-        Toggle(() => Host.Settings.BootAnimation = MainWindow.BootAnimations[choice].Id);
+        Toggle(() => { Host.Settings.BootAnimation = MainWindow.BootAnimations[choice].Id; Host.Settings.BootDeckDefault = true; });
         if (Host.Settings.StartupIntro) Host.PreviewIntro();
     }
 

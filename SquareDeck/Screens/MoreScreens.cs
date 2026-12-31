@@ -90,20 +90,26 @@ public sealed class BatteryScreen : ListScreen
             AddRow("Charge", percent + "%", Battery.Glyph(percent.Value, plugged));
             AddRow("Status", !plugged ? "On battery" : percent >= 100 ? "Fully charged" : charge > 0 ? "Charging" : "Plugged in", "");
 
+            // Live, straight from the battery (the report above is read once when the page opens).
+            var live = Charging.Now(Host.Settings.AllyChargeLimit);
+            if (live is { } rate) charge = rate.Watts * 1000;
             string timeLeft;
             if (plugged)
             {
-                // Windows gives no "time until full"; work it out from the charge rate when the battery reports one.
-                timeLeft = charge > 0 && full > remaining
-                    ? Duration(TimeSpan.FromHours((full - remaining) / charge)) + " until full"
-                    : percent >= 100 ? "Full" : "Charging";
+                // Windows gives no "time until full"; it's worked out from the charge rate, to the charge limit when one is set.
+                if (live is { UntilFull: { } until } reading)
+                    timeLeft = "About " + Duration(until) + (reading.TargetPercent < 100 ? $" until {reading.TargetPercent}% (your charge limit)" : " until full");
+                else
+                    timeLeft = charge > 0 && full > remaining
+                        ? Duration(TimeSpan.FromHours((full - remaining) / charge)) + " until full"
+                        : percent >= 100 ? "Full" : live == null ? "Not charging" : "Charging";
             }
             else if (Battery.GetTimeRemaining() is TimeSpan left) timeLeft = Duration(left) + " left";
             else if (discharge > 0 && remaining > 0) timeLeft = Duration(TimeSpan.FromHours(remaining / discharge)) + " left";
             else timeLeft = "Working it out…";
             AddRow("Time", timeLeft, "");
 
-            if (charge > 0) AddRow("Charging at", $"{charge / 1000:0.0} W", "");
+            if (charge > 0) AddRow("Charging at", $"{charge / 1000:0.0} W", "", subtitle: live != null ? Charging.Speed(charge / 1000) + " charging" + (charge / 1000 < 18 ? ". A 65 W USB-C charger fills it much quicker" : "") : null);
             else if (discharge > 0) AddRow("Power use", $"{discharge / 1000:0.0} W", "");
             AddRow("Battery saver", Battery.SaverOn() ? "On" : "Off", "");
             if (_plan != null) AddRow("Power plan", _plan, "");
@@ -1275,6 +1281,9 @@ public sealed class ColorPickerScreen : Screen
 /// <summary>
 /// The notification center: a panel that slides in from the right edge over whatever is showing,
 /// instead of a page of its own.
+///
+/// 10.9.9: drawn like the in-game menu (MenuLook): the glass sheet, the days as the menu's small headings and each
+/// notification a card that glows when chosen.
 /// </summary>
 public sealed class NotificationsScreen : Screen
 {
@@ -1330,7 +1339,7 @@ public sealed class NotificationsScreen : Screen
         };
         var hints = new HintBar("{Select}  Open      {Details}  Clear all      {Back}  Close")
         {
-            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0)
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0)
         };
 
         var panel = new DockPanel { LastChildFill = true };
@@ -1375,11 +1384,16 @@ public sealed class NotificationsScreen : Screen
             titled.Children.Add(under);
             DockPanel.SetDock(titled, Dock.Top);
             panel.Children.Insert(0, titled);
-            Switch2Pages.AutoRestyle(_rows, 60);
         }
+        // 10.9.9: the in-game menu's look.
+        MenuLook.StyleSheet(blade, right: true);
+        blade.Padding = new Thickness(26, 30, 22, 22);
+        title.FontSize = 24;
+        title.FontWeight = FontWeights.SemiBold;
+        MenuLook.AutoRestyle(_rows, 60);
 
         // The rest of the screen stays visible, slightly dimmed; clicking it closes the panel.
-        _backdrop.Background = new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0));
+        _backdrop.Background = MenuLook.Scrim(right: true);
         _backdrop.MouseLeftButtonDown += (_, e) => { if (ReferenceEquals(e.OriginalSource, _backdrop)) Dismiss(); };
         _backdrop.Children.Add(blade);
         Content = _backdrop;
@@ -1589,7 +1603,9 @@ public sealed class NotificationsScreen : Screen
                 content.Children.Add(text);
 
                 var row = new Button { Style = Ui.StyleOf("RowButton"), Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-                if (entry.Kind == "drive") row.Click += (_, _) => Host.OpenNotification("drive", entry.Title, entry.Text, null); // opens the drive
+                if (entry.Kind == "framegen") row.Click += (_, _) => Host.OpenNotification("framegen", entry.Title, entry.Text, null); // offers the update
+                else if (entry.Kind == "session") row.Click += (_, _) => { if (!Host.OpenSessionSummary(entry.Title, entry.When)) _ = Host.AskAsync(entry.Title, entry.Text + "\n\n" + entry.When.ToString("f"), "OK"); };
+                else if (entry.Kind == "drive") row.Click += (_, _) => Host.OpenNotification("drive", entry.Title, entry.Text, null); // opens the drive
                 else if (entry.Kind.StartsWith("store:", StringComparison.Ordinal)) row.Click += (_, _) => Host.OpenNotification(entry.Kind, entry.Title, entry.Text, null); // 9.3.0: its store page
                 else row.Click += (_, _) => _ = Host.AskAsync(entry.Title, entry.Text + "\n\n" + entry.When.ToString("f"), "OK");
                 _rows.Children.Add(row);
@@ -2829,10 +2845,32 @@ public sealed partial class LaunchSplashScreen : Screen
     private void Tick()
     {
         _dots = (_dots + 1) % 4;
-        _status.Text = "Starting" + new string('.', _dots);
+        _status.Text = _storeWaiting != null && !_game.IsRunning
+            ? $"{_storeWaiting} may be waiting for you. Press X to show it"
+            : "Starting" + new string('.', _dots);
         if (_closing) return;
         if (_preview) { if (DateTime.UtcNow - _opened > TimeSpan.FromSeconds(4.5)) Close(); return; }
-        if (DateTime.UtcNow - _opened > GiveUpAfter) { Close(); return; } // it never showed up
+        if (DateTime.UtcNow - _opened > GiveUpAfter)
+        {
+            // It never showed up: say what can be told, rather than just going away.
+            bool started = _game.IsRunning;
+            Close();
+            if (!started) Host.LaunchNeverAppeared(_game);
+            return;
+        }
+        // First-run prompts: a store's sign-in or agreement window opens behind this splash, which is kept in front.
+        // After a quarter of a minute with no game, if the store has a window showing, X brings it forward.
+        if (!_game.IsRunning && !_storeLooking && (DateTime.UtcNow - _opened).TotalSeconds > 15 && StoreWindows.StoreOf(_game) is { } store)
+        {
+            _storeLooking = true;
+            _ = Task.Run(() => StoreWindows.VisibleWindow(store) != IntPtr.Zero).ContinueWith(t =>
+            {
+                _storeLooking = false;
+                _storeWaiting = t.Status == TaskStatus.RanToCompletion && t.Result ? store : null;
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+        if (DateTime.UtcNow < _yieldUntil && !_game.IsRunning) return; // the store's window has the front for now
+        if (!_held && !_preview) { _held = true; Host.HoldVisible(true); }
 
         // Stays in front of everything, store windows included (Steam, EA app, Ubisoft Connect, Epic…), until the game's
         // own window appears. Until the game is running it also takes the focus back from them.
@@ -2884,6 +2922,17 @@ public sealed partial class LaunchSplashScreen : Screen
     public override bool OnAction(NavAction action)
     {
         if (action == NavAction.Back) Close();
+        else if (action == NavAction.X && _storeWaiting is { } store && !_game.IsRunning)
+        {
+            // Step aside for the store's window for up to a minute (or until the game starts).
+            _yieldUntil = DateTime.UtcNow.AddSeconds(60);
+            if (_held) { _held = false; Host.HoldVisible(false); }
+            _ = Task.Run(() => StoreWindows.Show(store));
+        }
         return true; // nothing else does anything while the game starts
     }
+
+    private string? _storeWaiting;
+    private bool _storeLooking;
+    private DateTime _yieldUntil;
 }

@@ -128,7 +128,7 @@ public static class PowerSettings
         catch (Exception) { return false; }
     }
 
-    /// <param name="what">"monitor" or "standby".</param>
+    /// <param name="what">"monitor", "standby" or "hibernate" (powercfg's own names for the three timers).</param>
     public static async Task SetAsync(string what, bool onBattery, int minutes)
     {
         try

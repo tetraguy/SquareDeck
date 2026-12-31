@@ -281,7 +281,7 @@ public sealed class Switch2LibraryScreen : Screen
     private void BuildExtras()
     {
         _extras.Children.Clear();
-        void Extra(string? lab, string glyph, string label, string full, Func<Screen> page)
+        void Extra(string? lab, string glyph, string label, string full, Func<Screen>? page, Action? act = null)
         {
             if (lab != null && !Labs.On(lab)) return;
             var content = new StackPanel { Orientation = Orientation.Horizontal };
@@ -289,7 +289,7 @@ public sealed class Switch2LibraryScreen : Screen
             content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
             var b = new Button { Style = ChipStyle, Content = content, DataContext = "extra:" + (lab ?? label), FontSize = 13, ToolTip = full };
             b.Margin = new Thickness(0, 0, 8, 0);
-            b.Click += (_, _) => Host.Push(page());
+            b.Click += (_, _) => { if (page != null) Host.Push(page()); else act?.Invoke(); };
             _extras.Children.Add(b);
         }
         Extra(null, "\uE8F1", "Collections", "Your collections", () => new CollectionsScreen());
@@ -300,6 +300,7 @@ public sealed class Switch2LibraryScreen : Screen
         Extra("passport", "\uE909", "Passport", "Gamer Passport", PlayPages.Passport);
         // 10.6.2: adding your own game (a program, a shortcut or link, a script), last in the line.
         Extra(null, "\uE710", "Add a game", "Add your own game: a program, a shortcut or link, or a script", () => new AddCustomGameScreen());
+        Extra(null, "\uE72C", "Scan", "Look for newly installed games", null, () => _ = Host.ScanForNewGamesAsync());
         _extras.Visibility = _extras.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -992,6 +993,7 @@ public sealed class Switch2LibraryScreen : Screen
         if (hltbOn && HowLongToBeat.IsStale(g))
             _ = Task.Run(async () => await HowLongToBeat.GetAsync(g, bg)).ContinueWith(t =>
             {
+                _ = t.Exception; // the site couldn't be reached: what's on the card stays, and it isn't an error to log
                 if (_detailShown == key && t.Status == TaskStatus.RanToCompletion) FillHltb(t.Result);
             }, TaskScheduler.FromCurrentSynchronizationContext());
 

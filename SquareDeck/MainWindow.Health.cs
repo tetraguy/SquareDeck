@@ -56,7 +56,7 @@ public partial class MainWindow
 
         // After start-up has settled: no boot video or first-run setup in front.
         await Task.Delay(TimeSpan.FromSeconds(6));
-        for (int i = 0; i < 60 && (_bootVideo != null || Settings.SetupDone != true || _screens.Count > 0); i++) await Task.Delay(1000);
+        for (int i = 0; i < 60 && (_bootVideo != null || _boot != null || Settings.SetupDone != true || _screens.Count > 0); i++) await Task.Delay(1000);
         string? log = null;
         try
         {

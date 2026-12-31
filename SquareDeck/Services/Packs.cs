@@ -487,6 +487,7 @@ public static class Updater
         string extension = Path.GetExtension(file).ToLowerInvariant();
         if (extension is ".exe" or ".msi")
         {
+            ButtonHelper.Stop(); // it runs from the files about to be replaced
             Process.Start(new ProcessStartInfo(file) { UseShellExecute = true })?.Dispose();
             return;
         }

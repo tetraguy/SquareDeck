@@ -25,10 +25,10 @@ namespace SquareDeck.Widget
         private ColumnDefinition _barFill, _barRest;
         private TextBlock _barText, _numberText, _chipCustomText;
         private PowerDial _miniDial;
-        private readonly Button[] _miniChips = new Button[4];
-        private readonly Button[] _chips = new Button[4];
-        private readonly TextBlock[] _miniChipText = new TextBlock[4];
-        private readonly TextBlock[] _chipText = new TextBlock[4];
+        private readonly Button[] _miniChips = new Button[5];
+        private readonly Button[] _chips = new Button[5];
+        private readonly TextBlock[] _miniChipText = new TextBlock[5];
+        private readonly TextBlock[] _chipText = new TextBlock[5];
         private Button _barMinus, _barPlus, _numberMinus, _numberPlus, _numberButton, _chipCustom;
         private bool _numberOpen, _chipsCustom;
 
@@ -63,7 +63,7 @@ namespace SquareDeck.Widget
             Grid.SetColumn(_barPlus, 2);
             _lookBar.Children.Add(_barPlus);
 
-            // Mini dial: a small ring, with the four presets beside it as small chips.
+            // Mini dial: a small ring, with the five presets beside it as small chips.
             _lookMini = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 2, 0, 4) };
             _lookMini.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _lookMini.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -71,18 +71,18 @@ namespace SquareDeck.Widget
             _miniDial.SetAccent(_accent);
             _lookMini.Children.Add(new Viewbox { Height = 96, Width = 96, Child = _miniDial, VerticalAlignment = VerticalAlignment.Center });
             var miniChips = new Grid { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            miniChips.ColumnDefinitions.Add(new ColumnDefinition());
-            miniChips.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i = 0; i < 3; i++) miniChips.ColumnDefinitions.Add(new ColumnDefinition());
             miniChips.RowDefinitions.Add(new RowDefinition());
             miniChips.RowDefinitions.Add(new RowDefinition());
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 5; i++)
             {
                 int index = i;
                 _miniChipText[i] = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                 var b = new Button { Style = DeckButton, Content = _miniChipText[i], Height = 38, Margin = new Thickness(3), Padding = new Thickness(4, 2, 4, 2), HorizontalAlignment = HorizontalAlignment.Stretch };
-                b.Click += (s, e) => { if (_presetValues[index] > 0) SetTdp(_presetValues[index]); };
-                Grid.SetColumn(b, i % 2);
-                Grid.SetRow(b, i / 2);
+                ToolTipService.SetToolTip(b, PresetLooks[i].Name);
+                b.Click += (s, e) => UsePreset(index);
+                Grid.SetColumn(b, i % 3);
+                Grid.SetRow(b, i / 3);
                 miniChips.Children.Add(b);
                 _miniChips[i] = b;
             }
@@ -101,16 +101,16 @@ namespace SquareDeck.Widget
             _numberPlus = SmallButton("", "More power", () => SetTdp(_watts + 1));
             _lookNumber.Children.Add(_numberPlus);
 
-            // Preset chips: 10 W · 15 W · 20 W · 25 W · custom (the custom chip opens the slim bar for exact watts).
+            // Preset chips: 9 W · 15 W · 18 W · 25 W · 35 W · custom (the custom chip opens the slim bar for exact watts).
             _lookChips = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 2, 0, 4) };
-            for (int i = 0; i < 5; i++) _lookChips.ColumnDefinitions.Add(new ColumnDefinition());
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++) _lookChips.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i = 0; i < 5; i++)
             {
                 int index = i;
                 _chipText[i] = new TextBlock { FontSize = 13, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center };
                 var b = new Button { Style = DeckButton, Content = _chipText[i], Height = 40, Margin = new Thickness(2), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(20) };
                 ToolTipService.SetToolTip(b, PresetLooks[i].Name);
-                b.Click += (s, e) => { if (_presetValues[index] > 0) SetTdp(_presetValues[index]); };
+                b.Click += (s, e) => UsePreset(index);
                 Grid.SetColumn(b, i);
                 _lookChips.Children.Add(b);
                 _chips[i] = b;
@@ -119,7 +119,7 @@ namespace SquareDeck.Widget
             _chipCustom = new Button { Style = DeckButton, Content = _chipCustomText, Height = 40, Margin = new Thickness(2), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(20) };
             ToolTipService.SetToolTip(_chipCustom, "Custom: exact watts");
             _chipCustom.Click += (s, e) => { _chipsCustom = !_chipsCustom; ApplyPowerLook(_powerLook); };
-            Grid.SetColumn(_chipCustom, 4);
+            Grid.SetColumn(_chipCustom, 5);
             _lookChips.Children.Add(_chipCustom);
 
             BuildFiveLooks(body, at); // segmented ring, heat bar, equalizer, zones, tower
@@ -184,12 +184,12 @@ namespace SquareDeck.Widget
             UpdateMoreLooks(text, f);
             UpdateFiveLooks(text, f);
             foreach (var b in new[] { _barMinus, _barPlus, _numberMinus, _numberPlus, _numberButton }) b.IsEnabled = _tdpReady;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 5; i++)
             {
                 string w = _presetValues[i] > 0 ? _presetValues[i] + " W" : PresetLooks[i].Name;
                 _chipText[i].Text = w;
                 _miniChipText[i].Text = w;
-                bool on = _tdpReady && _presetValues[i] == _watts;
+                bool on = PresetOn(i);
                 foreach (var b in new[] { _chips[i], _miniChips[i] })
                 {
                     b.IsEnabled = _tdpReady;

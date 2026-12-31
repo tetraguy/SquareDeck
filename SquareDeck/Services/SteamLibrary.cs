@@ -87,6 +87,39 @@ public static partial class SteamLibrary
             .ToList();
     }
 
+    /// <summary>
+    /// The ids of what Steam has installed (or is downloading), from its files' names alone: nothing is read, so it can be
+    /// asked every few seconds. Null when Steam isn't there or a folder couldn't be looked at just now.
+    /// </summary>
+    public static HashSet<int>? InstalledIds()
+    {
+        try
+        {
+            var steam = FindSteamPath();
+            if (steam == null) return null;
+            var ids = new HashSet<int>();
+            foreach (var lib in GetLibraryFolders(steam))
+            {
+                var apps = Path.Combine(lib, "steamapps");
+                if (!Directory.Exists(apps)) continue;
+                foreach (var manifest in Directory.EnumerateFiles(apps, "appmanifest_*.acf"))
+                    if (int.TryParse(Path.GetFileNameWithoutExtension(manifest)["appmanifest_".Length..], out int id)) ids.Add(id);
+            }
+            return ids;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>How big an installed game is now (0 when its file can't be read).</summary>
+    public static long SizeOf(int appId)
+    {
+        try
+        {
+            return FindManifest(appId) is { } manifest && long.TryParse(Vdf.Parse(File.ReadAllText(manifest))["AppState"]?["SizeOnDisk"]?.Value, out long size) ? size : 0;
+        }
+        catch (Exception) { return 0; }
+    }
+
     private static IEnumerable<string> GetLibraryFolders(string steamPath)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -157,6 +190,9 @@ public static partial class SteamLibrary
         }
         return null;
     }
+
+    /// <summary>True when Steam has the game installed (its manifest is there), so its downloaded DLC can be read.</summary>
+    public static bool HasManifest(int appId) => FindManifest(appId) != null;
 
     /// <summary>App ids of the DLC that Steam has actually downloaded for a game.</summary>
     public static HashSet<int> GetInstalledDlcIds(int appId)

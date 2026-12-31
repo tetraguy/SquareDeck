@@ -279,6 +279,7 @@ public partial class MainWindow
     public async void GameBarGo(string where, bool fresh)
     {
         if (fresh) await Task.Delay(TimeSpan.FromSeconds(2.5));
+        while (_boot != null) await Task.Delay(100); // the startup animation is still in front
         // Not over the first-time setup.
         if (_screens.Any(s => s is SquareDeck.Screens.OnboardingScreen)) return;
         while (_screens.Count > 0 && !(_screens[^1] is SquareDeck.Screens.MenuScreen { Mandatory: true }) && _screens[^1] is not SquareDeck.Screens.BusyScreen)
@@ -435,7 +436,7 @@ public partial class MainWindow
             case "gamebar": ProcessUtil.Open("ms-gamebar://hotkey/?ihkid=IHKID_GAME_GUIDE_OVERLAY&source=GbEm"); break;
             case "commandcenter": ProcessUtil.Open("ms-gamebar://launchForeground/activate/B9ECED6F.ASUSCommandCenter_qmba6cd70vzyy_App_Widget"); break;
             case "armourycrate": ProcessUtil.Open("asusac://"); break;
-            case "screenshot": CaptureGame("IHKID_CAPTURE_GAME_SCREENSHOT"); break;
+            case "screenshot": TakeScreenshot(); break; // SquareDeck's own (MainWindow.Screenshots.cs)
             case "record": CaptureGame("IHKID_TOGGLE_GAME_RECORDING"); break;
             case "mic": ProcessUtil.Open("ms-gamebar://hotkey/?ihkid=IHKID_ALT_TOGGLE_MICROPHONE_CAPTURE&source=GbEm"); break;
             case "keyboard":
@@ -454,7 +455,9 @@ public partial class MainWindow
             {
                 // The running game's own choice when it has one, otherwise the usual setting.
                 bool boost = !TdpControl.EffectiveBoost;
-                if (TdpControl.GameProfile is { CpuBoost: not null } gp) { gp.CpuBoost = boost; Library.Save(); }
+                if (TdpControl.SessionBoost != null) TdpControl.SessionBoost = boost; // over a preset picked for now
+                else if (TdpControl.GameProfile is { CpuBoostPlugged: not null } pp && Battery.IsPluggedIn()) { pp.CpuBoostPlugged = boost; Library.Save(); }
+                else if (TdpControl.GameProfile is { CpuBoost: not null } gp) { gp.CpuBoost = boost; Library.Save(); }
                 else { Settings.CpuBoost = boost; Settings.Save(); }
                 TdpControl.UpdateReapplyTimer();
                 _ = TdpControl.ApplyAsync(quiet: true);
@@ -502,8 +505,9 @@ public partial class MainWindow
                 Settings.Save();
                 PerfOverlay.Apply(Settings);
                 Note(!Settings.OsdEnabled ? "Performance overlay off"
-                    : !FrameCounter.Ready ? "Performance overlay on. For FPS, set up the frame counter in Settings > Performance overlay."
+                    : !FrameCounter.Ready ? "Performance overlay on. Windows asks an administrator once, for FPS."
                     : "Performance overlay on");
+                if (Settings.OsdEnabled && !FrameCounter.Ready) _ = SetUpFpsAsync();
                 break;
             case "refresh":
                 CycleRefreshRate();
@@ -556,6 +560,29 @@ public partial class MainWindow
     /// <summary>A line in the Game Bar widget (if it's open) saying what a button just did.</summary>
     private void Note(string text) => WidgetBridge.Note(text);
 
+    private bool _fpsAsking, _fpsAsked;
+
+    /// <summary>
+    /// The overlay was turned on from the in-game menu, the widget or a button with its frame counter still to set up:
+    /// done there and then (Windows' administrator prompt), so FPS isn't left at "n/a". Asked once until SquareDeck
+    /// starts again; after that, Settings > Performance overlay has it.
+    /// </summary>
+    private async Task SetUpFpsAsync()
+    {
+        if (_fpsAsking) return;
+        _fpsAsking = true;
+        try
+        {
+            if (await Task.Run(FrameCounter.FindTask)) return;
+            if (_fpsAsked) { Note("For FPS, set up the frame counter in Settings > Performance overlay"); return; }
+            _fpsAsked = true;
+            string? error = await FrameCounter.SetUpAsync();
+            Note(error == null ? "The overlay shows FPS now" : "FPS isn't set up: " + error);
+        }
+        catch (Exception ex) { CrashLog.Write("Frame counter setup", ex); }
+        finally { _fpsAsking = false; }
+    }
+
     private async Task ToggleRadioAsync(Windows.Devices.Radios.RadioKind kind, string name)
     {
         var on = await NetworkService.GetRadioStateAsync(kind);
@@ -580,7 +607,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Asks Game Bar for a screenshot or recording of the game in front.
+    /// Asks Game Bar for a recording of the game in front (or a screenshot, when SquareDeck's own couldn't be taken).
     /// </summary>
     private void CaptureGame(string hotkey)
     {
@@ -1115,6 +1142,11 @@ public partial class MainWindow
         // What the session measured: frame rate, battery used, power and the hottest it got.
         if (_lastSessions.Remove(name, out var measured) && SessionLog.Facts(measured) is { Count: > 0 } facts)
             text += "  \u00B7  " + string.Join("  \u00B7  ", facts);
+        if (Playtime.Sessions.LastOrDefault(s => s.Name == name) is { } session)
+        {
+            int shots = (await SessionShotsAsync(session.Key, name, session.Start, session.Seconds)).Count;
+            if (shots > 0) text += $"  \u00B7  {shots} {(shots == 1 ? "screenshot" : "screenshots")}";
+        }
 
         var game = AllGames.FirstOrDefault(g => g.Name == name);
         var picture = game == null ? null : await GameIconAsync(game);
@@ -1493,6 +1525,7 @@ public partial class MainWindow
             if (!SteamLibrary.IsFullyInstalled(_installing.AppId)) return;
             ShowToast("DOWNLOAD", _installing.Name, "has finished installing", "", "download", game: _installing);
             AllyControl.React("download");
+            _justInstalled = _installing.AppId; // said here, so not again by the update check
             _installing = null;
             _ = ReloadAsync(waitForArt: false);
         }
@@ -1603,7 +1636,7 @@ public partial class MainWindow
         else
         {
             ProcessUtil.Open("ms-gamebar://hotkey/?ihkid=IHKID_GAME_GUIDE_OVERLAY&source=GbEm");
-            if (Settings.GameBarWidget && WidgetInstaller.Find() != null) _ = InstallWidgetQuietlyAsync();
+            if (WidgetChosen && Settings.GameBarWidget && WidgetInstaller.Find() != null) _ = InstallWidgetQuietlyAsync();
         }
     }
 

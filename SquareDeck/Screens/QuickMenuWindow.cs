@@ -6,8 +6,10 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using SquareDeck.Services;
+using Ellipse = System.Windows.Shapes.Ellipse;
 
 namespace SquareDeck.Screens;
 
@@ -16,18 +18,31 @@ namespace SquareDeck.Screens;
 /// Game Bar widget > In-game menu). A window of its own, always on top, that slides in over whatever is in front (a
 /// game, a cloud game, the desktop, any app) and slides away again, giving the focus back to it.
 ///
-/// Four tabs (LB / RB): Game (resume, SquareDeck, screenshot, record, keyboard, close the game, power), Performance (live
-/// readings, the TDP with presets and a per-game profile, the ASUS mode and fans, the frame cap and refresh rate),
-/// Quick settings (volume, brightness, what's playing and your quick tiles) and Device (battery, the lights, the
-/// controller's mouse mode and the menu's own choices). It reads and changes everything through the same calls as the
-/// Game Bar widget, so both always agree and do exactly the same things.
+/// 10.9.7, reworked: a glass panel with the game's art behind its card, a sliding tab bar, cards that glow when chosen,
+/// a line under the list that says what the chosen thing does, and button hints that follow it. New on the Game tab:
+///   - Suspend (Quick Resume): the game is frozen and its memory freed, to pick up later exactly where it was.
+///   - Quick Resume: the suspended games, each a press from resuming (swapping with the one running) or closing.
+///   - Pause game: freezes the game only while the menu is open (or every time, from Device > This menu).
+///   - Restart game, beside Close game.
+/// Choices that can't be undone (close, restart, swap, power) ask for a second press, and B cancels that first.
+/// 10.9.8: it vibrates like the rest of SquareDeck (MainWindow.QuickMenuRumble), under the same Controller settings.
+///
+/// Five tabs (LB / RB), opening on Game: Details (10.9.9: the running game's achievements, store details and your
+/// screenshots of it, shown big right in the menu), Game, Performance (live readings, the TDP with the five presets and a per-game profile, the ASUS mode and
+/// fans, the frame cap and refresh rate), Settings (volume, brightness, what's playing and your quick tiles) and Device
+/// (battery, the lights, connections and the menu's own choices). After them, unless it's turned off, a Spotify tab
+/// (QuickMenuWindow.Spotify.cs). It reads and changes everything through the same calls
+/// as the Game Bar widget, so both always agree and do exactly the same things.
 ///
 /// Controls: the d-pad (or left stick) moves, left / right also adjust sliders, A chooses, B or the summon buttons go
-/// back to the game, X takes a screenshot, Y goes to SquareDeck. Touch, the mouse and the keyboard work too; tapping
-/// outside the panel goes back to the game.
+/// back to the game, X takes a screenshot, Y goes to SquareDeck, LT / RT scroll. Touch, the mouse and the keyboard work
+/// too; tapping outside the panel goes back to the game.
 /// </summary>
-public sealed class QuickMenuWindow : Window
+public sealed partial class QuickMenuWindow : Window
 {
+    private static readonly Color Red = Color.FromRgb(0xE5, 0x48, 0x4D);
+    private static readonly Color Green = Color.FromRgb(0x3D, 0xD6, 0x8C);
+
     // ================================================================ the pieces a tab is made of
 
     private abstract class Item
@@ -41,6 +56,10 @@ public sealed class QuickMenuWindow : Window
         public virtual void Refresh() { }
         public virtual double FocusX => 0.5;
         public virtual void FocusNear(double x) { }
+        /// <summary>What the chosen thing does, shown under the list.</summary>
+        public virtual string? Tip => null;
+        /// <summary>The button hints while it's chosen (null: the usual ones).</summary>
+        public virtual string? Hints => null;
     }
 
     /// <summary>A heading, a note or a card that can't be chosen.</summary>
@@ -56,15 +75,24 @@ public sealed class QuickMenuWindow : Window
     {
         public required Border Box;
         public required TextBlock Glyph, Label, Value;
+        public required Border Dot;
+        public required ScaleTransform Scale;
         public required Action Run;
         public Func<bool?>? On;
         public Func<string?>? Text;
-        public string? Confirm;
-        public bool Danger;
+        /// <summary>Why it can't be chosen right now (null when it can): shown instead of running it.</summary>
+        public Func<string?>? Blocked;
+        public Func<string?>? Confirm;
+        public string? Tip;
+        public bool Danger, Primary, Bar;
+        public double Weight = 1;
         public string BaseLabel = "";
+        /// <summary>For a card whose icon and name say which of two modes is on: read each time it's drawn.</summary>
+        public Func<(string Glyph, string Label)>? Face;
+        public bool WasFocused;
     }
 
-    /// <summary>One or more buttons side by side; left and right move between them.</summary>
+    /// <summary>One or more cards side by side; left and right move between them.</summary>
     private sealed class CellRow : Item
     {
         private readonly QuickMenuWindow _menu;
@@ -72,42 +100,56 @@ public sealed class QuickMenuWindow : Window
         private int _col;
         private bool _focused;
 
-        public CellRow(QuickMenuWindow menu, IEnumerable<Cell> cells, double height)
+        public CellRow(QuickMenuWindow menu, IEnumerable<Cell> cells, double height, int columns = 0)
         {
             _menu = menu;
             Cells.AddRange(cells);
             var grid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             for (int i = 0; i < Cells.Count; i++)
             {
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 var c = Cells[i];
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(c.Weight, GridUnitType.Star) });
                 c.Box.Height = height;
                 c.Box.Margin = new Thickness(i == 0 ? 0 : 5, 0, i == Cells.Count - 1 ? 0 : 5, 0);
                 Grid.SetColumn(c.Box, i);
                 int index = i;
-                c.Box.MouseLeftButtonUp += (_, e) => { e.Handled = true; _menu.FocusItem(this); _col = index; Paint(); Accept(); };
+                c.Box.MouseLeftButtonUp += (_, e) => { e.Handled = true; _menu.FocusItem(this); _col = index; Paint(); _menu.ShowTip(); Accept(); };
                 grid.Children.Add(c.Box);
             }
+            // A short last row keeps its cards the width of the rows above.
+            for (int i = Cells.Count; i < columns; i++)
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            if (columns > Cells.Count && Cells.Count > 0) Cells[^1].Box.Margin = new Thickness(Cells.Count == 1 ? 0 : 5, 0, 5, 0);
             View = grid;
             Paint();
         }
 
+        private Cell Chosen => Cells[Math.Clamp(_col, 0, Cells.Count - 1)];
+
         public override void SetFocus(bool on) { _focused = on; Paint(); }
-        public override bool Left() { if (_col == 0) return false; _col--; Paint(); return true; }
-        public override bool Right() { if (_col >= Cells.Count - 1) return false; _col++; Paint(); return true; }
+        public override bool Left() { if (_col == 0) return false; _col--; _menu.Disarm(); Paint(); return true; }
+        public override bool Right() { if (_col >= Cells.Count - 1) return false; _col++; _menu.Disarm(); Paint(); return true; }
         public override double FocusX => Cells.Count <= 1 ? 0.5 : (_col + 0.5) / Cells.Count;
         public override void FocusNear(double x) { _col = Math.Clamp((int)(x * Cells.Count), 0, Cells.Count - 1); Paint(); }
+        public override string? Tip => Chosen.Blocked?.Invoke() ?? Chosen.Tip;
+        public override string? Hints => ReferenceEquals(_menu._armed, Chosen) ? "{Select}  Confirm      {Back}  Cancel" : null;
 
         public override void Accept()
         {
-            var c = Cells[_col];
-            if (c.Confirm != null && !ReferenceEquals(_menu._armed, c))
+            var c = Chosen;
+            if (c.Blocked?.Invoke() is { } why)
             {
-                _menu.Arm(c);
+                Sound(UiSound.Error);
+                _menu.ShowNote(why);
+                return;
+            }
+            if (c.Confirm?.Invoke() is { } ask && !ReferenceEquals(_menu._armed, c))
+            {
+                _menu.Arm(c, ask);
                 return;
             }
             _menu.Disarm();
-            UiSound.Select();
+            Sound(UiSound.Select); _menu._host.QuickMenuRumble("select");
             c.Run();
         }
 
@@ -118,19 +160,49 @@ public sealed class QuickMenuWindow : Window
             for (int i = 0; i < Cells.Count; i++)
             {
                 var c = Cells[i];
+                if (c.Face?.Invoke() is { } face)
+                {
+                    c.Glyph.Text = face.Glyph;
+                    c.BaseLabel = face.Label;
+                }
                 bool on = c.On?.Invoke() == true;
                 bool focus = _focused && i == _col;
                 bool armed = ReferenceEquals(_menu._armed, c);
-                var accent = c.Danger ? Color.FromRgb(0xE5, 0x48, 0x4D) : _menu._accent;
-                c.Box.Background = new SolidColorBrush(on ? Color.FromArgb(0x55, accent.R, accent.G, accent.B) : armed ? Color.FromArgb(0x66, 0xE5, 0x48, 0x4D) : _menu._card);
-                c.Box.BorderBrush = new SolidColorBrush(focus ? accent : _menu._line);
-                c.Box.BorderThickness = new Thickness(focus ? 2.5 : 1);
-                c.Glyph.Foreground = new SolidColorBrush(on || (focus && c.Danger) ? accent : _menu._text);
-                c.Label.Text = armed ? c.Confirm : c.BaseLabel;
-                string? value = c.Text?.Invoke() ?? (c.On == null ? null : c.On() switch { true => "On", false => "Off", _ => null });
+                bool blocked = c.Blocked?.Invoke() != null;
+                var accent = c.Danger ? Red : _menu._accent;
+                Color back = c.Primary ? (focus ? Lighten(_menu._accent, 0.12) : _menu._accent)
+                    : armed ? Color.FromArgb(0x70, Red.R, Red.G, Red.B)
+                    : on ? Color.FromArgb(focus ? (byte)0x55 : (byte)0x3A, accent.R, accent.G, accent.B)
+                    : focus ? _menu._cardHi : _menu._card;
+                c.Box.Background = Solid(back);
+                c.Box.BorderBrush = Solid(focus ? (armed ? Red : c.Primary ? _menu._text : accent) : c.Primary ? Colors.Transparent : _menu._line);
+                c.Box.BorderThickness = new Thickness(focus ? 2 : 1);
+                var glow = !focus ? null : armed || c.Danger ? _menu._glowRed : _menu._glow;
+                if (!ReferenceEquals(c.Box.Effect, glow)) c.Box.Effect = glow;
+                c.Box.Opacity = blocked ? 0.5 : 1;
+                var ink = c.Primary ? _menu._bg : _menu._text;
+                c.Glyph.Foreground = Solid(c.Primary ? _menu._bg : on || focus ? accent : _menu._subtle);
+                c.Label.Foreground = Solid(ink);
+                c.Value.Foreground = Solid(c.Primary ? Color.FromArgb(0xC0, _menu._bg.R, _menu._bg.G, _menu._bg.B) : _menu._subtle);
+                c.Label.Text = armed ? _menu._armedText ?? c.BaseLabel : c.BaseLabel;
+                string? value = c.Text?.Invoke() ?? (c.On == null || !c.Bar ? null : c.On() switch { true => "On", false => "Off", _ => null });
                 c.Value.Text = value ?? "";
                 c.Value.Visibility = string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible;
-                c.Box.RenderTransform = new ScaleTransform(focus ? 1.03 : 1, focus ? 1.03 : 1);
+                // A toggle's light in the corner.
+                c.Dot.Visibility = c.On?.Invoke() is bool ? Visibility.Visible : Visibility.Collapsed;
+                c.Dot.Background = Solid(on ? accent : _menu._off);
+                if (focus != c.WasFocused)
+                {
+                    c.WasFocused = focus;
+                    double to = focus ? 1.03 : 1;
+                    if (Theme.ReduceMotion) { c.Scale.ScaleX = c.Scale.ScaleY = to; }
+                    else
+                    {
+                        var grow = new DoubleAnimation(to, TimeSpan.FromMilliseconds(140)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+                        c.Scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+                        c.Scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+                    }
+                }
             }
         }
     }
@@ -144,46 +216,51 @@ public sealed class QuickMenuWindow : Window
         private readonly Func<int, string> _label;
         private readonly int _min, _max, _step;
         private readonly Action? _accept;
-        private readonly Border _box, _fill, _track;
-        private readonly TextBlock _value, _glyph;
+        private readonly string? _acceptName, _tip;
+        private readonly Border _box, _fill, _track, _valuePill;
+        private readonly Ellipse _thumb;
+        private readonly TextBlock _value, _glyph, _title;
         private bool _focused;
         private int? _pending;
         private DateTime _pendingAt;
 
-        public SliderRow(QuickMenuWindow menu, string glyph, string name, int min, int max, int step, Func<int?> get, Action<int> set, Func<int, string> label, Action? accept = null)
+        public SliderRow(QuickMenuWindow menu, string glyph, string name, int min, int max, int step, Func<int?> get, Action<int> set, Func<int, string> label,
+            Action? accept = null, string? acceptName = null, string? tip = null)
         {
-            _menu = menu; _get = get; _set = set; _label = label; _min = min; _max = Math.Max(min + 1, max); _step = step; _accept = accept;
-            _glyph = Glyph(glyph, 22);
-            var title = Label(name, 17);
-            _value = Label("", 17, bold: true);
-            _value.HorizontalAlignment = HorizontalAlignment.Right;
+            _menu = menu; _get = get; _set = set; _label = label; _min = min; _max = Math.Max(min + 1, max); _step = step;
+            _accept = accept; _acceptName = acceptName; _tip = tip;
+            _glyph = Glyph(glyph, 20);
+            _glyph.Margin = new Thickness(0, 0, 12, 0);
+            _title = Label(name, 16, bold: true);
+            _value = Label("", 14, bold: true);
+            _valuePill = new Border { Child = _value, CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 3, 10, 4), HorizontalAlignment = HorizontalAlignment.Right };
             var top = new Grid();
             var left = new StackPanel { Orientation = Orientation.Horizontal };
-            _glyph.Margin = new Thickness(0, 0, 12, 0);
             left.Children.Add(_glyph);
-            left.Children.Add(title);
+            left.Children.Add(_title);
             top.Children.Add(left);
-            top.Children.Add(_value);
-            _track = new Border { Height = 8, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 12, 0, 0) };
-            _fill = new Border { Height = 8, CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
-            var trackHolder = new Grid();
-            trackHolder.Children.Add(_track);
-            var fillHolder = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-            fillHolder.Children.Add(_fill);
-            trackHolder.Children.Add(fillHolder);
+            top.Children.Add(_valuePill);
+            _track = new Border { Height = 10, CornerRadius = new CornerRadius(5) };
+            _fill = new Border { Height = 10, CornerRadius = new CornerRadius(5), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+            _thumb = new Ellipse { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Effect = new DropShadowEffect { BlurRadius = 8, ShadowDepth = 1, Opacity = 0.4 } };
+            var bar = new Grid { Height = 22, Margin = new Thickness(0, 12, 0, 0) };
+            bar.Children.Add(_track);
+            bar.Children.Add(_fill);
+            bar.Children.Add(_thumb);
             var stack = new StackPanel();
             stack.Children.Add(top);
-            stack.Children.Add(trackHolder);
-            _box = new Border { Child = stack, CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 14, 18, 16), Margin = new Thickness(0, 0, 0, 10), Background = Brushes.Transparent };
-            _box.MouseLeftButtonDown += (_, e) =>
+            stack.Children.Add(bar);
+            _box = new Border { Child = stack, CornerRadius = new CornerRadius(18), Padding = new Thickness(18, 14, 18, 14), Margin = new Thickness(0, 0, 0, 10), BorderThickness = new Thickness(1), Cursor = Cursors.Hand };
+            void At(MouseEventArgs e)
             {
-                e.Handled = true;
-                _menu.FocusItem(this);
                 double w = _track.ActualWidth;
                 if (w <= 0) return;
                 double x = e.GetPosition(_track).X / w;
                 Commit((int)Math.Round(_min + Math.Clamp(x, 0, 1) * (_max - _min)));
-            };
+            }
+            _box.MouseLeftButtonDown += (_, e) => { e.Handled = true; _menu.FocusItem(this); _box.CaptureMouse(); At(e); };
+            _box.MouseMove += (_, e) => { if (_box.IsMouseCaptured) At(e); };
+            _box.MouseLeftButtonUp += (_, e) => { e.Handled = true; _box.ReleaseMouseCapture(); };
             _track.SizeChanged += (_, _) => Paint();
             View = _box;
             Paint();
@@ -194,31 +271,42 @@ public sealed class QuickMenuWindow : Window
         private void Commit(int value)
         {
             value = Math.Clamp(value, _min, _max);
+            if (value == Current && _pending != null) return;
             _pending = value;
             _pendingAt = DateTime.Now;
             _set(value);
-            UiSound.Move();
+            Sound(UiSound.Move); _menu._host.QuickMenuRumble("slider");
             Paint();
         }
 
         public override void SetFocus(bool on) { _focused = on; Paint(); }
         public override bool Left() { Commit(Current - _step); return true; }
         public override bool Right() { Commit(Current + _step); return true; }
-        public override void Accept() { if (_accept != null) { UiSound.Select(); _accept(); } }
+        public override void Accept() { if (_accept != null) { Sound(UiSound.Select); _menu._host.QuickMenuRumble("select"); _accept(); } }
         public override void Refresh() => Paint();
+        public override string? Tip => _tip;
+        public override string? Hints => _acceptName != null ? $"◀▶  Adjust      {{Select}}  {_acceptName}      {{Back}}  Resume" : "◀▶  Adjust      {Back}  Resume";
 
         private void Paint()
         {
             int v = Current;
             _value.Text = _label(v);
-            _box.Background = new SolidColorBrush(_focused ? _menu._card : Colors.Transparent);
-            _box.BorderBrush = new SolidColorBrush(_focused ? _menu._accent : Colors.Transparent);
-            _box.BorderThickness = new Thickness(_focused ? 2.5 : 0);
-            _track.Background = new SolidColorBrush(_menu._off);
-            _fill.Background = new SolidColorBrush(_menu._accent);
+            _box.Background = Solid(_focused ? _menu._cardHi : _menu._card);
+            _box.BorderBrush = Solid(_focused ? _menu._accent : _menu._line);
+            _box.BorderThickness = new Thickness(_focused ? 2 : 1);
+            var glow = _focused ? _menu._glow : null;
+            if (!ReferenceEquals(_box.Effect, glow)) _box.Effect = glow;
+            _track.Background = Solid(_menu._off);
+            _fill.Background = Solid(_menu._accent);
+            _thumb.Fill = Solid(_focused ? _menu._text : Lighten(_menu._accent, 0.25));
+            _valuePill.Background = Solid(_focused ? Color.FromArgb(0x40, _menu._accent.R, _menu._accent.G, _menu._accent.B) : _menu._off);
+            _value.Foreground = Solid(_menu._text);
+            _title.Foreground = Solid(_menu._text);
             double w = _track.ActualWidth;
-            _fill.Width = w <= 0 ? 0 : Math.Max(8, w * (v - _min) / (double)(_max - _min));
-            _glyph.Foreground = new SolidColorBrush(_focused ? _menu._accent : _menu._text);
+            double part = (v - _min) / (double)(_max - _min);
+            _fill.Width = w <= 0 ? 0 : Math.Max(10, w * part);
+            _thumb.Margin = new Thickness(w <= 0 ? 0 : Math.Clamp(w * part - 10, 0, Math.Max(0, w - 20)), 0, 0, 0);
+            _glyph.Foreground = Solid(_focused ? _menu._accent : _menu._subtle);
         }
     }
 
@@ -226,30 +314,44 @@ public sealed class QuickMenuWindow : Window
 
     private readonly MainWindow _host;
     private readonly Grid _root = new();
-    private readonly Border _scrim = new() { Background = new SolidColorBrush(Color.FromArgb(0x8C, 0, 0, 0)) };
+    private readonly Border _scrim = new();
     private readonly Border _panel = new() { ClipToBounds = true };
+    private readonly Border _shadow = new() { IsHitTestVisible = false };
     private readonly TranslateTransform _slide = new();
-    private readonly StackPanel _items = new() { Margin = new Thickness(26, 6, 26, 24) };
+    private readonly StackPanel _items = new() { Margin = new Thickness(24, 4, 24, 24) };
     private readonly ScrollViewer _scroll;
-    private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly TextBlock _clock = Label("", 34, bold: true);
-    private readonly TextBlock _date = Label("", 15);
-    private readonly TextBlock _battery = Label("", 17, bold: true);
-    private readonly TextBlock _batteryGlyph = Glyph("\uE83F", 22);
-    private readonly TextBlock _note = Label("", 16, bold: true);
-    private readonly Border _noteBox = new() { CornerRadius = new CornerRadius(18), Padding = new Thickness(18, 8, 18, 9), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 74), Opacity = 0, IsHitTestVisible = false };
+    private readonly Grid _tabTrack = new();
+    private readonly Grid _tabCells = new();
+    private readonly Border _tabPill = new() { CornerRadius = new CornerRadius(16), HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TranslateTransform _tabSlide = new();
+    private readonly TextBlock _clock = Label("", 28, bold: true);
+    private readonly TextBlock _date = Label("", 14);
+    private readonly TextBlock _battery = Label("", 14, bold: true);
+    private readonly TextBlock _batteryGlyph = Glyph("\uE83F", 18);
+    private readonly TextBlock _wifiGlyph = Glyph("\uE701", 17);
+    private readonly Border _batteryPill = new() { CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 5, 12, 6) };
+    private readonly Border _closeButton = new() { Width = 38, Height = 38, CornerRadius = new CornerRadius(19), Margin = new Thickness(10, 0, 0, 0), Cursor = Cursors.Hand };
+    private readonly TextBlock _tip = Label("", 13);
+    private readonly HintBar _hints = new("");
+    private readonly Border _footer = new() { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(24, 10, 24, 16) };
+    private readonly TextBlock _note = Label("", 15, bold: true);
+    private readonly Border _noteBox = new() { CornerRadius = new CornerRadius(18), Padding = new Thickness(18, 8, 18, 9), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 24, 112), Opacity = 0, IsHitTestVisible = false };
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
-    private readonly DispatcherTimer _disarm = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer _disarm = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly List<Item> _list = new();
-    private readonly List<(string Name, string Glyph)> _tabs = new() { ("Game", "\uE7FC"), ("Performance", "\uEC4A"), ("Quick settings", "\uE9E9"), ("Device", "\uE7F8") };
-    private int _tab, _focus = -1;
+    private readonly List<(string Name, string Glyph)> _tabs = new() { ("Details", "\uE946"), ("Game", "\uE7FC"), ("Performance", "\uEC4A"), ("Settings", "\uE9E9"), ("Device", "\uE7F8") };
+    private const int GameTab = 1;
+    private int _tab = GameTab, _focus = -1;
     private JsonObject _state = new();
     private string _shape = "";
     private IntPtr _previous;
     private DateTime _openedAt;
     private bool _closing;
     private Cell? _armed;
-    private Color _accent, _card, _line, _text, _subtle, _off, _bg;
+    private string? _armedText;
+    private Color _accent, _card, _cardHi, _line, _text, _subtle, _off, _bg;
+    private DropShadowEffect? _glow, _glowRed;
+    private string? _shownTip, _shownHints;
     private readonly CpuMeter _cpu = new();
 
     public bool IsOpen { get; private set; }
@@ -277,32 +379,49 @@ public sealed class QuickMenuWindow : Window
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        // Top: the time and the battery.
-        var header = new Grid { Margin = new Thickness(28, 24, 28, 10) };
-        var time = new StackPanel();
+        // Top: the time, then the connection, the battery and a close button for touch.
+        var header = new Grid { Margin = new Thickness(26, 22, 22, 12) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var time = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         time.Children.Add(_clock);
         time.Children.Add(_date);
         header.Children.Add(time);
-        var battery = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-        _batteryGlyph.Margin = new Thickness(0, 0, 8, 0);
-        battery.Children.Add(_batteryGlyph);
-        battery.Children.Add(_battery);
-        header.Children.Add(battery);
+        var status = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        _wifiGlyph.Margin = new Thickness(0, 0, 12, 0);
+        status.Children.Add(_wifiGlyph);
+        var batteryRow = new StackPanel { Orientation = Orientation.Horizontal };
+        _batteryGlyph.Margin = new Thickness(0, 0, 6, 0);
+        batteryRow.Children.Add(_batteryGlyph);
+        batteryRow.Children.Add(_battery);
+        _batteryPill.Child = batteryRow;
+        status.Children.Add(_batteryPill);
+        _closeButton.Child = new TextBlock { Text = "\uE711", FontFamily = IconFont, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        _closeButton.ToolTip = "Back to the game";
+        _closeButton.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseMenu(); };
+        status.Children.Add(_closeButton);
+        Grid.SetColumn(status, 1);
+        header.Children.Add(status);
         Grid.SetRow(header, 0);
         layout.Children.Add(header);
 
-        // The tabs, with LB and RB either side.
-        var tabs = new Grid { Margin = new Thickness(20, 4, 20, 12) };
+        // The tabs: a track with a pill that slides to the one chosen, LB and RB either side.
+        var tabs = new Grid { Margin = new Thickness(18, 2, 18, 12) };
         tabs.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         tabs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         tabs.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var lb = new HintBar("{LB}") { VerticalAlignment = VerticalAlignment.Center };
-        var rb = new HintBar("{RB}") { VerticalAlignment = VerticalAlignment.Center };
+        var lb = new HintBar("LB") { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        var rb = new HintBar("RB") { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        var trackBox = new Border { CornerRadius = new CornerRadius(20), Padding = new Thickness(4), Child = _tabTrack };
+        _tabPill.RenderTransform = _tabSlide;
+        _tabTrack.Children.Add(_tabPill);
+        _tabTrack.Children.Add(_tabCells);
+        _tabTrack.SizeChanged += (_, _) => PlaceTabPill(animate: false);
         Grid.SetColumn(lb, 0);
-        Grid.SetColumn(_tabStrip, 1);
+        Grid.SetColumn(trackBox, 1);
         Grid.SetColumn(rb, 2);
         tabs.Children.Add(lb);
-        tabs.Children.Add(_tabStrip);
+        tabs.Children.Add(trackBox);
         tabs.Children.Add(rb);
         Grid.SetRow(tabs, 1);
         layout.Children.Add(tabs);
@@ -310,20 +429,34 @@ public sealed class QuickMenuWindow : Window
         Grid.SetRow(_scroll, 2);
         layout.Children.Add(_scroll);
 
-        var hints = new HintBar("{Select}  Choose      ◀▶  Adjust      {Details}  Screenshot      {Options}  SquareDeck      {Back}  Back to the game")
-        { Margin = new Thickness(26, 10, 26, 18), HorizontalAlignment = HorizontalAlignment.Center };
-        Grid.SetRow(hints, 3);
-        layout.Children.Add(hints);
+        // Bottom: what the chosen thing does, and the buttons.
+        var foot = new StackPanel();
+        _tip.TextWrapping = TextWrapping.Wrap;
+        _tip.MinHeight = 34;
+        _tip.Margin = new Thickness(2, 0, 2, 8);
+        foot.Children.Add(_tip);
+        _hints.HorizontalAlignment = HorizontalAlignment.Center;
+        foot.Children.Add(_hints);
+        _footer.Child = foot;
+        Grid.SetRow(_footer, 3);
+        layout.Children.Add(_footer);
 
         var inner = new Grid();
         inner.Children.Add(layout);
         _noteBox.Child = _note;
+        _note.TextWrapping = TextWrapping.Wrap;
+        _note.TextAlignment = TextAlignment.Center;
+        inner.Children.Add(BuildPreview());
         inner.Children.Add(_noteBox);
         _panel.Child = inner;
         _panel.RenderTransform = _slide;
         _panel.MouseLeftButtonUp += (_, e) => e.Handled = true; // taps on the panel don't fall through to the scrim
+        _shadow.RenderTransform = _slide;
+        _root.Children.Add(_shadow);
+        _root.Children.Add(_companion); // over the game, beside the panel
         _root.Children.Add(_panel);
         Content = _root;
+        _trackBox = trackBox;
 
         _tick.Tick += (_, _) => RefreshState();
         _disarm.Tick += (_, _) => Disarm();
@@ -332,23 +465,38 @@ public sealed class QuickMenuWindow : Window
         KeyDown += OnKey;
     }
 
+    private readonly Border _trackBox;
+    private readonly QuickMenuCompanion _companion = new();
+
+    /// <summary>What the companion knows: the game, how long, the battery, paused or not, and music.</summary>
+    private QuickMenuCompanion.Moment CompanionMoment() => new(Str("game.name") ?? "", Int("game.minutes"), Int("battery"), Bool("plugged") == true,
+        _host.QuickMenuPaused, Bool("media.playing") == true, DateTime.Now.Hour);
+
     // ---------------------------------------------------------------- opening and closing
 
-    public void OpenMenu()
+    /// <summary>Opens on the Game tab (10.9.9), or on <paramref name="tab"/>.</summary>
+    public void OpenMenu(int? tab = null)
     {
         if (IsOpen && !_closing) return;
         _closing = false;
+        SetTabs();
+        _tab = Math.Clamp(tab ?? GameTab, 0, _tabs.Count - 1);
+        _soundsOn = _host.Settings.QuickMenuSounds;
+        HidePreview();
         _previous = WindowActivator.Foreground();
         _openedAt = DateTime.Now;
         Colorize();
         // The screen the game is on, whole.
         var area = ScreenOf(_previous);
         Left = area.Left; Top = area.Top; Width = area.Width; Height = area.Height;
-        double width = Math.Min(560, Math.Max(400, area.Width * 0.4));
+        double width = Math.Min(600, Math.Max(440, area.Width * 0.42));
         _panel.Width = width;
+        _shadow.Width = width;
         bool right = _host.Settings.QuickMenuSide == "right";
         _panel.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        _panel.CornerRadius = right ? new CornerRadius(24, 0, 0, 24) : new CornerRadius(0, 24, 24, 0);
+        _shadow.HorizontalAlignment = _panel.HorizontalAlignment;
+        _panel.CornerRadius = right ? new CornerRadius(28, 0, 0, 28) : new CornerRadius(0, 28, 28, 0);
+        _shadow.CornerRadius = _panel.CornerRadius;
         _panel.BorderThickness = right ? new Thickness(1, 0, 0, 0) : new Thickness(0, 0, 1, 0);
         _state = SafeState();
         _shape = "";
@@ -361,15 +509,20 @@ public sealed class QuickMenuWindow : Window
         if (takes) WindowActivator.ShowOnTop(this); else WindowActivator.KeepOnTop(this);
         IsOpen = true;
         _tick.Start();
+        PlaceTabPill(animate: false);
         // Slides in from its side with a little settle; the scrim fades in behind.
         double from = right ? width : -width;
         if (Theme.ReduceMotion) { _slide.BeginAnimation(TranslateTransform.XProperty, null); _slide.X = 0; _scrim.Opacity = 1; }
         else
         {
-            _slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = new BackEase { Amplitude = 0.25, EasingMode = EasingMode.EaseOut } });
-            _scrim.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+            _slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, 0, TimeSpan.FromMilliseconds(340)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            _scrim.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
         }
-        UiSound.Select();
+        if (Node("game") != null) _companion.Arrive(CompanionMoment(), width, right, _card, _line, _text);
+        else _companion.Visibility = Visibility.Collapsed; // it's there for the game
+        Sound(UiSound.Select); _host.QuickMenuRumble("select");
+        // Paused every time the menu opens (Device > This menu), when the game allows it.
+        if (_host.Settings.QuickMenuPause) _ = PauseAsync(quiet: true);
     }
 
     /// <summary>Slides away; the game (or whatever was in front) gets the focus back unless <paramref name="restore"/> is false.</summary>
@@ -378,7 +531,10 @@ public sealed class QuickMenuWindow : Window
         if (!IsOpen || _closing) return;
         _closing = true;
         _tick.Stop();
+        _companion.Leave();
+        HidePreview();
         Disarm();
+        _host.QuickMenuUnpause(); // a paused game carries on as the menu slides away
         void Done()
         {
             if (!_closing) return;
@@ -394,12 +550,24 @@ public sealed class QuickMenuWindow : Window
         slide.Completed += (_, _) => Done();
         _slide.BeginAnimation(TranslateTransform.XProperty, slide);
         _scrim.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(200)));
-        UiSound.Back();
+        Sound(UiSound.Back);
     }
 
     /// <summary>Closes the menu, then does something once it's out of the way (a screenshot shouldn't show the menu).</summary>
     private void Then(Action what, int delayMs = 250, bool restore = true) =>
         CloseMenu(restore, () => Dispatcher.BeginInvoke(async () => { await Task.Delay(delayMs); what(); }));
+
+    /// <summary>
+    /// Like <see cref="Then"/>, for SquareDeck's own work that brings it forward (close, suspend, resume, restart).
+    /// 11.0.0: SquareDeck is asked to come forward first, while the menu still has the focus (Windows refuses a window in
+    /// the background that asks after the game is back in front), then the menu slides away over it.
+    /// </summary>
+    private void ThenHost(Func<Task> what)
+    {
+        if (!IsOpen || _closing) return;
+        _ = what();
+        CloseMenu(restore: false);
+    }
 
     // ---------------------------------------------------------------- input
 
@@ -408,20 +576,23 @@ public sealed class QuickMenuWindow : Window
     {
         if (!IsOpen || _closing) return;
         if (DateTime.Now - _openedAt < TimeSpan.FromMilliseconds(250)) return; // the buttons that opened it don't count
+        if (_previewAt >= 0) { PreviewAction(action); return; }
         switch (action)
         {
             case NavAction.Up: Move(-1); break;
             case NavAction.Down: Move(1); break;
-            case NavAction.Left: if (Current?.Left() != true) Feedback(); break;
-            case NavAction.Right: if (Current?.Right() != true) Feedback(); break;
-            case NavAction.Accept: Current?.Accept(); break;
+            case NavAction.Left: Current?.Left(); ShowTip(); break;
+            case NavAction.Right: Current?.Right(); ShowTip(); break;
+            case NavAction.Accept: Current?.Accept(); ShowTip(); break;
             case NavAction.LB: SwitchTab(-1); break;
             case NavAction.RB: SwitchTab(1); break;
             case NavAction.X: Then(() => _host.QuickMenuAction("screenshot"), 350); break;
             case NavAction.Y: Then(() => _host.QuickMenuAction("home"), 120, restore: false); break;
             case NavAction.LT: _scroll.ScrollToVerticalOffset(_scroll.VerticalOffset - 240); break;
             case NavAction.RT: _scroll.ScrollToVerticalOffset(_scroll.VerticalOffset + 240); break;
-            case NavAction.Back or NavAction.Start or NavAction.View: CloseMenu(); break;
+            case NavAction.Back when _armed != null: Disarm(); Sound(UiSound.Back); _host.QuickMenuRumble("back"); break; // B first cancels a "press again"
+            case NavAction.Back when SpBack(): break; // out of an open playlist first
+            case NavAction.Back or NavAction.Start or NavAction.View: _host.QuickMenuRumble("back"); CloseMenu(); break;
         }
     }
 
@@ -438,8 +609,6 @@ public sealed class QuickMenuWindow : Window
         OnAction(action.Value);
     }
 
-    private static void Feedback() { }
-
     private Item? Current => _focus >= 0 && _focus < _list.Count ? _list[_focus] : null;
 
     private void Move(int delta)
@@ -450,7 +619,7 @@ public sealed class QuickMenuWindow : Window
         do { i += delta; } while (i >= 0 && i < _list.Count && !_list[i].CanFocus);
         if (i < 0 || i >= _list.Count) { if (delta < 0) _scroll.ScrollToTop(); else _scroll.ScrollToBottom(); return; }
         SetFocusIndex(i, x);
-        UiSound.Move();
+        Sound(UiSound.Move); _host.QuickMenuRumble("move");
     }
 
     private void SetFocusIndex(int index, double x = -1)
@@ -461,7 +630,8 @@ public sealed class QuickMenuWindow : Window
         if (Current is not { } item) return;
         if (x >= 0) item.FocusNear(x);
         item.SetFocus(true);
-        item.View.BringIntoView(new Rect(0, -60, item.View.ActualWidth, item.View.ActualHeight + 120));
+        item.View.BringIntoView(new Rect(0, -70, item.View.ActualWidth, item.View.ActualHeight + 140));
+        ShowTip();
     }
 
     private void FocusItem(Item item)
@@ -473,19 +643,31 @@ public sealed class QuickMenuWindow : Window
     private void SwitchTab(int delta)
     {
         _tab = (_tab + delta + _tabs.Count) % _tabs.Count;
-        UiSound.Move();
+        Sound(UiSound.Page); _host.QuickMenuRumble("tab");
         _shape = "";
         BuildTab(keepFocus: false);
         _scroll.ScrollToTop();
+        PlaceTabPill(animate: true);
+        _companion.Notice();
+        // The new tab's cards ease in.
+        if (!Theme.ReduceMotion)
+        {
+            var shift = new TranslateTransform(delta > 0 ? 24 : -24, 0);
+            _items.RenderTransform = shift;
+            shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            _items.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(200)));
+        }
     }
 
-    private void Arm(Cell cell)
+    private void Arm(Cell cell, string text)
     {
         _armed = cell;
+        _armedText = text;
         _disarm.Stop();
         _disarm.Start();
-        UiSound.Move();
+        Sound(UiSound.Move); _host.QuickMenuRumble("confirm");
         foreach (var row in _list.OfType<CellRow>()) row.Paint();
+        ShowTip();
     }
 
     private void Disarm()
@@ -493,7 +675,19 @@ public sealed class QuickMenuWindow : Window
         _disarm.Stop();
         if (_armed == null) return;
         _armed = null;
+        _armedText = null;
         foreach (var row in _list.OfType<CellRow>()) row.Paint();
+        ShowTip();
+    }
+
+    /// <summary>The line under the list and the button hints follow what's chosen.</summary>
+    private void ShowTip()
+    {
+        var item = Current;
+        string tip = item?.Tip ?? "";
+        string hints = item?.Hints ?? "{Select}  Choose      {Details}  Screenshot      {Options}  SquareDeck      {Back}  " + (Node("game") != null ? "Resume" : "Close");
+        if (tip != _shownTip) { _shownTip = tip; _tip.Text = tip; }
+        if (hints != _shownHints) { _shownHints = hints; _hints.Template = hints; }
     }
 
     // ---------------------------------------------------------------- state
@@ -509,9 +703,12 @@ public sealed class QuickMenuWindow : Window
         _state = SafeState();
         _cpu.Sample();
         RefreshClock();
-        // Something appeared or went (a game, music, a slider): the tab is laid out again, on the same spot.
+        _companion.Refresh(CompanionMoment());
+        SpTick();
+        // Something appeared or went (a game, music, a suspended game, a slider): the tab is laid out again, on the same spot.
         if (Shape() != _shape) { BuildTab(keepFocus: true); return; }
         foreach (var item in _list) item.Refresh();
+        ShowTip();
     }
 
     private void RefreshClock()
@@ -520,9 +717,15 @@ public sealed class QuickMenuWindow : Window
         _date.Text = DateTime.Now.ToString("dddd, MMMM d");
         int? pct = Int("battery");
         bool plugged = Bool("plugged") == true;
-        _battery.Text = pct is int p ? p + "%" + (Int("left") is int left && !plugged ? $"  ·  {left / 60}h {left % 60:00}m" : plugged ? "  ·  Charging" : "") : "";
+        _battery.Text = pct is int p ? p + "%" : "";
+        _batteryPill.Visibility = pct is int ? Visibility.Visible : Visibility.Collapsed;
+        _batteryPill.ToolTip = Int("left") is int left ? (plugged ? $"Full in {left / 60} h {left % 60:00} min" : $"About {left / 60} h {left % 60:00} min left") : null;
         _batteryGlyph.Text = plugged ? "\uE83E" : pct is int b ? b switch { < 10 => "\uE850", < 30 => "\uE852", < 60 => "\uE855", < 90 => "\uE858", _ => "\uE83F" } : "\uE83F";
-        _batteryGlyph.Foreground = new SolidColorBrush(pct is < 20 && !plugged ? Color.FromRgb(0xE5, 0x48, 0x4D) : _text);
+        var low = pct is < 20 && !plugged;
+        _batteryGlyph.Foreground = Solid(low ? Red : plugged ? Green : _text);
+        _batteryPill.Background = Solid(low ? Color.FromArgb(0x40, Red.R, Red.G, Red.B) : _card);
+        _wifiGlyph.Text = Bool("toggles.airplane") == true ? "\uE709" : "\uE701";
+        _wifiGlyph.Foreground = Solid(Bool("toggles.wifi") == false && Bool("toggles.airplane") != true ? _off : _subtle);
     }
 
     private JsonNode? Node(string path)
@@ -543,9 +746,18 @@ public sealed class QuickMenuWindow : Window
         Dispatcher.BeginInvoke(async () => { await Task.Delay(450); RefreshState(); });
     }
 
+    /// <summary>A game SquareDeck started is running (not a cloud game or another app in front).</summary>
+    private bool LibraryGame => Str("game.key") is { Length: > 0 } key && !key.StartsWith("cloud:", StringComparison.Ordinal) && Bool("game.other") != true;
+
+    private List<(string Key, string Name, DateTime At)> Suspended()
+    {
+        try { return _host.QuickMenuSuspendedGames(); } catch (Exception) { return new(); }
+    }
+
     /// <summary>What decides a tab's layout; when it changes the tab is laid out again.</summary>
     private string Shape() => string.Join("|", _tab, Node("game") != null, Str("game.key"), Bool("tdp.ready"), Bool("tdp.profile"), Node("media") != null,
-        Node("brightness") != null, Node("ally") != null, Node("fpscap") != null, (Node("rates") as JsonArray)?.Count, (Node("quick") as JsonArray)?.Count, Node("toggles.cpuboost") != null);
+        Node("brightness") != null, Node("ally") != null, Node("fpscap") != null, (Node("rates") as JsonArray)?.Count, (Node("quick") as JsonArray)?.Count, Node("toggles.cpuboost") != null,
+        _tab == GameTab ? string.Join(",", Suspended().Select(g => g.Key)) : "", _tab == 0 ? _detailsVersion : 0, SpShape());
 
     // ---------------------------------------------------------------- the tabs
 
@@ -557,219 +769,785 @@ public sealed class QuickMenuWindow : Window
         _list.Clear();
         _items.Children.Clear();
         _shape = Shape();
-        switch (_tab)
+        try
         {
-            case 0: BuildGame(); break;
-            case 1: BuildPerformance(); break;
-            case 2: BuildQuick(); break;
-            default: BuildDevice(); break;
+            switch (_tab)
+            {
+                case 0: BuildDetails(); break;
+                case 1: BuildGame(); break;
+                case 2: BuildPerformance(); break;
+                case 3: BuildQuick(); break;
+                case SpotifyTab: BuildSpotify(); break;
+                default: BuildDevice(); break;
+            }
         }
+        catch (Exception) { }
         foreach (var item in _list) _items.Children.Add(item.View);
         PaintTabs();
         _focus = -1;
         int first = keep >= 0 && keep < _list.Count && _list[keep].CanFocus ? keep : _list.FindIndex(i => i.CanFocus);
         if (first >= 0) SetFocusIndex(first, keepFocus ? x : 0);
+        else ShowTip();
     }
 
     private void PaintTabs()
     {
-        _tabStrip.Children.Clear();
+        _tabCells.Children.Clear();
+        _tabCells.ColumnDefinitions.Clear();
+        _trackBox.Background = Solid(_card);
+        _tabPill.Background = Solid(_accent);
+        _tabPill.Effect = new DropShadowEffect { Color = _accent, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.5 };
         for (int i = 0; i < _tabs.Count; i++)
         {
             bool on = i == _tab;
-            var glyph = Glyph(_tabs[i].Glyph, 18);
-            glyph.Foreground = new SolidColorBrush(on ? _bg : _subtle);
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            _tabCells.ColumnDefinitions.Add(new ColumnDefinition { Width = on ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
+            var glyph = Glyph(_tabs[i].Glyph, 15);
+            glyph.Foreground = Solid(on ? _bg : _subtle);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
             row.Children.Add(glyph);
             if (on)
             {
-                var name = Label(_tabs[i].Name, 15, bold: true);
-                name.Foreground = new SolidColorBrush(_bg);
-                name.Margin = new Thickness(8, 0, 0, 0);
+                var name = Label(_tabs[i].Name, 13, bold: true);
+                name.Foreground = Solid(_bg);
+                name.Margin = new Thickness(7, 0, 0, 0);
                 row.Children.Add(name);
             }
-            var pill = new Border
-            {
-                Child = row, CornerRadius = new CornerRadius(16), Padding = new Thickness(on ? 14 : 11, 7, on ? 16 : 11, 7), Margin = new Thickness(4, 0, 4, 0),
-                Background = new SolidColorBrush(on ? _accent : Colors.Transparent), Cursor = Cursors.Hand,
-            };
+            var cell = new Border { Child = row, Padding = new Thickness(on ? 16 : 6, 8, on ? 16 : 6, 9), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = _tabs[i].Name };
             int index = i;
-            pill.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (index != _tab) SwitchTab(index - _tab); };
-            _tabStrip.Children.Add(pill);
+            cell.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (index != _tab) SwitchTab(index - _tab); };
+            Grid.SetColumn(cell, i);
+            _tabCells.Children.Add(cell);
         }
     }
 
-    private void Header(string text)
+    private void PlaceTabPill(bool animate)
     {
-        var t = Label(text.ToUpperInvariant(), 13, bold: true);
-        t.Foreground = new SolidColorBrush(_subtle);
-        t.Margin = new Thickness(4, 14, 0, 10);
-        _list.Add(new Static(t));
+        // The pill sits under the chosen tab's column (laid out first, since the chosen one is as wide as its name).
+        _tabCells.UpdateLayout();
+        var cols = _tabCells.ColumnDefinitions;
+        if (_tabTrack.ActualWidth <= 0 || cols.Count <= _tab) return;
+        double width = cols[_tab].ActualWidth;
+        double to = 0;
+        for (int i = 0; i < _tab; i++) to += cols[i].ActualWidth;
+        if (!animate || Theme.ReduceMotion || _tabPill.ActualWidth <= 0)
+        {
+            _tabPill.BeginAnimation(WidthProperty, null);
+            _tabPill.Width = width;
+            _tabSlide.BeginAnimation(TranslateTransform.XProperty, null);
+            _tabSlide.X = to;
+            return;
+        }
+        _tabPill.BeginAnimation(WidthProperty, new DoubleAnimation(width, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        _tabSlide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    private void Header(string text, string? trailing = null)
+    {
+        var grid = new Grid { Margin = new Thickness(4, 16, 4, 10) };
+        var t = Label(text.ToUpperInvariant(), 12, bold: true);
+        t.Foreground = Solid(_subtle);
+        grid.Children.Add(t);
+        if (trailing != null)
+        {
+            var r = Label(trailing, 12);
+            r.Foreground = Solid(_subtle);
+            r.HorizontalAlignment = HorizontalAlignment.Right;
+            grid.Children.Add(r);
+        }
+        _list.Add(new Static(grid));
     }
 
     private void NoteText(string text)
     {
-        var t = Label(text, 14);
-        t.Foreground = new SolidColorBrush(_subtle);
+        var t = Label(text, 13);
+        t.Foreground = Solid(_subtle);
         t.TextWrapping = TextWrapping.Wrap;
-        t.Margin = new Thickness(4, 0, 0, 12);
+        t.Margin = new Thickness(4, 0, 4, 12);
         _list.Add(new Static(t));
     }
 
-    private Cell MakeCell(string glyph, string label, Action run, Func<bool?>? on = null, Func<string?>? text = null, string? confirm = null, bool danger = false, bool tall = false)
+    /// <summary>
+    /// A card. Tiles (<paramref name="bar"/> false) have the icon above the name, for grids; bars have it beside the name
+    /// and the value under it, for wide buttons and lists.
+    /// </summary>
+    private Cell MakeCell(string glyph, string label, Action run, Func<bool?>? on = null, Func<string?>? text = null, string? confirm = null, bool danger = false,
+        bool tall = false, bool bar = false, bool primary = false, string? tip = null, Func<string?>? blocked = null, double weight = 1, Func<string?>? confirmIf = null)
     {
-        var g = Glyph(glyph, tall ? 28 : 22);
-        var l = Label(label, tall ? 16 : 15, bold: true);
+        var g = Glyph(glyph, tall ? 26 : bar ? 20 : 21);
+        var l = Label(label, tall ? 15 : bar ? 14 : 13, bold: true);
+        l.TextWrapping = TextWrapping.Wrap;
         l.TextTrimming = TextTrimming.CharacterEllipsis;
-        l.TextAlignment = TextAlignment.Center;
-        l.HorizontalAlignment = HorizontalAlignment.Center;
-        var v = Label("", 13);
-        v.Foreground = new SolidColorBrush(_subtle);
-        v.HorizontalAlignment = HorizontalAlignment.Center;
+        l.LineHeight = (tall ? 15 : bar ? 14 : 13) * 1.2;
+        l.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        l.MaxHeight = l.LineHeight * 2 + 1; // two lines at most
+        var v = Label("", 12);
         v.TextTrimming = TextTrimming.CharacterEllipsis;
-        g.HorizontalAlignment = HorizontalAlignment.Center;
-        g.Margin = new Thickness(0, 0, 0, 6);
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
-        stack.Children.Add(g);
-        stack.Children.Add(l);
-        stack.Children.Add(v);
-        var box = new Border { Child = stack, CornerRadius = new CornerRadius(16), RenderTransformOrigin = new Point(0.5, 0.5), Cursor = Cursors.Hand, SnapsToDevicePixels = true };
-        return new Cell { Box = box, Glyph = g, Label = l, Value = v, Run = run, On = on, Text = text, Confirm = confirm, Danger = danger, BaseLabel = label };
+        var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 10, 10, 0), Visibility = Visibility.Collapsed };
+        var holder = new Grid();
+        if (bar)
+        {
+            var grid = new Grid { Margin = new Thickness(16, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.Margin = new Thickness(0, 0, 12, 0);
+            Grid.SetColumn(g, 0);
+            grid.Children.Add(g);
+            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            words.Children.Add(l);
+            words.Children.Add(v);
+            Grid.SetColumn(words, 1);
+            grid.Children.Add(words);
+            holder.Children.Add(grid);
+        }
+        else
+        {
+            l.TextAlignment = TextAlignment.Center;
+            l.HorizontalAlignment = HorizontalAlignment.Center;
+            v.HorizontalAlignment = HorizontalAlignment.Center;
+            g.HorizontalAlignment = HorizontalAlignment.Center;
+            g.Margin = new Thickness(0, 0, 0, 5);
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
+            stack.Children.Add(g);
+            stack.Children.Add(l);
+            stack.Children.Add(v);
+            holder.Children.Add(stack);
+        }
+        holder.Children.Add(dot);
+        var scale = new ScaleTransform(1, 1);
+        var box = new Border { Child = holder, CornerRadius = new CornerRadius(18), RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = scale, Cursor = Cursors.Hand, SnapsToDevicePixels = true };
+        return new Cell
+        {
+            Box = box, Glyph = g, Label = l, Value = v, Dot = dot, Scale = scale, Run = run, On = on, Text = text,
+            Confirm = confirmIf ?? (confirm != null ? new Func<string?>(() => confirm) : null), Danger = danger, Primary = primary, Bar = bar, BaseLabel = label,
+            Tip = tip, Blocked = blocked, Weight = weight,
+        };
     }
 
-    /// <summary>A game in the Switch game strip: its cover with the name under it.</summary>
+    /// <summary>A square of a game's cover (or a controller when it has none).</summary>
+    private Border Cover(string? key, double size, double radius)
+    {
+        var cover = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(radius), Background = Solid(_off), HorizontalAlignment = HorizontalAlignment.Center };
+        ImageSource? picture = null;
+        try { if (!string.IsNullOrEmpty(key)) picture = _host.QuickMenuCover(key); } catch (Exception) { }
+        if (picture != null) cover.Child = new Image { Source = picture, Stretch = Stretch.UniformToFill };
+        else cover.Child = new TextBlock { Text = "\uE7FC", FontFamily = IconFont, FontSize = size * 0.38, Foreground = Solid(_subtle), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        cover.Clip = new RectangleGeometry(new Rect(0, 0, size, size), radius, radius);
+        return cover;
+    }
+
+    /// <summary>A game in the Recently Played strip: its cover with the name under it.</summary>
     private Cell MakeGameCell(string key, string name)
     {
-        var cell = MakeCell("\uE7FC", name, () => Then(() => _host.QuickMenuSwitchTo(key), 120, restore: false));
+        var cell = MakeCell("\uE7FC", name, () => Then(() => _host.QuickMenuSwitchTo(key), 120, restore: false),
+            tip: "Starts " + name + (LibraryGame ? ". SquareDeck asks before closing the game that's running." : "."));
         cell.Label.FontSize = 12;
         cell.Label.Margin = new Thickness(0, 6, 0, 0);
         cell.Glyph.Visibility = Visibility.Collapsed;
-        var cover = new Border { Width = 62, Height = 62, CornerRadius = new CornerRadius(10), ClipToBounds = true, Background = new SolidColorBrush(_off), HorizontalAlignment = HorizontalAlignment.Center };
-        if (_host.QuickMenuCover(key) is { } picture)
-            cover.Child = new Image { Source = picture, Stretch = Stretch.UniformToFill };
-        else cover.Child = new TextBlock { Text = "\uE7FC", FontFamily = IconFont, FontSize = 26, Foreground = new SolidColorBrush(_subtle), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        cover.Clip = new RectangleGeometry(new Rect(0, 0, 62, 62), 10, 10);
-        if (cell.Box.Child is StackPanel stack) { stack.Margin = new Thickness(4, 0, 4, 0); stack.Children.Insert(0, cover); }
+        if (cell.Box.Child is Grid holder && holder.Children.Count > 0 && holder.Children[0] is StackPanel stack) { stack.Margin = new Thickness(4, 0, 4, 0); stack.Children.Insert(0, Cover(key, 62, 12)); }
+        return cell;
+    }
+
+    /// <summary>A suspended game: its cover, name and when it was suspended. A resumes it, swapping with a running game.</summary>
+    private Cell MakeSuspendedCell(string key, string name, DateTime at)
+    {
+        bool swap = LibraryGame && Str("game.key") != key;
+        var cell = MakeCell("\uE768", name, () => ThenHost(() => _host.QuickMenuResumeAsync(key)), bar: true, weight: 3.2,
+            text: () => "Suspended " + Ago(at) + "  ·  " + (swap ? "Swap" : "Resume"),
+            confirmIf: () => swap ? "Press A again to swap" : null,
+            tip: swap ? $"Suspends {Trim(Str("game.name"), 28)} and picks up {name} where you left it." : $"Picks up {name} exactly where you left it.");
+        if (cell.Box.Child is Grid holder && holder.Children.Count > 0 && holder.Children[0] is Grid row)
+        {
+            row.Margin = new Thickness(8, 0, 14, 0);
+            row.Children.Remove(cell.Glyph);
+            var cover = Cover(key, 52, 12);
+            cover.Margin = new Thickness(0, 0, 12, 0);
+            Grid.SetColumn(cover, 0);
+            row.Children.Add(cover);
+        }
         return cell;
     }
 
     private void Row(double height, params Cell[] cells) { if (cells.Length > 0) _list.Add(new CellRow(this, cells, height)); }
 
+    private void Row(double height, int columns, Cell[] cells) { if (cells.Length > 0) _list.Add(new CellRow(this, cells, height, columns)); }
+
     /// <summary>Lays cells out in rows of <paramref name="per"/>.</summary>
     private void Rows(IEnumerable<Cell> cells, int per, double height)
     {
         var all = cells.ToList();
-        for (int i = 0; i < all.Count; i += per) Row(height, all.Skip(i).Take(per).ToArray());
+        for (int i = 0; i < all.Count; i += per) Row(height, all.Count > per ? per : 0, all.Skip(i).Take(per).ToArray());
+    }
+
+    // ---- Details (10.9.9): the running game's achievements, info and screenshots
+
+    private string? _detailsKey;
+    private int _detailsVersion;
+    private CancellationTokenSource? _detailsCts;
+    private StoreDetails? _store;
+    private bool _storeDone, _achDone;
+    private List<Achievement>? _achs;
+    private List<string> _shots = new();
+    private bool _shotsDone;
+
+    /// <summary>Starts loading what the Details tab shows for this game (once per game); each part redraws the tab as it comes.</summary>
+    private void EnsureDetails(Game game)
+    {
+        if (_detailsKey == game.Key) return;
+        _detailsCts?.Cancel();
+        var cts = _detailsCts = new CancellationTokenSource();
+        _detailsKey = game.Key;
+        _store = null; _achs = null; _shots = new();
+        _storeDone = _achDone = _shotsDone = false;
+        if (game.IsSteam) _achs = _host.QuickMenuCachedAchievements(game.AppId);
+        void Arrived()
+        {
+            if (cts.IsCancellationRequested) return;
+            _detailsVersion++;
+            if (IsOpen && _tab == 0) BuildTab(keepFocus: true);
+        }
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            try { _shots = await _host.QuickMenuShotsAsync(game, 60); } catch (Exception) { }
+            _shotsDone = true;
+            Arrived();
+        });
+        if (game.IsSteam)
+        {
+            _ = Dispatcher.InvokeAsync(async () =>
+            {
+                try { _store = await _host.QuickMenuStoreAsync(game.AppId, cts.Token); } catch (Exception) { }
+                _storeDone = true;
+                Arrived();
+            });
+            _ = Dispatcher.InvokeAsync(async () =>
+            {
+                try { if (await _host.QuickMenuAchievementsAsync(game.AppId, cts.Token) is { } fresh) _achs = fresh; } catch (Exception) { }
+                _achDone = true;
+                Arrived();
+            });
+        }
+        else _storeDone = _achDone = true;
+    }
+
+    private void BuildDetails()
+    {
+        string? key = Str("game.key");
+        var game = LibraryGame && key != null ? _host.QuickMenuGame(key) : null;
+        if (game == null)
+        {
+            var empty = new Border { CornerRadius = new CornerRadius(22), Padding = new Thickness(20, 22, 20, 22), Background = Solid(_card), BorderBrush = Solid(_line), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 12) };
+            var stack = new StackPanel();
+            var g = Glyph("\uE946", 30);
+            g.Foreground = Solid(_subtle);
+            g.HorizontalAlignment = HorizontalAlignment.Left;
+            stack.Children.Add(g);
+            var t = Label("No game running", 19, bold: true);
+            t.Margin = new Thickness(0, 10, 0, 4);
+            stack.Children.Add(t);
+            var n = Label("Start a game from SquareDeck to see its achievements, details and your screenshots of it here.", 13);
+            n.Foreground = Solid(_subtle);
+            n.TextWrapping = TextWrapping.Wrap;
+            stack.Children.Add(n);
+            empty.Child = stack;
+            _list.Add(new Static(empty));
+            return;
+        }
+        EnsureDetails(game);
+
+        // The game: cover, name, who made it and when, and how long you've played.
+        var card = new Border { CornerRadius = new CornerRadius(22), Padding = new Thickness(14), Margin = new Thickness(0, 0, 0, 12), Background = Solid(_card), BorderBrush = Solid(_line), BorderThickness = new Thickness(1) };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var cover = Cover(key, 76, 14);
+        cover.Margin = new Thickness(0, 0, 14, 0);
+        grid.Children.Add(cover);
+        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var name = Label(game.Name, 19, bold: true);
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        info.Children.Add(Scrolling(name));
+        var by = new List<string>();
+        if (_store is { } st)
+        {
+            if (!string.IsNullOrWhiteSpace(st.Developers)) by.Add(Trim(st.Developers, 34));
+            if (!string.IsNullOrWhiteSpace(st.ReleaseDate)) by.Add(st.ReleaseDate);
+        }
+        if (by.Count > 0)
+        {
+            var line = Label(string.Join("  ·  ", by), 12);
+            line.Foreground = Solid(_subtle);
+            line.TextTrimming = TextTrimming.CharacterEllipsis;
+            line.Margin = new Thickness(0, 2, 0, 0);
+            info.Children.Add(line);
+        }
+        var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        void Chip(string glyph, string text)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var gl = Glyph(glyph, 12);
+            gl.Foreground = Solid(_accent);
+            gl.Margin = new Thickness(0, 0, 6, 0);
+            row.Children.Add(gl);
+            row.Children.Add(Label(text, 12, bold: true));
+            chips.Children.Add(new Border { Child = row, CornerRadius = new CornerRadius(11), Padding = new Thickness(9, 4, 10, 5), Margin = new Thickness(0, 0, 6, 6), Background = Solid(_off) });
+        }
+        double hours = _host.QuickMenuHours(game.Key);
+        if (hours > 0) Chip("\uE81C", hours < 1 ? $"{Math.Max(1, (int)(hours * 60))} min in all" : $"{hours:0.#} h in all");
+        if (Int("game.minutes") is int m) Chip("\uE916", m < 60 ? $"{m} min now" : $"{m / 60} h {m % 60:00} min now");
+        if (_store?.Metacritic is int mc) Chip("\uE734", "Metacritic " + mc);
+        if (_store is { Genres: { Length: > 0 } genres }) Chip("\uE8EC", Trim(string.Join(", ", genres.Split(',').Select(x => x.Trim()).Take(2)), 26));
+        info.Children.Add(chips);
+        Grid.SetColumn(info, 1);
+        grid.Children.Add(info);
+        card.Child = grid;
+        _list.Add(new Static(card));
+
+        // What it's about, a few lines of it.
+        if (_store is { Description: { Length: > 0 } about })
+        {
+            var t = Label(SteamStoreClient.CleanText(about), 13);
+            t.Foreground = Solid(_subtle);
+            t.TextWrapping = TextWrapping.Wrap;
+            t.TextTrimming = TextTrimming.WordEllipsis;
+            t.LineHeight = 18;
+            t.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            t.MaxHeight = 18 * 4;
+            t.Margin = new Thickness(4, 0, 4, 6);
+            _list.Add(new Static(t));
+        }
+        else if (game.IsSteam && !_storeDone) NoteText("Loading the game's details…");
+
+        // Achievements: how far along, the ones unlocked lately, and what's next.
+        if (game.IsSteam) BuildAchievements(game);
+
+        // Your screenshots of it.
+        BuildShots(game);
+
+        Header("More");
+        Row(70, MakeCell("\uE8A7", "Full details in SquareDeck", () => Then(() => _host.QuickMenuOpenDetails(game.Key), 120, restore: false), bar: true,
+            text: () => "Play time, news, requirements…", tip: "Opens the game's page in SquareDeck. The game keeps running."));
+    }
+
+    private void BuildAchievements(Game game)
+    {
+        var all = _achs;
+        int total = all?.Count ?? _store?.AchievementTotal ?? 0;
+        int got = all?.Count(a => a.Unlocked == true) ?? 0;
+        Header("Achievements", all != null && total > 0 ? $"{got} of {total}" : null);
+        if (all == null)
+        {
+            NoteText(_achDone
+                ? total > 0 ? "Your achievements show here when your Steam profile's game details are public." : "This game has no achievements."
+                : "Loading your achievements…");
+            return;
+        }
+        if (total == 0) { NoteText("This game has no achievements."); return; }
+
+        // A bar for how far along.
+        var track = new Border { Height = 8, CornerRadius = new CornerRadius(4), Background = Solid(_off) };
+        var fill = new Border { Height = 8, CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left, Background = Solid(got == total ? Green : _accent) };
+        var bar = new Grid { Margin = new Thickness(4, 0, 4, 12) };
+        bar.Children.Add(track);
+        bar.Children.Add(fill);
+        track.SizeChanged += (_, e) => fill.Width = Math.Max(got > 0 ? 8 : 0, e.NewSize.Width * got / Math.Max(1, total));
+        _list.Add(new Static(bar));
+
+        // Unlocked lately: the ones SquareDeck saw happen (with when), else the unlocked ones Steam lists.
+        var seen = _host.QuickMenuRecentUnlocks(game.AppId, 3);
+        var icons = all.GroupBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Icon, StringComparer.OrdinalIgnoreCase);
+        var cells = new List<Cell>();
+        if (seen.Count > 0)
+        {
+            foreach (var u in seen)
+                cells.Add(AchievementCell(string.IsNullOrEmpty(u.Icon) ? icons.GetValueOrDefault(u.Name) : u.Icon, u.Name, u.Description, "Unlocked " + Ago(u.When), locked: false));
+        }
+        else
+        {
+            foreach (var a in all.Where(a => a.Unlocked == true).Take(3))
+                cells.Add(AchievementCell(a.Icon, a.Name, a.Description, "Unlocked", locked: false));
+        }
+        if (cells.Count > 0)
+        {
+            Header(seen.Count > 0 ? "Recently unlocked" : "Unlocked");
+            foreach (var c in cells) Row(68, c);
+        }
+        var next = all.Where(a => a.Unlocked == false).Take(2).ToList();
+        if (next.Count > 0)
+        {
+            Header("Still to get");
+            foreach (var a in next) Row(68, AchievementCell(a.Icon, a.Name, a.Description, "Locked", locked: true));
+        }
+        else if (got == total) NoteText("Every achievement unlocked. Nice work!");
+    }
+
+    /// <summary>An achievement: its icon, name and when; A shows what it's for.</summary>
+    private Cell AchievementCell(string? icon, string name, string description, string when, bool locked)
+    {
+        string about = string.IsNullOrWhiteSpace(description) ? name : description;
+        var cell = MakeCell(locked ? "\uE72E" : "\uE7C1", name, () => ShowNote(about), bar: true, text: () => when, tip: about);
+        if (cell.Box.Child is Grid holder && holder.Children.Count > 0 && holder.Children[0] is Grid row)
+        {
+            row.Margin = new Thickness(10, 0, 14, 0);
+            row.Children.Remove(cell.Glyph);
+            var pic = new Border { Width = 44, Height = 44, CornerRadius = new CornerRadius(10), Background = Solid(_off), Margin = new Thickness(0, 0, 12, 0), Opacity = locked ? 0.45 : 1 };
+            pic.Clip = new RectangleGeometry(new Rect(0, 0, 44, 44), 10, 10);
+            pic.Child = new TextBlock { Text = locked ? "\uE72E" : "\uE7C1", FontFamily = IconFont, FontSize = 18, Foreground = Solid(_subtle), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(pic, 0);
+            row.Children.Add(pic);
+            if (!string.IsNullOrEmpty(icon))
+                _ = Dispatcher.InvokeAsync(async () =>
+                {
+                    var img = await ImageLoader.FromUrlAsync(icon, 88);
+                    if (img != null) pic.Child = new Image { Source = img, Stretch = Stretch.UniformToFill };
+                });
+        }
+        return cell;
+    }
+
+    private void BuildShots(Game game)
+    {
+        Header("Your screenshots", _shots.Count > 0 ? (_shots.Count >= 60 ? "60+" : _shots.Count.ToString()) : null);
+        if (_shots.Count == 0)
+        {
+            NoteText(_shotsDone ? "No screenshots of this game yet. X takes one from anywhere in this menu." : "Looking for your screenshots…");
+            return;
+        }
+        const int shown = 9;
+        var cells = _shots.Take(shown).Select((path, i) => ShotCell(path, i)).ToList();
+        if (_shots.Count > shown)
+        {
+            int more = _shots.Count - (shown - 1);
+            cells[shown - 1] = MakeCell("\uE8B9", $"See all", () => Then(() => _host.QuickMenuOpenShots(_shots, 0), 120, restore: false),
+                text: () => $"{more}+ more", tip: "Opens all your screenshots of this game in SquareDeck.");
+        }
+        Rows(cells, 3, 92);
+    }
+
+    /// <summary>A screenshot's thumbnail; A shows it big, here in the menu.</summary>
+    private Cell ShotCell(string path, int index)
+    {
+        DateTime when = DateTime.MinValue;
+        try { when = System.IO.File.GetLastWriteTime(path); } catch (Exception) { }
+        var cell = MakeCell("\uE722", "", () => ShowPreview(index), tip: when == DateTime.MinValue ? "A shows it big." : "Taken " + when.ToString("MMM d, h:mm tt") + ". A shows it big.");
+        var image = new Image { Stretch = Stretch.UniformToFill };
+        var frame = new Border { CornerRadius = new CornerRadius(17), Child = image, Background = Solid(_off) };
+        frame.SizeChanged += (_, e) => frame.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 17, 17);
+        (cell.Box.Child as Grid)?.Children.Remove(cell.Dot); // it moves to the new holder
+        var holder = new Grid();
+        holder.Children.Add(frame);
+        holder.Children.Add(cell.Dot);
+        cell.Box.Child = holder;
+        cell.Box.Padding = new Thickness(2);
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            var pic = await Task.Run(() => ImageLoader.FromFile(path, 320));
+            if (pic != null) image.Source = pic;
+        });
+        return cell;
+    }
+
+    // ---- the screenshot viewer, inside the menu
+
+    private readonly Grid _preview = new() { Visibility = Visibility.Collapsed };
+    private readonly Image _previewImage = new() { Stretch = Stretch.Uniform };
+    private readonly TextBlock _previewCount = Label("", 14, bold: true);
+    private readonly TextBlock _previewWhen = Label("", 12);
+    private readonly HintBar _previewHints = new("◀▶  Previous / next      {Options}  Open in SquareDeck      {Back}  Back");
+    private int _previewAt = -1;
+
+    private Grid BuildPreview()
+    {
+        _preview.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _preview.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _preview.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var top = new StackPanel { Margin = new Thickness(26, 24, 26, 12) };
+        top.Children.Add(_previewCount);
+        top.Children.Add(_previewWhen);
+        _preview.Children.Add(top);
+        var frame = new Border { CornerRadius = new CornerRadius(18), ClipToBounds = true, Margin = new Thickness(18, 0, 18, 0), Child = _previewImage, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetRow(frame, 1);
+        _preview.Children.Add(frame);
+        _previewHints.HorizontalAlignment = HorizontalAlignment.Center;
+        _previewHints.Margin = new Thickness(18, 12, 18, 20);
+        Grid.SetRow(_previewHints, 2);
+        _preview.Children.Add(_previewHints);
+        // Touch: the left third goes back a picture, the right third forward, the middle closes it.
+        _preview.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            double x = e.GetPosition(_preview).X / Math.Max(1, _preview.ActualWidth);
+            PreviewAction(x < 0.33 ? NavAction.Left : x > 0.67 ? NavAction.Right : NavAction.Back);
+        };
+        return _preview;
+    }
+
+    private void ShowPreview(int index)
+    {
+        if (_shots.Count == 0) return;
+        _preview.Background = Solid(Color.FromArgb(0xFA, _bg.R, _bg.G, _bg.B));
+        _previewWhen.Foreground = Solid(_subtle);
+        _previewCount.Foreground = Solid(_text);
+        _preview.Visibility = Visibility.Visible;
+        if (!Theme.ReduceMotion) _preview.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
+        PreviewAt(index);
+    }
+
+    private void PreviewAt(int index)
+    {
+        _previewAt = Math.Clamp(index, 0, _shots.Count - 1);
+        string path = _shots[_previewAt];
+        _previewCount.Text = $"{_previewAt + 1} of {_shots.Count}";
+        try { _previewWhen.Text = System.IO.File.GetLastWriteTime(path).ToString("dddd, MMMM d · h:mm tt"); } catch (Exception) { _previewWhen.Text = ""; }
+        int at = _previewAt;
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            var pic = await Task.Run(() => ImageLoader.FromFile(path, 1280));
+            if (_previewAt == at) _previewImage.Source = pic;
+        });
+    }
+
+    private void HidePreview()
+    {
+        _previewAt = -1;
+        _preview.Visibility = Visibility.Collapsed;
+        _previewImage.Source = null;
+    }
+
+    private void PreviewAction(NavAction action)
+    {
+        switch (action)
+        {
+            case NavAction.Left or NavAction.LB when _previewAt > 0:
+                PreviewAt(_previewAt - 1); Sound(UiSound.Move); _host.QuickMenuRumble("move"); break;
+            case NavAction.Right or NavAction.RB when _previewAt < _shots.Count - 1:
+                PreviewAt(_previewAt + 1); Sound(UiSound.Move); _host.QuickMenuRumble("move"); break;
+            case NavAction.Y:
+                int at = _previewAt;
+                var shots = _shots;
+                Then(() => _host.QuickMenuOpenShots(shots, at), 120, restore: false);
+                break;
+            case NavAction.Back or NavAction.Accept:
+                HidePreview(); Sound(UiSound.Back); _host.QuickMenuRumble("back"); break;
+            case NavAction.Start or NavAction.View:
+                _host.QuickMenuRumble("back"); CloseMenu(); break;
+        }
     }
 
     // ---- Game
 
     private void BuildGame()
     {
-        // The game: its cover, name, and time played.
-        var card = new Border { CornerRadius = new CornerRadius(18), Padding = new Thickness(14), Margin = new Thickness(0, 0, 0, 14), Background = new SolidColorBrush(_card) };
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var cover = new Border { Width = 86, Height = 86, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 16, 0), Background = new SolidColorBrush(_off), ClipToBounds = true };
         string? key = Str("game.key");
-        if (!string.IsNullOrEmpty(key) && _host.QuickMenuCover(key) is { } picture)
-            cover.Child = new Image { Source = picture, Stretch = Stretch.UniformToFill };
-        else cover.Child = new TextBlock { Text = "\uE7FC", FontFamily = IconFont, FontSize = 34, Foreground = new SolidColorBrush(_subtle), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(cover, 0);
-        grid.Children.Add(cover);
-        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var name = Label(Str("game.name") ?? "No game running", 21, bold: true);
-        name.TextTrimming = TextTrimming.CharacterEllipsis;
-        var detail = Label("", 15);
-        detail.Foreground = new SolidColorBrush(_subtle);
-        detail.TextWrapping = TextWrapping.Wrap;
-        info.Children.Add(name);
-        info.Children.Add(detail);
-        Grid.SetColumn(info, 1);
-        grid.Children.Add(info);
-        card.Child = grid;
-        void Detail()
-        {
-            var parts = new List<string>();
-            if (Str("game.cloud") is { } cloud) parts.Add(cloud);
-            if (Int("game.minutes") is int m) parts.Add(m < 60 ? $"Playing for {m} min" : $"Playing for {m / 60} h {m % 60:00} min");
-            if (Node("game.hours") is JsonValue h && h.TryGetValue<double>(out var hours) && hours > 0) parts.Add($"{hours:0.#} h in all");
-            if (Bool("game.other") == true) parts.Add("In front now");
-            detail.Text = parts.Count > 0 ? string.Join("  ·  ", parts) : Node("game") == null ? "The menu works over any app" : "";
-        }
-        Detail();
-        _list.Add(new Static(card, Detail));
+        bool game = Node("game") != null, library = LibraryGame;
+        var suspended = Suspended();
 
-        Row(96, MakeCell("\uE768", "Resume", () => CloseMenu(), tall: true), MakeCell("\uE80F", "SquareDeck", () => Then(() => _host.QuickMenuAction("home"), 120, restore: false), tall: true));
+        // The game's card: its art blurred behind, the cover, the name and what's going on.
+        var hero = new Grid { Margin = new Thickness(0, 0, 0, 14), Height = 116, ClipToBounds = true }; // fixed: the art fills it, it never sizes it
+        var heroBack = new Border { CornerRadius = new CornerRadius(22), Background = Solid(_card), BorderBrush = Solid(_line), BorderThickness = new Thickness(1) };
+        hero.Children.Add(heroBack);
+        ImageSource? art = null;
+        try { if (!string.IsNullOrEmpty(key)) art = _host.QuickMenuCover(key); } catch (Exception) { }
+        if (art != null)
+        {
+            var blur = new Image { Source = art, Stretch = Stretch.UniformToFill, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.42, Effect = new BlurEffect { Radius = 36, RenderingBias = RenderingBias.Performance } };
+            var artHolder = new Border { CornerRadius = new CornerRadius(22), ClipToBounds = true, Child = blur, CacheMode = new BitmapCache() };
+            hero.Children.Add(artHolder);
+            hero.SizeChanged += (_, e) => artHolder.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 22, 22);
+            var fade = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+            fade.GradientStops.Add(new GradientStop(Color.FromArgb(0x30, _card.R, _card.G, _card.B), 0));
+            fade.GradientStops.Add(new GradientStop(Color.FromArgb(0xE0, _card.R, _card.G, _card.B), 1));
+            hero.Children.Add(new Border { CornerRadius = new CornerRadius(22), Background = fade });
+        }
+        var content = new Grid { Margin = new Thickness(14), VerticalAlignment = VerticalAlignment.Center };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var cover = Cover(key, 84, 14);
+        cover.Margin = new Thickness(0, 0, 14, 0);
+        var coverShadow = new Border { Child = cover, Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.5 } };
+        Grid.SetColumn(coverShadow, 0);
+        content.Children.Add(coverShadow);
+        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var eyebrow = Label("", 11, bold: true);
+        var name = Label(Str("game.name") ?? "No game running", 21, bold: true);
+        name.Margin = new Thickness(0, 1, 0, 6);
+        var chips = new WrapPanel();
+        info.Children.Add(eyebrow);
+        info.Children.Add(Scrolling(name));
+        info.Children.Add(chips);
+        Grid.SetColumn(info, 1);
+        content.Children.Add(info);
+        hero.Children.Add(content);
+        void HeroChip(string glyph, string text, Color? tint = null)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var g = Glyph(glyph, 12);
+            g.Foreground = Solid(tint ?? _accent);
+            g.Margin = new Thickness(0, 0, 6, 0);
+            row.Children.Add(g);
+            var t = Label(text, 12, bold: true);
+            t.Foreground = Solid(_text);
+            row.Children.Add(t);
+            chips.Children.Add(new Border { Child = row, CornerRadius = new CornerRadius(11), Padding = new Thickness(9, 4, 10, 5), Margin = new Thickness(0, 0, 6, 6), Background = Solid(Color.FromArgb(0x99, _bg.R, _bg.G, _bg.B)) });
+        }
+        void Hero()
+        {
+            bool paused = _host.QuickMenuPaused;
+            eyebrow.Text = !game ? "QUICK MENU" : paused ? "PAUSED" : Str("game.cloud") is { } cloud ? cloud.ToUpperInvariant() : Bool("game.other") == true ? "IN FRONT NOW" : "NOW PLAYING";
+            eyebrow.Foreground = Solid(paused ? _accent : game ? Green : _subtle);
+            chips.Children.Clear();
+            if (Int("game.minutes") is int m) HeroChip("\uE916", m < 60 ? $"{m} min" : $"{m / 60} h {m % 60:00} min");
+            if (Node("game.hours") is JsonValue h && h.TryGetValue<double>(out var hours) && hours > 0) HeroChip("\uE81C", $"{hours:0.#} h in all");
+            if (Int("fps") is int fps && !paused) HeroChip("\uE7F4", fps + " FPS");
+            if (Int("tdp.watts") is int w && Bool("tdp.ready") == true) HeroChip("\uE945", w + " W" + (Bool("tdp.profile") == true ? " · profile" : ""));
+            if (!game) HeroChip("\uE946", "Works over any app", _subtle);
+        }
+        Hero();
+        _list.Add(new Static(hero, Hero));
+
+        // The main choices, biggest first.
+        var resume = MakeCell("\uE768", game ? "Resume" : "Close menu", () => CloseMenu(), primary: true, tall: true, weight: 1.35,
+            tip: game ? "Back to the game. B or the menu button do the same." : "Back to what you were doing.");
+        if (library)
+        {
+            string? blocker() => !_host.QuickMenuQuickResumeOn ? null : _host.QuickMenuSuspendBlocker();
+            var suspend = MakeCell("\uE769", "Suspend", () => ThenHost(() => _host.QuickMenuSuspendAsync()), tall: true,
+                confirmIf: () => _host.QuickMenuQuickResumeOn ? null : "Turn on & suspend",
+                blocked: () => blocker() is { } why ? "Can't suspend: " + why.TrimEnd('.') + "." : null,
+                text: () => suspended.Count > 0 ? suspended.Count + " waiting" : null,
+                tip: _host.QuickMenuQuickResumeOn
+                    ? "Freezes the game and frees its memory, so you can play something else and pick it up later exactly where you left it."
+                    : "Quick Resume is off. Pressing again turns it on and suspends this game, to pick up later exactly where you left it.");
+            var close = MakeCell("\uE711", "Close", () => ThenHost(() => _host.QuickMenuCloseGameAsync()), tall: true, danger: true,
+                confirm: "Close it?", blocked: () => Bool("game.close") == false ? "Closing games from the menu is off in Settings." : null,
+                tip: "Quits the game. Anything you haven't saved is lost.");
+            Row(104, resume, suspend, close);
+        }
+        else if (game && Bool("game.close") != false)
+            Row(104, resume, MakeCell("\uE711", Bool("game.other") == true ? "Close app" : "Close", () => Then(() => Request("closegame", new JsonObject { ["bar"] = false }), 150, restore: false),
+                tall: true, danger: true, confirm: "Close it?", tip: "Closes " + Trim(Str("game.name"), 40) + ". Anything not saved is lost."));
+        else Row(104, resume, MakeCell("\uE80F", "SquareDeck", () => Then(() => _host.QuickMenuAction("home"), 120, restore: false), tall: true, tip: "Opens SquareDeck's Home."),
+                 MakeCell("\uE8F1", "Library", () => Then(() => _host.QuickMenuOpenPage("library"), 120, restore: false), tall: true, tip: "Opens your library in SquareDeck."));
+
+        if (library || game && Bool("game.close") != false) // otherwise they're beside Close menu, above
+            Row(78, MakeCell("\uE80F", "SquareDeck", () => Then(() => _host.QuickMenuAction("home"), 120, restore: false), bar: true, text: () => "Home",
+                    tip: "Opens SquareDeck over the game. The game keeps running."),
+                MakeCell("\uE8F1", "Library", () => Then(() => _host.QuickMenuOpenPage("library"), 120, restore: false), bar: true, text: () => "All games",
+                    tip: "Opens your library in SquareDeck. The game keeps running."));
+        if (library)
+            Row(78, MakeCell("\uE769", "Pause game", () => _ = TogglePauseAsync(), bar: true, on: () => _host.QuickMenuPaused,
+                    blocked: () => _host.QuickMenuPauseBlocker() is { } why ? "Can't pause: " + why.TrimEnd('.') + "." : null,
+                    tip: "Freezes the game while this menu is open, so it stops using power. It carries on when you close the menu."),
+                MakeCell("\uE72C", "Restart", () => ThenHost(() => _host.QuickMenuRestartAsync()), bar: true, confirm: "Restart it?", text: () => "Start again",
+                    tip: "Closes the game and starts it again. Anything you haven't saved is lost."));
+
+        // Quick Resume: the suspended games.
+        if (suspended.Count > 0)
+        {
+            Header("Quick Resume", suspended.Count + " suspended");
+            foreach (var s in suspended)
+            {
+                string k = s.Key, n = s.Name;
+                Row(72, MakeSuspendedCell(k, n, s.At),
+                    MakeCell("\uE711", "Close", () => _ = CloseSuspendedHereAsync(k, n), danger: true, confirm: "Close?",
+                        tip: "Closes " + n + " without leaving the menu. Press A again to confirm: anything you haven't saved is lost."));
+            }
+        }
+
         // 9.2.7: the last games you played, a press away.
-        var recent = _host.QuickMenuRecentGames();
+        var recent = _host.QuickMenuRecentGames().Where(g => suspended.All(s => s.Key != g.Key)).Take(4).ToList();
         if (recent.Count > 0)
         {
-            Header("Switch game");
+            Header("Recently Played");
             Row(118, recent.Select(g => MakeGameCell(g.Key, g.Name)).ToArray());
         }
-        Row(88, MakeCell("\uE722", "Screenshot", () => Then(() => _host.QuickMenuAction("screenshot"), 350)),
-                MakeCell("\uE7C8", "Record", () => Then(() => _host.QuickMenuAction("record"), 350)),
-                MakeCell("\uE765", "Keyboard", () => Then(() => _host.QuickMenuAction("keyboard"), 200)));
-        Row(88, MakeCell("\uE9F5", "Task Manager", () => Then(() => _host.QuickMenuAction("taskmanager"), 150, restore: false)),
-                MakeCell("\uE7C4", "Show desktop", () => Then(() => _host.QuickMenuAction("desktop"), 150, restore: false)),
-                MakeCell("\uE8A9", "Game Bar", () => Then(() => _host.QuickMenuAction("gamebar"), 200)));
-        if (Node("game") != null && Bool("game.close") != false)
-            Row(70, MakeCell("\uE711", Bool("game.other") == true ? "Close " + Trim(Str("game.name"), 22) : "Close game", () => Then(() => Request("closegame", new JsonObject { ["bar"] = false }), 150, restore: false),
-                confirm: "Press A again to close", danger: true));
+
+        Header("Capture and tools");
+        Row(84, MakeCell("\uE722", "Screenshot", () => Then(() => _host.QuickMenuAction("screenshot"), 350), tip: "Takes a screenshot once the menu is out of the way. X does it from anywhere in the menu."),
+                MakeCell("\uE7C8", "Record", () => Then(() => _host.QuickMenuAction("record"), 350), tip: "Starts or stops recording the game."),
+                MakeCell("\uE765", "Keyboard", () => Then(() => _host.QuickMenuAction("keyboard"), 200), tip: "Opens the on-screen keyboard over the game."));
+        Row(84, MakeCell("\uE9F5", "Task Manager", () => Then(() => _host.QuickMenuAction("taskmanager"), 150, restore: false), tip: "Opens Task Manager, for an app that's stuck."),
+                MakeCell("\uE7C4", "Desktop", () => Then(() => _host.QuickMenuAction("desktop"), 150, restore: false), tip: "Shows the Windows desktop."),
+                MakeCell("\uE8A9", "Game Bar", () => Then(() => _host.QuickMenuAction("gamebar"), 200), tip: "Opens the Xbox Game Bar."));
 
         Header("Power");
-        Row(80, MakeCell("\uE708", "Sleep", () => Then(() => Request("power", new JsonObject { ["id"] = "sleep" }), 100, restore: false), confirm: "Again to sleep"),
-                MakeCell("\uE72E", "Lock", () => Then(() => Request("power", new JsonObject { ["id"] = "lock" }), 100, restore: false), confirm: "Again to lock"),
-                MakeCell("\uE777", "Restart", () => Then(() => Request("power", new JsonObject { ["id"] = "restart" }), 100, restore: false), confirm: "Again to restart", danger: true),
-                MakeCell("\uE7E8", "Shut down", () => Then(() => Request("power", new JsonObject { ["id"] = "shutdown" }), 100, restore: false), confirm: "Again to shut down", danger: true));
+        Row(80, MakeCell("\uE708", "Sleep", () => Then(() => Request("power", new JsonObject { ["id"] = "sleep" }), 100, restore: false), confirm: "Sleep?", tip: "Puts the device to sleep. A suspended or running game is still there when it wakes."),
+                MakeCell("\uE72E", "Lock", () => Then(() => Request("power", new JsonObject { ["id"] = "lock" }), 100, restore: false), confirm: "Lock?", tip: "Locks Windows."),
+                MakeCell("\uE777", "Restart", () => Then(() => Request("power", new JsonObject { ["id"] = "restart" }), 100, restore: false), confirm: "Restart?", danger: true, tip: "Restarts Windows. Suspended games are closed."),
+                MakeCell("\uE7E8", "Shut down", () => Then(() => Request("power", new JsonObject { ["id"] = "shutdown" }), 100, restore: false), confirm: "Shut down?", danger: true, tip: "Turns the device off. Suspended games are closed."));
+    }
+
+    /// <summary>
+    /// 10.9.8: a suspended game's Close card, once confirmed here (press again): it's closed in the background and the
+    /// menu stays open, its Quick Resume list one game shorter.
+    /// </summary>
+    private async Task CloseSuspendedHereAsync(string key, string name)
+    {
+        ShowNote("Closing " + Trim(name, 30) + "…");
+        bool ok;
+        try { ok = await _host.QuickMenuCloseSuspendedHereAsync(key); } catch (Exception) { ok = false; }
+        if (!IsOpen) return;
+        if (ok) { ShowNote(Trim(name, 30) + " closed"); }
+        else { Sound(UiSound.Error); ShowNote("Couldn't close " + Trim(name, 30) + ". Try again in a moment."); }
+        RefreshState(); // the list changes: the tab is laid out again, on the same spot
+    }
+
+    /// <summary>Pauses or lets go of the game, from the Pause game card.</summary>
+    private async Task TogglePauseAsync()
+    {
+        if (_host.QuickMenuPaused) { _host.QuickMenuUnpause(); ShowNote("Game carries on"); }
+        else await PauseAsync(quiet: false);
+        foreach (var item in _list) item.Refresh();
+        ShowTip();
+    }
+
+    private async Task PauseAsync(bool quiet)
+    {
+        bool ok;
+        try { ok = await _host.QuickMenuPauseAsync(); } catch (Exception) { ok = false; }
+        if (!IsOpen) { _host.QuickMenuUnpause(); return; } // closed while it was pausing
+        if (ok) ShowNote("Game paused while the menu is open");
+        else if (!quiet) ShowNote(_host.QuickMenuPauseBlocker() ?? "This game couldn't be paused");
+        foreach (var item in _list) item.Refresh();
     }
 
     // ---- Performance
 
     private void BuildPerformance()
     {
-        // Live readings, as chips.
-        var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
-        void Chips()
+        // Live readings, as tiles with big numbers.
+        var stats = new UniformGrid3();
+        void Stats()
         {
-            chips.Children.Clear();
-            void Chip(string glyph, string text)
-            {
-                var row = new StackPanel { Orientation = Orientation.Horizontal };
-                var g = Glyph(glyph, 15);
-                g.Foreground = new SolidColorBrush(_accent);
-                g.Margin = new Thickness(0, 0, 7, 0);
-                row.Children.Add(g);
-                row.Children.Add(Label(text, 15, bold: true));
-                chips.Children.Add(new Border { Child = row, CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 6, 13, 7), Margin = new Thickness(0, 0, 8, 8), Background = new SolidColorBrush(_card) });
-            }
-            if (Int("fps") is int fps) Chip("\uE7F4", fps + " FPS");
-            if (_cpu.Percent is double cpu) Chip("\uE950", $"CPU {cpu:0}%");
-            if (_cpu.MemoryPercent is double mem) Chip("\uE964", $"RAM {mem:0}%");
-            if (Int("tdp.watts") is int w && Bool("tdp.ready") == true) Chip("\uE945", w + " W");
-            if ((Int("ally.rpm") ?? Int("fan")) is int rpm) Chip("\uE9CA", rpm + " RPM");
-            if (Int("battery") is int bat) Chip("\uE83F", bat + "%");
+            var tiles = new List<(string Glyph, string Value, string Name)>();
+            if (Int("fps") is int fps) tiles.Add(("\uE7F4", fps.ToString(), "FPS"));
+            if (_cpu.Percent is double cpu) tiles.Add(("\uE950", $"{cpu:0}%", "CPU"));
+            if (_cpu.MemoryPercent is double mem) tiles.Add(("\uE964", $"{mem:0}%", "Memory"));
+            if (Int("tdp.watts") is int w && Bool("tdp.ready") == true) tiles.Add(("\uE945", w + " W", "Power limit"));
+            if ((Int("ally.rpm") ?? Int("fan")) is int rpm) tiles.Add(("\uE9CA", rpm.ToString(), "Fan RPM"));
+            if (Int("battery") is int bat) tiles.Add(("\uE83F", bat + "%", Bool("plugged") == true ? "Charging" : "Battery"));
+            stats.Fill(tiles.Select(t => StatTile(t.Glyph, t.Value, t.Name)));
         }
         _cpu.Sample();
-        Chips();
-        _list.Add(new Static(chips, Chips));
+        Stats();
+        _list.Add(new Static(stats.View, Stats));
 
-        Header("Power limit (TDP)");
+        Header("Power limit (TDP)", Str("tdp.chip"));
         if (Bool("tdp.ready") == true && Int("tdp.min") is int min && Int("tdp.max") is int max)
         {
             _list.Add(new SliderRow(this, "\uE945", "TDP", min, max, 1, () => Int("tdp.watts"), w => Request("tdp", new JsonObject { ["watts"] = w }),
-                w => w + " W" + (Bool("tdp.profile") == true ? "  ·  game profile" : Bool("tdp.session") == true ? "  ·  this session" : "")));
-            var presets = (Node("tdp.presets") as JsonArray)?.Select(n => { try { return n?.GetValue<int>() ?? 0; } catch (Exception) { return 0; } }).Where(n => n > 0).ToList() ?? new();
-            string[] names = { "Quiet", "Balanced", "Performance", "Max" };
-            Row(76, presets.Select((w, i) => MakeCell(i switch { 0 => "\uEC0A", 1 => "\uE9D9", 2 => "\uEC4A", _ => "\uE945" }, i < names.Length ? names[i] : w + " W",
-                () => Request("tdp", new JsonObject { ["watts"] = w }), on: () => Int("tdp.watts") == w, text: () => w + " W")).ToArray());
+                w => w + " W" + (Bool("tdp.profile") == true ? "  ·  game profile" : Bool("tdp.session") == true ? "  ·  this session" : ""),
+                tip: "How much power the processor may use. Lower lasts longer on battery; higher runs games faster."));
+            // The five presets of a game's profile: each sets the limit, CPU boost and Windows' power mode.
+            if (TdpControl.Chip is { } presetChip)
+                Rows(PowerPresets.For(presetChip).Select(p => MakeCell(p.Glyph, p.Name, () => Request("powerpreset", new JsonObject { ["id"] = p.Id }), on: () => Str("tdp.preset") == p.Id,
+                    text: () => p.Watts + " W", tip: Loc.T(p.About) + ". " + Loc.T(p.Boost ? "CPU boost is on." : "CPU boost is off."))), 3, 84);
             var extra = new List<Cell>();
-            if (Node("game") != null && Str("game.key") is { Length: > 0 })
-                extra.Add(MakeCell("\uE74E", "Keep for this game", () => Request("gameprofile", new JsonObject { ["on"] = Bool("tdp.profile") != true }), on: () => Bool("tdp.profile")));
-            extra.Add(MakeCell("\uE777", "Back to usual", () => Request("tdpreset"), text: () => Bool("tdp.session") == true ? "Changed" : null));
-            Row(76, extra.ToArray());
+            if (LibraryGame)
+                extra.Add(MakeCell("\uE74E", "Save for this game", () => Request("gameprofile", new JsonObject { ["on"] = Bool("tdp.profile") != true }), on: () => Bool("tdp.profile"), bar: true,
+                    tip: "Remembers this power limit for " + Trim(Str("game.name"), 30) + ", and uses it every time it starts."));
+            extra.Add(MakeCell("\uE777", "Back to usual", () => Request("tdpreset"), text: () => Bool("tdp.session") == true ? "Changed" : "Usual", bar: true,
+                tip: "Goes back to your usual power limit, CPU boost and power mode."));
+            Row(70, extra.ToArray());
         }
         else NoteText("TDP control isn't set up yet. It's in SquareDeck's Settings, under your device.");
 
@@ -786,25 +1564,55 @@ public sealed class QuickMenuWindow : Window
         {
             Header("Frame rate cap");
             int[] caps = { 0, 30, 40, 45, 60, 90, 120 };
-            Rows(caps.Select(c => MakeCell(c == 0 ? "\uE711" : "\uE916", c == 0 ? "Off" : c.ToString(), () => Request("fpscap", new JsonObject { ["value"] = c }), on: () => (Int("fpscap") ?? 0) == c)), 4, 60);
+            Rows(caps.Select(c => MakeCell(c == 0 ? "\uE711" : "\uE916", c == 0 ? "Off" : c.ToString(), () => Request("fpscap", new JsonObject { ["value"] = c }), on: () => (Int("fpscap") ?? 0) == c,
+                tip: c == 0 ? "No frame rate cap." : $"Caps games at {c} frames a second: smoother pacing, cooler and longer on battery.")), 4, 60);
         }
 
         if (Node("rates") is JsonArray { Count: > 1 } rates)
         {
             Header("Refresh rate");
             var hz = rates.Select(n => { try { return n?.GetValue<int>() ?? 0; } catch (Exception) { return 0; } }).Where(n => n > 0).ToList();
-            Rows(hz.Select(r => MakeCell("\uE7F4", r + " Hz", () => Request("refresh", new JsonObject { ["hz"] = r }), on: () => Int("refresh") == r)), 4, 60);
+            Rows(hz.Select(r => MakeCell("\uE7F4", r + " Hz", () => Request("refresh", new JsonObject { ["hz"] = r }), on: () => Int("refresh") == r, tip: $"Sets the screen to {r} Hz.")), 4, 60);
         }
 
         Header("More");
-        var toggles = new List<Cell> { MakeCell("\uE9D9", "Performance overlay", () => Request("action", new JsonObject { ["id"] = "perf" }), on: () => Bool("toggles.perf")) };
-        if (Node("toggles.cpuboost") != null) toggles.Add(MakeCell("\uE945", "CPU boost", () => Request("action", new JsonObject { ["id"] = "cpuboost" }), on: () => Bool("toggles.cpuboost")));
-        if (Node("toggles.chill") != null) toggles.Add(MakeCell("\uE9CA", "Radeon Chill", () => Request("action", new JsonObject { ["id"] = "chill" }), on: () => Bool("toggles.chill")));
-        if (Node("toggles.ris") != null) toggles.Add(MakeCell("\uE890", "Sharpening", () => Request("action", new JsonObject { ["id"] = "ris" }), on: () => Bool("toggles.ris")));
-        Rows(toggles, 2, 76);
+        var toggles = new List<Cell> { MakeCell("\uE9D9", "Performance overlay", () => Request("action", new JsonObject { ["id"] = "perf" }), on: () => Bool("toggles.perf"), bar: true, tip: "Shows FPS, power and temperatures over the game.") };
+        if (Node("toggles.cpuboost") != null) toggles.Add(MakeCell("\uE945", "CPU boost", () => Request("action", new JsonObject { ["id"] = "cpuboost" }), on: () => Bool("toggles.cpuboost"), bar: true, tip: "Lets the processor run above its base speed. Off saves power."));
+        if (Node("toggles.chill") != null) toggles.Add(MakeCell("\uE9CA", "Radeon Chill", () => Request("action", new JsonObject { ["id"] = "chill" }), on: () => Bool("toggles.chill"), bar: true, tip: "Lowers the frame rate when little is moving, to save power."));
+        if (Node("toggles.ris") != null) toggles.Add(MakeCell("\uE890", "Sharpening", () => Request("action", new JsonObject { ["id"] = "ris" }), on: () => Bool("toggles.ris"), bar: true, tip: "Radeon Image Sharpening: crisper pictures at lower resolutions."));
+        Rows(toggles, 2, 70);
     }
 
-    // ---- Quick settings
+    private Border StatTile(string glyph, string value, string name)
+    {
+        var g = Glyph(glyph, 14);
+        g.Foreground = Solid(_accent);
+        var n = Label(name.ToUpperInvariant(), 10, bold: true);
+        n.Foreground = Solid(_subtle);
+        n.Margin = new Thickness(6, 0, 0, 0);
+        var top = new StackPanel { Orientation = Orientation.Horizontal };
+        top.Children.Add(g);
+        top.Children.Add(n);
+        var v = Label(value, 22, bold: true);
+        v.Margin = new Thickness(0, 4, 0, 0);
+        var stack = new StackPanel();
+        stack.Children.Add(top);
+        stack.Children.Add(v);
+        return new Border { Child = stack, CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 8, 8), Background = Solid(_card), BorderBrush = Solid(_line), BorderThickness = new Thickness(1) };
+    }
+
+    /// <summary>Stat tiles three to a row.</summary>
+    private sealed class UniformGrid3
+    {
+        public readonly System.Windows.Controls.Primitives.UniformGrid View = new() { Columns = 3, Margin = new Thickness(0, 0, -8, 4) };
+        public void Fill(IEnumerable<Border> tiles)
+        {
+            View.Children.Clear();
+            foreach (var t in tiles) View.Children.Add(t);
+        }
+    }
+
+    // ---- Settings (quick settings)
 
     private static readonly Dictionary<string, string> TileGlyphs = new()
     {
@@ -816,26 +1624,34 @@ public sealed class QuickMenuWindow : Window
 
     private void BuildQuick()
     {
-        _list.Add(new SliderRow(this, "\uE767", "Volume", 0, 100, 5, () => Int("volume"), v => Request("volume", new JsonObject { ["value"] = v }),
-            v => Bool("muted") == true ? "Muted" : v + "%", accept: () => Request("mute")));
+        _list.Add(new SliderRow(this, Bool("muted") == true ? "\uE74F" : "\uE767", "Volume", 0, 100, 5, () => Int("volume"), v => Request("volume", new JsonObject { ["value"] = v }),
+            v => Bool("muted") == true ? "Muted" : v + "%", accept: () => Request("mute"), acceptName: "Mute", tip: "A mutes or unmutes the sound."));
         if (Node("brightness") != null)
-            _list.Add(new SliderRow(this, "\uE706", "Brightness", 0, 100, 5, () => Int("brightness"), v => Request("brightness", new JsonObject { ["value"] = v }), v => v + "%"));
-        NoteText("A on the volume mutes or unmutes it.");
+            _list.Add(new SliderRow(this, "\uE706", "Brightness", 0, 100, 5, () => Int("brightness"), v => Request("brightness", new JsonObject { ["value"] = v }), v => v + "%",
+                tip: "A dimmer screen lasts longer on battery."));
 
         if (Node("media") is JsonObject)
         {
             Header("Now playing");
-            var title = Label("", 17, bold: true);
+            var card = new Border { CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(0, 0, 0, 10), Background = Solid(_card), BorderBrush = Solid(_line), BorderThickness = new Thickness(1) };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var note = Glyph("\uE8D6", 22);
+            note.Foreground = Solid(_accent);
+            note.Margin = new Thickness(0, 0, 14, 0);
+            row.Children.Add(note);
+            var title = Label("", 16, bold: true);
             title.TextTrimming = TextTrimming.CharacterEllipsis;
-            var artist = Label("", 14);
-            artist.Foreground = new SolidColorBrush(_subtle);
-            var stack = new StackPanel { Margin = new Thickness(4, 0, 0, 10) };
-            stack.Children.Add(title);
-            stack.Children.Add(artist);
+            var artist = Label("", 13);
+            artist.Foreground = Solid(_subtle);
+            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            words.Children.Add(title);
+            words.Children.Add(artist);
+            row.Children.Add(words);
+            card.Child = row;
             void Song() { title.Text = Str("media.title") ?? ""; artist.Text = Str("media.artist") ?? ""; }
             Song();
-            _list.Add(new Static(stack, Song));
-            Row(66, MakeCell("\uE892", "Previous", () => Request("media", new JsonObject { ["cmd"] = "previous" })),
+            _list.Add(new Static(card, Song));
+            Row(64, MakeCell("\uE892", "Previous", () => Request("media", new JsonObject { ["cmd"] = "previous" })),
                     MakeCell("\uE768", "Play / pause", () => Request("media", new JsonObject { ["cmd"] = "toggle" }), text: () => Bool("media.playing") == true ? "Playing" : "Paused"),
                     MakeCell("\uE893", "Next", () => Request("media", new JsonObject { ["cmd"] = "next" })));
         }
@@ -846,7 +1662,7 @@ public sealed class QuickMenuWindow : Window
         var names = Settings.WidgetQuickTiles.ToDictionary(t => t.Id, t => t.Name);
         Rows(ids.Where(names.ContainsKey).Select(id => MakeCell(TileGlyphs.GetValueOrDefault(id, "\uE713"), names[id],
             () => Request("action", new JsonObject { ["id"] = id }), on: () => TileOn(id), text: () => TileText(id))), 3, 84);
-        NoteText("These are the same tiles as the widget's Quick card: choose them in Settings > In-game menu and widget > Widget quick settings.");
+        NoteText("The same tiles as the widget's Quick card: choose them in Settings > In-game menu and widget > Widget quick settings.");
     }
 
     private bool? TileOn(string id) => id switch
@@ -867,58 +1683,90 @@ public sealed class QuickMenuWindow : Window
 
     private void BuildDevice()
     {
-        var card = new Border { CornerRadius = new CornerRadius(18), Padding = new Thickness(18, 14, 18, 16), Margin = new Thickness(0, 0, 0, 12), Background = new SolidColorBrush(_card) };
+        // The device and its battery, with a bar.
+        var card = new Border { CornerRadius = new CornerRadius(22), Padding = new Thickness(18, 16, 18, 18), Margin = new Thickness(0, 0, 0, 12), Background = Solid(_card), BorderBrush = Solid(_line), BorderThickness = new Thickness(1) };
         var stack = new StackPanel();
         var device = Label(Str("device") ?? Handheld.DisplayName, 19, bold: true);
-        var line = Label("", 15);
-        line.Foreground = new SolidColorBrush(_subtle);
+        var line = Label("", 13);
+        line.Foreground = Solid(_subtle);
         line.TextWrapping = TextWrapping.Wrap;
+        line.Margin = new Thickness(0, 2, 0, 12);
+        var track = new Border { Height = 8, CornerRadius = new CornerRadius(4), Background = Solid(_off) };
+        var fill = new Border { Height = 8, CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left };
+        var meter = new Grid();
+        meter.Children.Add(track);
+        meter.Children.Add(fill);
         stack.Children.Add(device);
         stack.Children.Add(line);
+        stack.Children.Add(meter);
         card.Child = stack;
         void Line()
         {
             var parts = new List<string>();
             if (Int("battery") is int b) parts.Add(b + "% battery");
-            if (Bool("plugged") == true) parts.Add("plugged in");
+            if (Bool("plugged") == true) parts.Add(Int("left") is int full ? $"full in {full / 60} h {full % 60:00} min" : "plugged in");
             else if (Int("left") is int left) parts.Add($"about {left / 60} h {left % 60:00} min left");
             if (Bool("saver") == true) parts.Add("battery saver on");
             line.Text = string.Join("  ·  ", parts);
+            int pct = Int("battery") ?? 0;
+            meter.Visibility = Int("battery") is int ? Visibility.Visible : Visibility.Collapsed;
+            fill.Background = Solid(pct < 20 && Bool("plugged") != true ? Red : Bool("plugged") == true ? Green : _accent);
+            double w = track.ActualWidth;
+            fill.Width = w <= 0 ? 0 : Math.Max(8, w * pct / 100.0);
         }
+        track.SizeChanged += (_, _) => Line();
         Line();
         _list.Add(new Static(card, Line));
 
         if (Node("ally") != null)
         {
             Header(Handheld.DisplayName);
+            // The icon is the mode the controller is in now: a mouse, or a gamepad.
+            var padMode = MakeCell("\uE7FC", "Gamepad mode", () => Request("action", new JsonObject { ["id"] = "padmouse" }), on: () => Bool("ally.mouse"),
+                tip: "Switches the controller between gamepad mode and mouse mode, where it moves the pointer.");
+            padMode.Face = () => Bool("ally.mouse") == true ? ("\uE962", "Mouse mode") : ("\uE7FC", "Gamepad mode");
             Row(80, MakeCell("\uE781", "Lights", () => Request("action", new JsonObject { ["id"] = "lights" }), on: () => Bool("ally.lights")),
-                    MakeCell("\uE962", "Mouse mode", () => Request("action", new JsonObject { ["id"] = "padmouse" }), on: () => Bool("ally.mouse")),
-                    MakeCell("\uE7FC", "Command Center", () => Then(() => _host.QuickMenuAction("commandcenter"), 200)));
+                    padMode,
+                    MakeCell("\uE713", "Settings", () => Then(() => _host.QuickMenuOpenPage("settings"), 120, restore: false), tip: "Opens SquareDeck's settings."));
         }
 
         Header("Connections");
         Row(80, MakeCell("\uE701", "Wi-Fi", () => Request("action", new JsonObject { ["id"] = "wifi" }), on: () => Bool("toggles.wifi")),
                 MakeCell("\uE702", "Bluetooth", () => Request("action", new JsonObject { ["id"] = "bluetooth" }), on: () => Bool("toggles.bluetooth")),
                 MakeCell("\uE709", "Airplane", () => Request("action", new JsonObject { ["id"] = "airplane" }), on: () => Bool("toggles.airplane")));
-        Row(80, MakeCell("\uE708", "Do not disturb", () => Request("action", new JsonObject { ["id"] = "dnd" }), on: () => Bool("toggles.dnd")),
-                MakeCell("\uE706", "Night light", () => Request("action", new JsonObject { ["id"] = "nightlight" }), on: () => Bool("toggles.nightlight")),
+        Row(80, MakeCell("\uE708", "Do not disturb", () => Request("action", new JsonObject { ["id"] = "dnd" }), on: () => Bool("toggles.dnd"), tip: "Holds notifications back while you play."),
+                MakeCell("\uE706", "Night light", () => Request("action", new JsonObject { ["id"] = "nightlight" }), on: () => Bool("toggles.nightlight"), tip: "Warmer colors, easier on the eyes at night."),
                 MakeCell("\uE91B", "HDR", () => Request("action", new JsonObject { ["id"] = "hdr" }), on: () => Bool("toggles.hdr")));
 
         Header("This menu");
         var s = _host.Settings;
-        Row(76, MakeCell(s.QuickMenuSide == "right" ? "\uE76B" : "\uE76C", "Side", () =>
+        // 10.9.9: the menu's own sounds and vibration while you move around in it.
+        Row(72, MakeCell("\uE767", "Sounds", () => { s.QuickMenuSounds = !s.QuickMenuSounds; s.Save(); _soundsOn = s.QuickMenuSounds; if (_soundsOn) UiSound.Select(); },
+                on: () => s.QuickMenuSounds, bar: true, tip: "The menu's sounds as you move, choose and go back. SquareDeck's own sounds follow Settings > Sound."),
+            MakeCell("\uE7F8", "Vibration", () => { s.QuickMenuVibration = !s.QuickMenuVibration; s.Save(); if (s.QuickMenuVibration) _host.QuickMenuRumble("select"); },
+                on: () => s.QuickMenuVibration, bar: true, tip: "The controller's taps and ticks in this menu. How strong they are follows Settings > Controller."));
+        Row(72, MakeCell("\uE769", "Pause when opened", () => { s.QuickMenuPause = !s.QuickMenuPause; s.Save(); if (s.QuickMenuPause) _ = PauseAsync(quiet: true); else _host.QuickMenuUnpause(); },
+                on: () => s.QuickMenuPause, bar: true, tip: "Every time this menu opens, the game is paused until it closes (not games with anti-cheat)."),
+            MakeCell(s.QuickMenuSide == "right" ? "\uE76B" : "\uE76C", "Side", () =>
             {
                 s.QuickMenuSide = s.QuickMenuSide == "right" ? "left" : "right";
                 s.Save();
-                CloseMenu(restore: false, () => Dispatcher.BeginInvoke(() => { _tab = 3; OpenMenu(); }));
-            }, text: () => s.QuickMenuSide == "right" ? "Right" : "Left"),
-            MakeCell("\uE8A7", "Use the widget", () =>
+                CloseMenu(restore: false, () => Dispatcher.BeginInvoke(() => OpenMenu(tab: DeviceTab)));
+            }, text: () => s.QuickMenuSide == "right" ? "Right" : "Left", bar: true, tip: "Which side of the screen the menu slides in from."));
+        Row(72, MakeCell("\uE8D6", "Spotify tab", () =>
+            {
+                s.QuickMenuSpotify = !s.QuickMenuSpotify;
+                s.Save();
+                SetTabs();
+                PaintTabs();
+                PlaceTabPill(animate: false);
+            }, on: () => s.QuickMenuSpotify, bar: true, tip: "The Spotify tab after this one: your playlists and songs, played by SquareDeck while you play."),
+            MakeCell("\uE8A7", "Game Bar widget", () =>
             {
                 s.InGameMenu = "widget";
                 s.Save();
                 Then(() => _host.OpenGameBarWidget(), 300);
-            }, text: () => "Game Bar"));
-        NoteText("Settings > In-game menu and widget chooses between this menu and the Game Bar widget.");
+            }, text: () => "Use it instead", bar: true, confirm: "Press A again to switch", tip: "The summon buttons open SquareDeck's Xbox Game Bar widget instead of this menu. Change it back in Settings > In-game menu and widget."));
     }
 
     // ---------------------------------------------------------------- looks
@@ -933,16 +1781,38 @@ public sealed class QuickMenuWindow : Window
         _subtle = Switch2Settings.Subtle;
         _off = Switch2Settings.Off;
         _accent = Switch2Settings.Blue;
+        _cardHi = Mix(_card, _text, 0.07);
+        _glow = new DropShadowEffect { Color = _accent, BlurRadius = 22, ShadowDepth = 0, Opacity = 0.5 };
+        _glow.Freeze();
+        _glowRed = new DropShadowEffect { Color = Red, BlurRadius = 22, ShadowDepth = 0, Opacity = 0.55 };
+        _glowRed.Freeze();
         Switch2Settings.ApplyColors(_root);
-        _panel.Background = new SolidColorBrush(Color.FromArgb(0xF4, _bg.R, _bg.G, _bg.B));
-        _panel.BorderBrush = new SolidColorBrush(_line);
-        _panel.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 40, ShadowDepth = 0, Opacity = 0.55 };
-        foreach (var t in new[] { _clock, _battery }) t.Foreground = new SolidColorBrush(_text);
-        _date.Foreground = new SolidColorBrush(_subtle);
-        _noteBox.Background = new SolidColorBrush(_accent);
-        _note.Foreground = new SolidColorBrush(_bg);
-        Resources["FgBrush"] = new SolidColorBrush(_text);
-        Resources["SubtleBrush"] = new SolidColorBrush(_subtle);
+        // Glass: the panel is a little see-through, with a soft light at its top.
+        var glass = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        glass.GradientStops.Add(new GradientStop(Color.FromArgb(0xF0, Mix(_bg, _accent, 0.06).R, Mix(_bg, _accent, 0.06).G, Mix(_bg, _accent, 0.06).B), 0));
+        glass.GradientStops.Add(new GradientStop(Color.FromArgb(0xF6, _bg.R, _bg.G, _bg.B), 0.35));
+        glass.GradientStops.Add(new GradientStop(Color.FromArgb(0xFA, _bg.R, _bg.G, _bg.B), 1));
+        _panel.Background = glass;
+        _panel.BorderBrush = Solid(_line);
+        _panel.Effect = null;
+        _shadow.Background = Solid(_bg);
+        _shadow.Effect ??= new DropShadowEffect { BlurRadius = 48, ShadowDepth = 0, Opacity = 0.6 };
+        var scrim = new LinearGradientBrush { StartPoint = new Point(_host.Settings.QuickMenuSide == "right" ? 1 : 0, 0), EndPoint = new Point(_host.Settings.QuickMenuSide == "right" ? 0 : 1, 0) };
+        scrim.GradientStops.Add(new GradientStop(Color.FromArgb(0xA8, 0, 0, 0), 0));
+        scrim.GradientStops.Add(new GradientStop(Color.FromArgb(0x55, 0, 0, 0), 1));
+        _scrim.Background = scrim;
+        foreach (var t in new[] { _clock, _battery }) t.Foreground = Solid(_text);
+        _date.Foreground = Solid(_subtle);
+        _tip.Foreground = Solid(_subtle);
+        _footer.BorderBrush = Solid(_line);
+        _footer.Background = Solid(Color.FromArgb(0x60, _card.R, _card.G, _card.B));
+        _closeButton.Background = Solid(_card);
+        if (_closeButton.Child is TextBlock x) x.Foreground = Solid(_text);
+        _noteBox.Background = Solid(_accent);
+        _noteBox.Effect = new DropShadowEffect { Color = _accent, BlurRadius = 20, ShadowDepth = 0, Opacity = 0.5 };
+        _note.Foreground = Solid(_bg);
+        Resources["FgBrush"] = Solid(_text);
+        Resources["SubtleBrush"] = Solid(_subtle);
     }
 
     private void ShowNote(string text)
@@ -950,13 +1820,68 @@ public sealed class QuickMenuWindow : Window
         if (!IsOpen || string.IsNullOrWhiteSpace(text)) return;
         _note.Text = text;
         var show = new DoubleAnimationUsingKeyFrames();
-        show.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.2))));
-        show.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.4))));
-        show.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.8))));
+        show.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.18))));
+        show.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.6))));
+        show.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(3.0))));
         _noteBox.BeginAnimation(OpacityProperty, show);
     }
 
     private static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
+    /// <summary>10.9.9: the menu's sounds follow its own switch (Device > This menu > Sounds).</summary>
+    private static bool _soundsOn = true;
+    private static void Sound(Action play) { if (_soundsOn) play(); }
+
+    /// <summary>
+    /// 10.9.9: a title too long for its card scrolls slowly to its end and back, with a rest at each end; one that fits
+    /// stays still. Reduce motion keeps it still, cut with "…".
+    /// </summary>
+    private static FrameworkElement Scrolling(TextBlock text)
+    {
+        if (Theme.ReduceMotion) { text.TextTrimming = TextTrimming.CharacterEllipsis; return text; }
+        text.TextTrimming = TextTrimming.None;
+        text.TextWrapping = TextWrapping.NoWrap;
+        var margin = text.Margin;
+        text.Margin = new Thickness(0);
+        var shift = new TranslateTransform();
+        text.RenderTransform = shift;
+        var canvas = new Canvas { ClipToBounds = true, Margin = margin, HorizontalAlignment = HorizontalAlignment.Stretch };
+        canvas.Children.Add(text);
+        void Fit()
+        {
+            text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            canvas.Height = text.DesiredSize.Height;
+            double over = text.DesiredSize.Width - canvas.ActualWidth;
+            shift.BeginAnimation(TranslateTransform.XProperty, null);
+            shift.X = 0;
+            if (canvas.ActualWidth <= 0 || over <= 2) return;
+            double travel = over + 6, seconds = Math.Max(1.5, travel / 38); // about 38 pixels a second
+            var go = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+            go.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.6))));
+            go.KeyFrames.Add(new EasingDoubleKeyFrame(-travel, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.6 + seconds)), new SineEase { EasingMode = EasingMode.EaseInOut }));
+            go.KeyFrames.Add(new LinearDoubleKeyFrame(-travel, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(3.0 + seconds))));
+            go.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(3.0 + seconds * 1.6)), new SineEase { EasingMode = EasingMode.EaseInOut }));
+            shift.BeginAnimation(TranslateTransform.XProperty, go);
+        }
+        canvas.SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) Fit(); };
+        canvas.Loaded += (_, _) => Fit();
+        // A height before the first layout, so the card doesn't jump.
+        text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        canvas.Height = text.DesiredSize.Height;
+        return canvas;
+    }
+
+    private static SolidColorBrush Solid(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    private static Color Mix(Color a, Color b, double t) =>
+        Color.FromArgb(a.A, (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+
+    private static Color Lighten(Color c, double t) => Mix(c, Colors.White, t);
 
     private static TextBlock Glyph(string glyph, double size) => new() { Text = glyph, FontFamily = IconFont, FontSize = size, VerticalAlignment = VerticalAlignment.Center };
 
@@ -968,6 +1893,15 @@ public sealed class QuickMenuWindow : Window
     }
 
     private static string Trim(string? text, int max) => text == null ? "" : text.Length > max ? text[..(max - 1)] + "…" : text;
+
+    private static string Ago(DateTime at)
+    {
+        var span = DateTime.Now - at;
+        if (span.TotalMinutes < 1) return "just now";
+        if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes} min ago";
+        if (span.TotalHours < 24) return $"{(int)span.TotalHours} h ago";
+        return at.ToString("MMM d");
+    }
 
     // ---------------------------------------------------------------- Windows plumbing
 

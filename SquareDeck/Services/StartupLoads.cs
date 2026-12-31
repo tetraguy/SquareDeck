@@ -24,7 +24,7 @@ public static class StartupLoads
     }
 
     /// <summary>The settings, read now; the window takes this same copy instead of reading the file again.</summary>
-    public static Settings ReadSettings() => _settings ??= Settings.Load();
+    public static Settings ReadSettings() => _settings ??= SafeMode.Apply(Settings.Load());
 
     public static Settings TakeSettings() => Take(ref _settings) ?? Settings.Load();
     public static LibraryStore TakeLibrary() => Take(ref _library, LibraryStore.Load);

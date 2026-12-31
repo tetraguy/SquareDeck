@@ -137,6 +137,7 @@ public sealed class WidgetInstallScreen : Screen
     public override void OnClosed()
     {
         _clock.Stop();
+        if (_hidden) return; // it carries on
         _cancel?.Cancel();
         _done.TrySetResult((false, "Closed."));
     }
@@ -191,9 +192,19 @@ public sealed class WidgetInstallScreen : Screen
         _running = true;
         _clock.Start();
         ShowElapsed();
-        Buttons(("", "Cancel", () => _cancel?.Cancel()));
+        Buttons(("\uE73F", "Continue in the background", Hide), ("\uE711", "Cancel", () => _cancel?.Cancel()));
         var progress = new Progress<WidgetInstaller.Step>(SetStep);
         var (ok, message) = await WidgetInstaller.InstallAsync(_package, progress, _cancel.Token);
+        if (_hidden)
+        {
+            // Put away: said in a notification instead.
+            _running = false;
+            _clock.Stop();
+            _host?.ShowToast("Xbox Game Bar widget", ok ? _update ? "The widget is updated" : "The widget is installed" : _update ? "The widget wasn't updated" : "The widget wasn't installed",
+                ok ? "The SquareDeck widget is in Game Bar now." : message, "", ok ? "success" : "warning");
+            _done.TrySetResult((ok, message));
+            return;
+        }
         _lastOk = ok;
         _lastMessage = message;
         _running = false;
@@ -226,6 +237,18 @@ public sealed class WidgetInstallScreen : Screen
                 buttons.Add(("", "Show the log", () => Host.Push(new ExplorerScreen(Settings.DataDir))));
             Buttons(buttons.ToArray());
         }
+    }
+
+    private bool _hidden;
+    private MainWindow? _host;
+
+    /// <summary>Puts the page away; Windows carries on with the install, and a notification says how it went.</summary>
+    private void Hide()
+    {
+        if (!_running) return;
+        _host = Host;
+        _hidden = true;
+        _host.Pop(this);
     }
 
     private void Finish(bool ok, string message)
@@ -292,11 +315,11 @@ public sealed class WidgetInstallScreen : Screen
         }
     }
 
-    // While it runs, B is Cancel; afterwards it's Close (or, for a required update, nothing: a button has to be chosen).
+    // While it runs, B puts it away; afterwards it's Close (or, for a required update, nothing: a button has to be chosen).
     public override bool OnAction(NavAction action)
     {
         if (action != NavAction.Back) return false;
-        if (_running) _cancel?.Cancel();
+        if (_running) Hide();
         else if (!_mandatory || _lastOk) Finish(_lastOk, _lastMessage);
         return true;
     }

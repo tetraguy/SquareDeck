@@ -59,10 +59,13 @@ public partial class MainWindow
         _loadCts?.Cancel();
         var cts = _loadCts = new CancellationTokenSource();
         var ct = cts.Token;
+        _externalLoaded = false;
 
         StatusText.Text = "Scanning Steam library…";
 
         List<Game> found;
+        var ids = await Task.Run(SteamLibrary.InstalledIds); // before the games: one that appears in between is then seen as new
+        if (ct.IsCancellationRequested) return;
         try
         {
             found = await Task.Run(SteamLibrary.GetInstalledGames, ct);
@@ -75,12 +78,7 @@ public partial class MainWindow
         }
         if (ct.IsCancellationRequested) return;
 
-        foreach (var g in found)
-        {
-            var o = Library.Find(g.Key);
-            if (!string.IsNullOrWhiteSpace(o?.Title)) g.Name = o.Title;
-            g.IsFavorite = o?.Favorite == true;
-        }
+        TakeSavedChoices(found);
 
         // 6.3: Steam games' banners, logos and tall covers now come from Steam itself. Once, the ones downloaded from
         // SteamGridDB before are let go, so Steam's are fetched in their place (pictures you picked stay).
@@ -94,13 +92,16 @@ public partial class MainWindow
 
         _steam.Clear();
         _steam.AddRange(found);
+        _steamSeen = ids ?? new HashSet<int>(); // games installed from now on are added as they appear
+        _steamTries = 0;
         SyncApps();
         SyncCustomGames();
         NotifyLibraryChanged();
         RestoreSpot(); // 9.2.7: the first time, the tab, game and page you left SquareDeck on
+        BootShowReady(); // the startup animation can leave
 
-        var art = LoadArtAsync(found, ct);
-        var others = LoadExternalGamesAsync(ct);
+        var art = WithSkeletons(LoadArtAsync(found, ct));
+        var others = WithSkeletons(LoadExternalGamesAsync(ct));
         // Once every launcher's games are in: new ones get Genie answers ready in the background.
         _ = others.ContinueWith(_ => Dispatcher.BeginInvoke(() => { GeniePrep.NoteLibrary(AllGames); RestoreSpot(); }), TaskScheduler.Default);
         if (waitForArt) await Task.WhenAll(art, others);
@@ -118,21 +119,29 @@ public partial class MainWindow
         }
         catch (Exception)
         {
+            if (!ct.IsCancellationRequested) _externalLoaded = true;
             return;
         }
         if (ct.IsCancellationRequested) return;
 
-        foreach (var g in found)
-        {
-            var o = Library.Find(g.Key);
-            if (!string.IsNullOrWhiteSpace(o?.Title)) g.Name = o.Title;
-            g.IsFavorite = o?.Favorite == true;
-            if (o?.LastPlayed is DateTime played && played > g.RecentAt) g.RecentAt = played;
-        }
+        TakeSavedPlay(found);
         _external.Clear();
         _external.AddRange(found);
+        _externalLoaded = true;
         NotifyLibraryChanged();
+        await LoadExternalArtAsync(found, ct);
+    }
 
+    /// <summary>The name, favorite and last played date kept for games of the other launchers.</summary>
+    private void TakeSavedPlay(List<Game> games)
+    {
+        TakeSavedChoices(games);
+        foreach (var g in games)
+            if (Library.Find(g.Key)?.LastPlayed is DateTime played && played > g.RecentAt) g.RecentAt = played;
+    }
+
+    private async Task LoadExternalArtAsync(List<Game> found, CancellationToken ct)
+    {
         // Covers: the user's own pick, else SteamGridDB looked up by the game's title.
         try
         {
@@ -159,6 +168,17 @@ public partial class MainWindow
         _loadCts?.Cancel();
         await Task.Run(SteamGridDbClient.ClearCache);
         await ReloadAsync();
+    }
+
+    /// <summary>The games hidden from Home and the library (Options > Remove from library), by name.</summary>
+    public List<Game> HiddenGames() => _steam.Concat(_external).Where(IsHidden).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>Brings one hidden game back.</summary>
+    public void Unhide(Game game)
+    {
+        if (Library.Find(game.Key) is { } entry) entry.Hidden = false;
+        Library.Save();
+        NotifyLibraryChanged();
     }
 
     public void RestoreHidden()
@@ -285,7 +305,7 @@ public partial class MainWindow
 
         IEnumerable<Game> items = _mode switch
         {
-            HomeView.Favorites => AllGames.Concat(_apps).Where(g => g.IsFavorite),
+            HomeView.Favorites => Settings.HomeCollections ? CollectionRow() : AllGames.Concat(_apps).Where(g => g.IsFavorite),
             // The app opened last comes first. From ten apps on, the row ends with More apps, which holds Add app.
             HomeView.Apps => _apps.Count >= HomeAppCount
                 ? _apps.OrderByDescending(a => a.RecentAt).Take(HomeAppCount).Append(_moreAppsTile)
@@ -299,7 +319,7 @@ public partial class MainWindow
 
         ModeText.Text = _mode switch
         {
-            HomeView.Favorites => "Favorites",
+            HomeView.Favorites => FavoritesTitle(),
             HomeView.Apps => "Apps",
             _ => ""
         };
@@ -308,13 +328,14 @@ public partial class MainWindow
             RowHeader.Text = BigPictureHeader(); // the label over the row names the page
             RowHeader.Visibility = RowHeader.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; // none on Big Picture's Home (10.7.0)
         }
+        if (_uiApplied == "bigpicture") Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(SyncBigCaption));
         if (IsStageLayout(_uiApplied)) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => StageSync(false)));
         if (_uiApplied == "dashboard2") Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => DashboardSync(false)));
         if (_uiApplied == "katana") Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => KatanaSync(false))); // 10.5.0: blades for the new list
 
         if (_view.Count == 0)
         {
-            EmptyText.Text = "No favorites yet.\nHighlight a game and press Y to add it.";
+            EmptyText.Text = _openCollection != null ? "No games in this collection yet." : "No favorites yet.\nHighlight a game and press Y to add it.";
             EmptyText.Visibility = Visibility.Visible;
             InfoText.Text = "";
         }
@@ -453,6 +474,8 @@ public partial class MainWindow
     private void SetMode(HomeView mode)
     {
         _mode = mode;
+        _openCollection = null;
+        _favoritesSwitched = false;
         _scrollTarget = 0;
         GameList.SelectedItem = null;
         ApplyView();

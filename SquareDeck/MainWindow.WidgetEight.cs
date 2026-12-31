@@ -106,7 +106,7 @@ public partial class MainWindow
         if (Labs.On("wcompanion"))
         {
             var (mood, says) = WidgetCompanionMood(running);
-            state["companion"] = new JsonObject { ["mood"] = mood, ["says"] = says, ["name"] = CompanionArt.Name, ["key"] = CompanionArt.SpeciesId + "|" + CompanionArt.ColorHex + "|" + Labs.Outfit + "|" + mood };
+            state["companion"] = new JsonObject { ["mood"] = mood, ["says"] = says, ["name"] = CompanionArt.Name, ["key"] = WidgetCompanionKey(mood) };
         }
         AutoTdpTick(running);
     }
@@ -127,11 +127,37 @@ public partial class MainWindow
         return string.IsNullOrEmpty(q) ? null : q.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
     }
 
+    private static string WidgetCompanionKey(string mood) =>
+        CompanionArt.SpeciesId + "|" + CompanionArt.ColorHex + "|" + Labs.Outfit + "|" + CompanionArt.Accessory + "|" + mood;
+
+    private DateTime _widgetPokeUntil;
+    private string _widgetPokeSays = "", _widgetPokeMood = "love";
+    private int _widgetPokes;
+
+    private static readonly string[] WidgetPokeLines =
+    {
+        "Hee hee, that tickles!", "Hi there!", "I'm cheering for you!", "Ooh, do that again!", "You've got this!",
+        "Boop!", "Need anything? I'm right here.", "Best seat in the house!", "Don't forget to blink.", "Go, go, go!",
+    };
+
+    /// <summary>The widget's companion was tapped: it lights up and says something for a few seconds.</summary>
+    private void WidgetCompanionPoked()
+    {
+        _widgetPokes++;
+        _widgetPokeSays = Loc.T(WidgetPokeLines[Random.Shared.Next(WidgetPokeLines.Length)]);
+        _widgetPokeMood = _widgetPokes % 3 == 0 ? "dance" : _widgetPokes % 2 == 0 ? "cheer" : "love";
+        _widgetPokeUntil = DateTime.Now.AddSeconds(6);
+        WidgetBridge.Nudge();
+    }
+
     private (string Mood, string Says) WidgetCompanionMood(Game? running)
     {
+        if (DateTime.Now < _widgetPokeUntil) return (_widgetPokeMood, _widgetPokeSays);
         if (Achievements.Feed.Count > 0 && DateTime.Now - Achievements.Feed.Max(f => f.When) < TimeSpan.FromMinutes(10)) return ("cheer", "Nice one! An achievement!");
         if (!Battery.IsPluggedIn() && Battery.GetPercent() is int b && b <= 20) return ("worried", $"Battery's at {b}%…");
+        if (Battery.IsPluggedIn() && Battery.GetPercent() is int full && full >= 100) return ("happy", "All charged up!");
         if (running != null && RunningMinutes(running) > 90) return ("sleepy", "Long session! Maybe a break soon?");
+        if (DateTime.Now.Hour is >= 1 and < 5) return ("sleepy", "It's getting late…");
         if (running != null) return ("happy", "Have fun!");
         return ("happy", "");
     }
@@ -219,6 +245,9 @@ public partial class MainWindow
                 return true;
             case "companion":
                 SendWidgetCompanion(Str("mood") ?? "happy");
+                return true;
+            case "companionpoke" when Labs.On("wcompanion"):
+                WidgetCompanionPoked();
                 return true;
         }
         return false;
@@ -471,23 +500,31 @@ public partial class MainWindow
         catch (Exception ex) { CrashLog.Write("Widget theme", ex); }
     }
 
+    /// <summary>
+    /// The companion's pictures for the widget: eyes open, a blink and an arm raised, so the widget can make it bob,
+    /// blink and wave by itself between messages.
+    /// </summary>
     private void SendWidgetCompanion(string mood)
     {
         try
         {
-            const double cell = 8;
-            var canvas = new Canvas { Width = 12 * cell, Height = 12 * cell };
-            CompanionArt.Draw(canvas, CompanionArt.SpeciesId, CompanionArt.ColorHex, mood, false, Labs.Outfit, cell: cell);
-            canvas.Measure(new Size(canvas.Width, canvas.Height));
-            canvas.Arrange(new Rect(0, 0, canvas.Width, canvas.Height));
-            canvas.UpdateLayout();
-            var bitmap = new RenderTargetBitmap((int)canvas.Width, (int)canvas.Height, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(canvas);
-            bitmap.Freeze();
+            string? Frame(bool blink, bool wave)
+            {
+                const double cell = 8;
+                var canvas = new Canvas { Width = 12 * cell, Height = 12 * cell };
+                CompanionArt.Draw(canvas, CompanionArt.SpeciesId, CompanionArt.ColorHex, mood, blink, Labs.Outfit, wave: wave, cell: cell);
+                canvas.Measure(new Size(canvas.Width, canvas.Height));
+                canvas.Arrange(new Rect(0, 0, canvas.Width, canvas.Height));
+                canvas.UpdateLayout();
+                var bitmap = new RenderTargetBitmap((int)canvas.Width, (int)canvas.Height, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(canvas);
+                bitmap.Freeze();
+                return Encode(bitmap, (int)canvas.Width, jpeg: false);
+            }
             WidgetBridge.Send(new JsonObject
             {
-                ["type"] = "companion", ["key"] = CompanionArt.SpeciesId + "|" + CompanionArt.ColorHex + "|" + Labs.Outfit + "|" + mood,
-                ["image"] = Encode(bitmap, (int)canvas.Width, jpeg: false),
+                ["type"] = "companion", ["key"] = WidgetCompanionKey(mood),
+                ["image"] = Frame(false, false), ["blink"] = Frame(true, false), ["wave"] = Frame(false, true),
             });
         }
         catch (Exception ex) { CrashLog.Write("Widget companion", ex); }

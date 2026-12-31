@@ -12,6 +12,9 @@ namespace SquareDeck.Screens;
 /// The blade that slides in from the right when the Wi-Fi or Bluetooth icon at the top of the home screen is
 /// pressed: the radio's switch, then the networks to join or the devices to connect, pair or remove, without leaving
 /// the home screen. LB / RB switch between Wi-Fi and Bluetooth; Y opens the full page; B closes it.
+///
+/// 10.9.9: drawn like the in-game menu (MenuLook): the glass sheet, Wi-Fi | Bluetooth as a track with the open one in a
+/// pill, LB and RB either side, the switch, networks and devices as cards that glow when chosen, and button hints.
 /// </summary>
 public sealed class ConnectionBladeScreen : Screen
 {
@@ -21,6 +24,7 @@ public sealed class ConnectionBladeScreen : Screen
     private readonly ScrollViewer _scroll;
     private readonly TextBlock _title, _glyph, _status;
     private readonly Button _wifiTab, _bluetoothTab, _wifiSwitch, _bluetoothSwitch;
+    private readonly Border _tabTrack;
     private readonly TextBlock _wifiState, _bluetoothState;
     private Button _switch => _bluetooth ? _bluetoothSwitch : _wifiSwitch;
     private TextBlock _switchState => _bluetooth ? _bluetoothState : _wifiState;
@@ -46,18 +50,26 @@ public sealed class ConnectionBladeScreen : Screen
         var panel = new DockPanel { LastChildFill = true };
 
         // ---- the top: Wi-Fi | Bluetooth, then the radio's name, state and switch
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 22) };
+        var tabs = new Grid { Margin = new Thickness(0, 0, 0, 20) };
+        tabs.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tabs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        tabs.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _wifiTab = Tab("", "Wi-Fi", () => SwitchTo(false));
         _bluetoothTab = Tab("", "Bluetooth", () => SwitchTo(true));
-        tabs.Children.Add(_wifiTab);
-        tabs.Children.Add(_bluetoothTab);
-        var hint = Ui.Text(Hints.Format("LB / RB"), 12, "SubtleBrush");
-        Action relabel = () => Dispatcher.BeginInvoke(new Action(() => hint.Text = Hints.Format("LB / RB")));
-        Loaded += (_, _) => { Hints.Changed -= relabel; Hints.Changed += relabel; };
-        Unloaded += (_, _) => Hints.Changed -= relabel;
-        hint.VerticalAlignment = VerticalAlignment.Center;
-        hint.Margin = new Thickness(8, 0, 0, 0);
-        tabs.Children.Add(hint);
+        var track = new Grid();
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(_bluetoothTab, 1);
+        track.Children.Add(_wifiTab);
+        track.Children.Add(_bluetoothTab);
+        _tabTrack = new Border { CornerRadius = new CornerRadius(20), Padding = new Thickness(4), Child = track, Margin = new Thickness(8, 0, 8, 0) };
+        var lb = new HintBar("LB") { VerticalAlignment = VerticalAlignment.Center };
+        var rb = new HintBar("RB") { VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(_tabTrack, 1);
+        Grid.SetColumn(rb, 2);
+        tabs.Children.Add(lb);
+        tabs.Children.Add(_tabTrack);
+        tabs.Children.Add(rb);
         DockPanel.SetDock(tabs, Dock.Top);
         panel.Children.Add(tabs);
 
@@ -68,7 +80,7 @@ public sealed class ConnectionBladeScreen : Screen
         DockPanel.SetDock(_glyph, Dock.Left);
         head.Children.Add(_glyph);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        _title = Ui.Text("Wi-Fi", 28, "FgBrush", bold: true);
+        _title = Ui.Text("Wi-Fi", 24, "FgBrush", bold: true);
         _status = Ui.Text("", 14, "SubtleBrush");
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
         words.Children.Add(_title);
@@ -94,6 +106,8 @@ public sealed class ConnectionBladeScreen : Screen
         var more = Ui.Row("All settings", null, "", subtitle: "The full page, and Windows' own settings");
         more.Click += (_, _) => OpenFullPage();
         foot.Children.Add(more);
+        foot.Children.Add(new HintBar("{Select}  Choose      {Details}  Look again      {Options}  Full page      {Back}  Close")
+            { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) });
         DockPanel.SetDock(foot, Dock.Bottom);
         panel.Children.Add(foot);
 
@@ -126,17 +140,14 @@ public sealed class ConnectionBladeScreen : Screen
             Switch2Settings.ApplyColors(this);
             _sheet.Background = new SolidColorBrush(Switch2Settings.Background);
             _sheet.BorderThickness = new Thickness(0);
-            foreach (var tab in new[] { _wifiTab, _bluetoothTab })
-            {
-                tab.Style = Switch2Pages.TileStyle;
-                tab.Margin = new Thickness(0, 0, 4, 0);
-            }
-            _title.FontWeight = FontWeights.Normal;
-            Switch2Pages.RestyleTree(switches, 64);
-            Switch2Pages.RestyleTree(foot, 64);
-            Switch2Pages.AutoRestyle(_list, 62);
         }
-        var backdrop = new Grid { Background = new SolidColorBrush(Color.FromArgb(0x70, 0, 0, 0)) };
+        // 10.9.9: the in-game menu's look.
+        MenuLook.StyleSheet(_sheet, right: true);
+        _tabTrack.Background = MenuLook.Solid(MenuLook.Card);
+        MenuLook.Restyle(switches, 64);
+        MenuLook.Restyle(foot, 64);
+        MenuLook.AutoRestyle(_list, 62);
+        var backdrop = new Grid { Background = MenuLook.Scrim(right: true) };
         // A press outside the blade closes it.
         backdrop.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == backdrop) Close(); };
         backdrop.TouchDown += (_, e) => { if (e.OriginalSource == backdrop) Close(); };
@@ -159,19 +170,36 @@ public sealed class ConnectionBladeScreen : Screen
         grid.Children.Add(pill);
     }
 
-    private static Button Tab(string glyph, string label, Action click)
+    private Button Tab(string glyph, string label, Action click)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14, 7, 16, 7) };
-        var g = Ui.Glyph(glyph, 15, "FgBrush");
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(12, 7, 12, 8) };
+        var g = Ui.Glyph(glyph, 14, "FgBrush");
         g.Margin = new Thickness(0, 0, 8, 0);
         g.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(g);
-        var t = Ui.Text(label, 15, "FgBrush", bold: true);
+        var t = Ui.Text(label, 14, "FgBrush", bold: true);
         t.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(t);
-        var b = new Button { Style = Ui.StyleOf("PanelButton"), Content = row, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0) };
+        var face = new Border { CornerRadius = new CornerRadius(16), Child = row };
+        var b = new Button { Style = Ui.StyleOf("BareButton"), Focusable = true, FocusVisualStyle = null, Content = face, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0) };
         b.Click += (_, _) => click();
+        b.GotKeyboardFocus += (_, _) => PaintTabs();
+        b.LostKeyboardFocus += (_, _) => PaintTabs();
         return b;
+    }
+
+    /// <summary>10.9.9: the open tab in the highlight color's pill, the other quiet (lighter while it's chosen).</summary>
+    private void PaintTabs()
+    {
+        if (_wifiTab == null || _bluetoothTab == null) return; // still being built
+        foreach (var (tab, on) in new[] { (_wifiTab, !_bluetooth), (_bluetoothTab, _bluetooth) })
+        {
+            tab.Opacity = 1;
+            if (tab.Content is not Border face || face.Child is not Panel row) continue;
+            face.Background = MenuLook.Solid(on ? MenuLook.Accent : tab.IsKeyboardFocused ? MenuLook.CardHi : Colors.Transparent);
+            face.Effect = on ? MenuLook.Glow() : null;
+            foreach (var t in row.Children.OfType<TextBlock>()) t.Foreground = MenuLook.Solid(on ? MenuLook.Bg : MenuLook.Subtle);
+        }
     }
 
     public override void OnShown()
@@ -246,6 +274,7 @@ public sealed class ConnectionBladeScreen : Screen
                 if (tab.Content is Panel row)
                     foreach (var t in row.Children.OfType<TextBlock>()) t.SetResourceReference(TextBlock.ForegroundProperty, on ? "AccentBrush" : "SubtleBrush");
         }
+        PaintTabs();
         _ = RefreshAsync();
         FocusLater(_switch);
     }

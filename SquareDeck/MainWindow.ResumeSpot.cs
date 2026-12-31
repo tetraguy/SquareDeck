@@ -41,7 +41,7 @@ public partial class MainWindow
             var spot = new Spot
             {
                 Mode = _mode.ToString(),
-                Game = (GameList.SelectedItem as Game)?.Actual is { IsActionTile: false } g ? g.Key : ""
+                Game = (GameList.SelectedItem as Game)?.Actual is { OpensPage: false } g ? g.Key : ""
             };
             var top = _screens.LastOrDefault(x => !x.IsDialog);
             if (top is SettingsScreen settings) { spot.Page = "settings"; spot.Arg = settings.CurrentCategory ?? ""; }
@@ -88,6 +88,7 @@ public partial class MainWindow
         var wait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Settings.StartupIntro ? 2400 : 250) };
         wait.Tick += (_, _) =>
         {
+            if (_boot != null) { wait.Interval = TimeSpan.FromMilliseconds(250); return; } // still in front
             wait.Stop();
             if (_screens.Count > 0 || _backgroundMode) return;
             try

@@ -20,7 +20,9 @@ public sealed class SearchScreen : Screen
     private const int MaxGames = 12, MaxApps = 8, MaxSettings = 8, MaxFiles = 10, MaxStore = 8;
 
     // Built once and reused: they are slow to gather and rarely change while the launcher is open.
-    private static List<SearchSetting>? _settingsIndex;
+    private static readonly List<SearchSetting> _settingsIndex = new(); // fills in page by page
+    private static bool _settingsReady, _hurry;
+    private static Task? _settingsTask, _appsTask;
     private static List<InstalledApp>? _windowsApps;
     private static List<(string Path, string Name, bool IsFolder)>? _files;
     private static DateTime _filesAt;
@@ -115,10 +117,10 @@ public sealed class SearchScreen : Screen
     public override void OnShown()
     {
         Run("");
-        _ = WarmUpAsync();
         FocusLater(_input);
         // With a controller, go straight to the on-screen keyboard.
         if (!Hints.Keyboard) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => _ = TypeAsync()));
+        _ = WarmUpAsync(); // last: the page and the keyboard come first
     }
 
     public override void OnClosed()
@@ -171,17 +173,57 @@ public sealed class SearchScreen : Screen
         FocusLater(FirstResult() ?? (UIElement)_input);
     }
 
-    /// <summary>Gathers the slow lists in the background the first time Search is opened.</summary>
+    /// <summary>
+    /// Search's slow lists, got ready after SquareDeck starts: a settings page at a time, only in moments when nobody is
+    /// using Home (<paramref name="quiet"/>). Opening Search before it's done finishes it without waiting for those.
+    /// </summary>
+    internal static async Task PrepareAsync(MainWindow host, Func<bool> quiet)
+    {
+        await (_settingsTask ??= IndexSettingsAsync(host, quiet));
+        while (!_hurry && !quiet()) await Task.Delay(1000);
+        await (_appsTask ??= ScanAppsAsync());
+    }
+
+    private static async Task IndexSettingsAsync(MainWindow host, Func<bool> quiet)
+    {
+        try
+        {
+            foreach (var step in SettingsScreen.IndexSteps(host))
+            {
+                while (!_hurry && !quiet()) await Task.Delay(700);
+                // After anything else the screen has to do, with a breath between pages for the controller and the keyboard.
+                await host.Dispatcher.InvokeAsync(() =>
+                {
+                    try { step(_settingsIndex); } catch (Exception) { }
+                }, DispatcherPriority.ApplicationIdle);
+                await Task.Delay(_hurry ? 20 : 250);
+            }
+        }
+        catch (Exception ex) { CrashLog.Write("Search settings", ex); }
+        _settingsReady = true;
+    }
+
+    private static async Task ScanAppsAsync()
+    {
+        try { _windowsApps = await InstalledApps.ScanAsync(); }
+        catch (Exception) { _windowsApps = new(); }
+    }
+
+    /// <summary>Gathers the slow lists in the background when Search is opened, if they aren't ready yet.</summary>
     private async Task WarmUpAsync()
     {
-        _settingsIndex ??= SettingsScreen.BuildIndex(Host);
-        if (_settingsOnly) { if (_query.Length > 0 && Host.IsTop(this)) Run(_query, keepFocus: true); return; }
-        if (_windowsApps == null)
+        _hurry = true;
+        void Again() { if (_query.Length > 0 && Host.IsTop(this)) Run(_query, keepFocus: true); }
+        bool hadSettings = _settingsReady;
+        var settings = _settingsTask ??= IndexSettingsAsync(Host, () => true);
+        if (!_settingsOnly && _windowsApps == null)
         {
-            try { _windowsApps = await InstalledApps.ScanAsync(); }
-            catch (Exception) { _windowsApps = new(); }
-            if (_query.Length > 0 && Host.IsTop(this)) Run(_query, keepFocus: true);
+            await (_appsTask ??= ScanAppsAsync());
+            Again();
         }
+        await settings;
+        if (!hadSettings) Again();
+        if (_settingsOnly) return;
         if (_files == null || DateTime.UtcNow - _filesAt > TimeSpan.FromMinutes(10))
         {
             _filesTask ??= Task.Run(IndexFiles);
@@ -260,10 +302,10 @@ public sealed class SearchScreen : Screen
         int found = 0;
         if (_settingsOnly)
         {
-            if (_settingsIndex == null) { AddNote("Getting the list of settings ready\u2026"); return; }
             var only = Rank(_settingsIndex, x => x.Label, query)
                 .Concat(_settingsIndex.Where(x => x.Subtitle != null && x.Subtitle.Contains(query, StringComparison.CurrentCultureIgnoreCase)))
                 .Distinct().Take(30).ToList();
+            if (only.Count == 0 && !_settingsReady) { AddNote("Getting the list of settings ready\u2026"); return; }
             if (only.Count == 0) { AddNote($"No setting matches \u201C{query}\u201D."); return; }
             var list = Section("Settings", only.Count);
             foreach (var st in only)
@@ -314,7 +356,7 @@ public sealed class SearchScreen : Screen
         }
 
         // Settings.
-        if (_settingsIndex != null)
+        if (_settingsIndex.Count > 0)
         {
             var settings = Rank(_settingsIndex, s => s.Label, query)
                 .Concat(_settingsIndex.Where(s => s.Subtitle != null && s.Subtitle.Contains(query, StringComparison.CurrentCultureIgnoreCase)))

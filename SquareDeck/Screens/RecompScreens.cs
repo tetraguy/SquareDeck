@@ -837,18 +837,64 @@ public sealed class RecompZoneScreen : GridScreen
     private StackPanel? _heroDots, _heroText;
     private readonly System.Windows.Threading.DispatcherTimer _heroTimer = new() { Interval = TimeSpan.FromSeconds(8) };
 
+    private static int _heroVisits;
+    /// <summary>Why each one is in the banner, shown over its name.</summary>
+    private readonly Dictionary<string, string> _heroWhy = new();
+
+    /// <summary>
+    /// The banner's games for today: one that's trending, three popular ones, one updated lately and one new in the
+    /// catalog. Each kind works through its own list a day at a time in a shuffled order, so nothing comes back until the
+    /// rest of its list has had a turn. (It used to be the six with the most players, which hardly ever change.)
+    /// </summary>
+    private List<List<RecompGame>> TodaysHeroes(List<List<RecompGame>> bundles)
+    {
+        _heroWhy.Clear();
+        var art = bundles.Where(b => b[0].Hero.Length > 0).ToList();
+        if (art.Count < 12) art = bundles.Where(b => b[0].Hero.Length > 0 || b[0].Cover.Length > 0).ToList(); // a filter is on: few to choose from
+        int day = Math.Max(0, (int)(DateTime.Today - new DateTime(2026, 1, 1)).TotalDays);
+        var chosen = new List<List<RecompGame>>();
+
+        void Take(string why, int count, int salt, IEnumerable<List<RecompGame>> from)
+        {
+            var list = from.ToList();
+            if (list.Count == 0) return;
+            int rounds = Math.Max(1, (list.Count + count - 1) / count); // days until everything has been shown
+            var order = new Random(day / rounds * 97 + salt);
+            var shuffled = list.OrderBy(b => b[0].Id, StringComparer.Ordinal).Select(b => (b, At: order.Next())).OrderBy(x => x.At).Select(x => x.b).ToList();
+            int start = day % rounds * count, taken = 0;
+            for (int i = 0; i < shuffled.Count && taken < count; i++)
+            {
+                var b = shuffled[(start + i) % shuffled.Count];
+                if (_heroWhy.ContainsKey(b[0].Id)) continue;
+                _heroWhy[b[0].Id] = why;
+                chosen.Add(b);
+                taken++;
+            }
+        }
+
+        var trending = RecompTrending.Entries.Take(12).Select(t => t.Id).ToHashSet();
+        Take("TRENDING THIS WEEK", 1, 1, art.Where(b => b.Any(g => trending.Contains(g.Id))));
+        Take("POPULAR", 3, 2, art.OrderByDescending(b => b.Max(g => g.Players)).ThenByDescending(b => b.Max(g => g.Stars)).Take(45));
+        Take("RECENTLY UPDATED", 1, 3, art.Where(b => b.Any(g => g.Released > DateTime.Now.AddDays(-45))).OrderByDescending(b => b.Max(g => g.Released)).Take(20));
+        Take("NEW IN THE CATALOG", 1, 4, art.Where(b => b.Any(g => (g.Added ?? g.FirstRelease) != null)).OrderByDescending(b => b.Max(g => g.Added ?? g.FirstRelease)).Take(20));
+        if (chosen.Count < 6) Take("WORTH A LOOK", 6 - chosen.Count, 5, art);
+        return chosen;
+    }
+
     private void BuildHome(bool focus)
     {
         var installed = InstalledIds();
         var bundles = Bundle(Listed());
 
-        // The banner: the most popular recomps (by players, then stars), the ones with artwork first.
-        _heroes = bundles.Where(b => b[0].Hero.Length > 0 || b[0].Cover.Length > 0)
-            .OrderByDescending(b => b[0].Hero.Length > 0)
-            .ThenByDescending(b => b.Max(g => g.Players))
-            .ThenByDescending(b => b.Max(g => g.Stars))
-            .Take(6).ToList();
-        if (_heroes.Count > 0) { Body.Children.Add(BuildHero()); ShowHero(0, animate: false); }
+        // The banner: a different set every day (see TodaysHeroes), and each visit starts on another one of it.
+        string wasShowing = _heroes.Count > 0 ? _heroes[Math.Min(_heroIndex, _heroes.Count - 1)][0].Id : "";
+        _heroes = TodaysHeroes(bundles);
+        if (_heroes.Count > 0)
+        {
+            Body.Children.Add(BuildHero());
+            int same = _heroes.FindIndex(b => b[0].Id == wasShowing); // laid out again: it stays on the one it was
+            ShowHero(same >= 0 ? same : _heroVisits++, animate: false);
+        }
 
         // Trending this week: recomplauncher.com's weekly chart, each recomp on its own, with its place and how it moved.
         var listedIds = Listed().GroupBy(g => g.Id).ToDictionary(x => x.Key, x => x.First());
@@ -965,7 +1011,7 @@ public sealed class RecompZoneScreen : GridScreen
         _heroIndex = (index % _heroes.Count + _heroes.Count) % _heroes.Count;
         var bundle = _heroes[_heroIndex];
         var g = bundle[0];
-        string kicker = "MOST POPULAR  ·  " + g.ConsoleName.ToUpperInvariant();
+        string kicker = Loc.T(_heroWhy.GetValueOrDefault(g.Id, "POPULAR")) + "  ·  " + g.ConsoleName.ToUpperInvariant();
         if (bundle.Count > 1) kicker += $"  ·  {bundle.Count} RECOMPS";
         _heroKicker!.Text = kicker;
         _heroArt!.Source = null;
@@ -1224,6 +1270,7 @@ public sealed class RecompZoneScreen : GridScreen
         int stars = bundle.Max(b => b.Stars);
         if (stars > 0) grid.Children.Add(Badge("\u2605 " + Short(stars), HorizontalAlignment.Left, VerticalAlignment.Bottom, accent: false));
         if (bundle.Count > 1) grid.Children.Add(CountBadge(bundle.Count));
+        else if (g.SetupRequired && !installed.Contains(g.Id)) grid.Children.Add(Badge("Setup", HorizontalAlignment.Right, VerticalAlignment.Bottom, accent: false));
         if (g.Cover.Length == 0)
         {
             var name = Ui.Text(g.Game.Length > 0 ? g.Game : g.Name, 16, "FgBrush", bold: true);
@@ -1454,6 +1501,8 @@ public sealed class RecompGameScreen : ListScreen
         BuildBanner();
 
         var install = RecompZone.InstalledFor(_game.Id);
+        bool played = install?.LastPlayed != null || RecompZone.PlaySeconds(_game.Id, Host.Playtime) > 0;
+        if (!played && !_game.Soon) BuildSetup();
         AddHeader(install != null ? "Installed" : "Get it");
         _hadDownload = Download != null;
         if (Download is { } download)
@@ -1473,6 +1522,11 @@ public sealed class RecompGameScreen : ListScreen
         else if (install != null)
         {
             AddRow("Play", install.Located ? "Your copy" : install.Tag, "\uE768", click: () => Play(install));
+            if (_game.HasSettings)
+                AddRow("Game settings", null, "\uE713", click: () => Host.Push(new RecompSettingsScreen(install)), subtitle: "Its own settings, like resolution, V-Sync and frame rate, without opening its files");
+            AddRow("Save backups", null, "\uE74E", click: () => Host.Push(new RecompSavesScreen(install)), subtitle: "Copies of your saves, to go back to");
+            if (played && (_game.SetupSteps.Count > 0 || _game.FirstStartNote.Length > 0))
+                AddRow("Setup steps", null, "\uE8FD", click: () => _ = Host.AskAsync("Setup steps", SetupText(), "OK"));
             var prefs = RecompPrefs.Current;
             bool paused = prefs.IsPaused(_game.Id);
             if (install.Located)
@@ -1533,6 +1587,46 @@ public sealed class RecompGameScreen : ListScreen
         AddRow("The developer's page", _game.Repo, "\uE774", click: OpenPage);
         AddNote($"You need your own copy of {(_game.Game.Length > 0 ? _game.Game : "the original game")}. The recomp asks for it (or for files from it) the first time it starts, " +
                 "and its page says which version it needs. SquareDeck never downloads game files. Recomp Zone's list comes from recomplauncher.com.");
+    }
+
+    // ---------------------------------------------------------------- what to do before playing
+
+    private string SetupText()
+    {
+        var lines = _game.SetupSteps.Select((s, i) => $"{i + 1}.  {s}").ToList();
+        if (_game.FirstStartNote.Length > 0) lines.Add(_game.FirstStartNote);
+        return string.Join("\n\n", lines);
+    }
+
+    /// <summary>The steps the list gives for getting it going, above Install until it's been played.</summary>
+    private void BuildSetup()
+    {
+        if (_game.SetupSteps.Count == 0 && _game.FirstStartNote.Length == 0 && !_game.SetupRequired) return;
+        var panel = new StackPanel();
+        panel.Children.Add(Line(_game.SetupRequired ? "SETUP REQUIRED" : "BEFORE YOU PLAY", 12, "AccentBrush", bold: true));
+        if (_game.SetupRequired)
+        {
+            var need = Line("This one needs a few things on your PC, or a long first build, before it plays.", 15, wrap: true);
+            need.Margin = new Thickness(0, 6, 0, 0);
+            panel.Children.Add(need);
+        }
+        for (int i = 0; i < _game.SetupSteps.Count; i++)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var number = Line((i + 1).ToString(), 15, "AccentBrush", bold: true);
+            number.Width = 26;
+            DockPanel.SetDock(number, Dock.Left);
+            row.Children.Add(number);
+            row.Children.Add(Line(_game.SetupSteps[i], 15, "FgBrush", wrap: true));
+            panel.Children.Add(row);
+        }
+        if (_game.FirstStartNote.Length > 0)
+        {
+            var note = Line(_game.FirstStartNote, 15, "FgBrush", wrap: true);
+            note.Margin = new Thickness(0, 10, 0, 0);
+            panel.Children.Add(note);
+        }
+        Rows.Children.Add(Card(panel, new Thickness(22, 16, 22, 18), new Thickness(0, 0, 0, 12)));
     }
 
     // ---------------------------------------------------------------- the top of the page, like a Library game's
@@ -1815,7 +1909,7 @@ public sealed class RecompGameScreen : ListScreen
         string title = _game.PackGames.Count > 1 ? _game.Name
             : _game.Game.Trim().Length > 0 ? _game.Game.Trim()
             : _game.TitleName.Trim().Length > 0 ? _game.TitleName.Trim() : _game.Name;
-        Host.AddCustomGame(id, title, install.Program, cover);
+        Host.AddCustomGame(id, title, install.Program, cover, RecompSettingsScreen.StartOptions(install.Id));
         Host.ShowToast("Added to Home", title, "It's on the home row and in the Library.", "", "info");
     }
 
@@ -1827,8 +1921,10 @@ public sealed class RecompGameScreen : ListScreen
             Rebuild();
             return;
         }
-        if (await Host.AskAsync("Uninstall " + _game.Name + "?", "Its folder goes to the Recycle Bin. Saves it keeps elsewhere (in your user folder) aren't touched.", "Cancel", "Uninstall") != 1) return;
-        try { await Host.RunBusyAsync("Uninstalling…", () => Task.Run(() => RecompZone.Uninstall(install.Id))); }
+        if (await Host.AskAsync("Uninstall " + _game.Name + "?", RecompPrefs.Current.BackUpSaves && RecompSaves.Known(install)
+            ? "Its folder goes to the Recycle Bin. Its saves are copied first: install it again and Save backups can put them back."
+            : "Its folder goes to the Recycle Bin. Saves it keeps elsewhere (in your user folder) aren't touched.", "Cancel", "Uninstall") != 1) return;
+        try { await Host.RunBusyAsync("Uninstalling…", async () => { await RecompSaves.AutomaticAsync(install, "Before uninstalling"); await Task.Run(() => RecompZone.Uninstall(install.Id)); }); }
         catch (Exception ex) { await Host.AskAsync("Couldn't uninstall it", ex.Message, "OK"); }
         Rebuild();
     }

@@ -109,11 +109,11 @@ public static class HowLongToBeat
     /// </summary>
     public static async Task<HltbTimes?> GetAsync(Game game, CancellationToken ct)
     {
-        if (!IsStale(game)) return Cached(game).Times;
+        if (!IsStale(game) || DateTime.UtcNow < _awayUntil) return Cached(game).Times;
         await Gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!IsStale(game)) return Cached(game).Times;
+            if (!IsStale(game) || DateTime.UtcNow < _awayUntil) return Cached(game).Times;
             string name = game.OriginalName.Length > 0 ? game.OriginalName : game.Name;
             var found = await FindAsync(name, game.IsSteam ? game.AppId : 0, ct).ConfigureAwait(false);
             // A long name with a subtitle may be listed under its main title ("Title: Subtitle Edition").
@@ -168,6 +168,28 @@ public static class HowLongToBeat
         return bestScore >= 0.62 && best is { Any: true } ? best : null;
     }
 
+    /// <summary>The site is answering with web pages instead of results: left alone until then.</summary>
+    private static DateTime _awayUntil;
+
+    /// <summary>
+    /// The site's answer. It sometimes sends a web page (a "are you a browser" check, or a page for an address that has
+    /// moved) where the results should be: that counts as the site not being reachable, and it's left alone for an hour.
+    /// </summary>
+    private static JsonNode? ReadAnswer(string text)
+    {
+        try
+        {
+            var node = JsonNode.Parse(text);
+            _awayUntil = default;
+            return node;
+        }
+        catch (JsonException ex)
+        {
+            _awayUntil = DateTime.UtcNow.AddHours(1);
+            throw new HttpRequestException("HowLongToBeat sent a web page instead of results", ex);
+        }
+    }
+
     private static async Task<JsonNode?> SearchAsync(string terms, CancellationToken ct)
     {
         string path = await SearchPathAsync(ct).ConfigureAwait(false);
@@ -177,7 +199,7 @@ public static class HowLongToBeat
         try
         {
             var init = await Http.GetStringAsync(Base + path + "/init?t=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ct).ConfigureAwait(false);
-            if (JsonNode.Parse(init) is JsonObject auth)
+            if (ReadAnswer(init) is JsonObject auth)
                 foreach (var (field, v) in auth)
                 {
                     string text = v is JsonValue ? v.ToString() : "";
@@ -224,17 +246,17 @@ public static class HowLongToBeat
         if (value != null) request.Headers.TryAddWithoutValidation("x-hp-val", value);
         using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        return ReadAnswer(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
     }
 
     /// <summary>
     /// The search address ("api/…"), found in the site's scripts: the fetch call sent with method POST. Kept for a few
-    /// hours. "api/s" (the last one known) when it can't be found.
+    /// hours. "api/search/site" (the last one known) when it can't be found.
     /// </summary>
     private static async Task<string> SearchPathAsync(CancellationToken ct)
     {
         if (_searchPath != null && DateTime.UtcNow - _searchPathAt < TimeSpan.FromHours(6)) return _searchPath;
-        string found = "api/s";
+        string found = "api/search/site";
         try
         {
             var html = await Http.GetStringAsync(Base, ct).ConfigureAwait(false);

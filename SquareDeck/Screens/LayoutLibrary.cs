@@ -37,7 +37,7 @@ public sealed partial class LayoutLibraryScreen : Screen
     private sealed record Section(string Id, string Name, string Group, string Glyph, Func<Game, bool> Matches);
 
     /// <summary>One of the buttons above the games: a page of its own (Collections, Play time, the play pages).</summary>
-    private sealed record Extra(string Glyph, string Label, Func<Screen> Page);
+    private sealed record Extra(string Glyph, string Label, Action Open);
 
     private static readonly (string Id, string Name)[] Sorts = { ("recent", "Recently played"), ("name", "Name"), ("playtime", "Play time") };
 
@@ -148,7 +148,7 @@ public sealed partial class LayoutLibraryScreen : Screen
         _extras.Clear();
         void Add(string? lab, string glyph, string label, Func<Screen> page)
         {
-            if (lab == null || Labs.On(lab)) _extras.Add(new Extra(glyph, label, page));
+            if (lab == null || Labs.On(lab)) _extras.Add(new Extra(glyph, label, () => Host.Push(page())));
         }
         Add(null, "\uE8F1", "Collections", () => new CollectionsScreen());
         Add(null, "\uE916", "Play time", () => new PlaytimeScreen());
@@ -157,6 +157,7 @@ public sealed partial class LayoutLibraryScreen : Screen
         Add("mood", "\uE76E", "Mood", PlayPages.Mood);
         Add("passport", "\uE909", "Passport", PlayPages.Passport);
         Add(null, "\uE710", "Add a game", () => new AddCustomGameScreen()); // 10.6.2: last, as in the Default library
+        _extras.Add(new Extra("\uE72C", "Scan", () => _ = Host.ScanForNewGamesAsync()));
         _extraAt = Math.Clamp(_extraAt, 0, Math.Max(0, _extras.Count - 1));
         if (_extras.Count == 0 && _zone == "extras") _zone = "games";
     }
@@ -209,10 +210,11 @@ public sealed partial class LayoutLibraryScreen : Screen
     // ---------------------------------------------------------------- moving around
 
     /// <summary>Both designs are a grid read across, row by row: how many to a row, and how many rows show.</summary>
-    private (int Cols, int Rows) GridOf => _id == "desktop" ? (6, 2) : (8, 2);
+    private (int Cols, int Rows) GridOf => Blades ? (1, BladeRows) : _id == "desktop" ? (6, 2) : (8, 2);
 
     private void Step(NavAction action)
     {
+        if (Blades) { StepBlades(action); return; }
         int n = _list.Count;
         int dx = action == NavAction.Left ? -1 : action == NavAction.Right ? 1 : 0;
         int dy = action == NavAction.Up ? -1 : action == NavAction.Down ? 1 : 0;
@@ -342,7 +344,7 @@ public sealed partial class LayoutLibraryScreen : Screen
     {
         if (index < 0 || index >= _extras.Count) return;
         UiSound.Select();
-        Host.Push(_extras[index].Page());
+        _extras[index].Open();
     }
 
     private void Play()
@@ -734,6 +736,7 @@ public sealed partial class LayoutLibraryScreen : Screen
     /// <summary>The title, the clock and the button hints (the same in every layout, so the buttons never change meaning).</summary>
     private void DrawHead()
     {
+        if (Blades) { DrawBladesHead(); return; }
         if (_id != "desktop") Put(_head, Words("Game library", 24, Res("FgBrush"), bold: true), 40, 18);
         _clock = Words(DateTime.Now.ToShortTimeString(), 18, Res("FgBrush"), keep: true);
         Put(_head, Slot(200, 30, _clock, HorizontalAlignment.Right), W - 240, 18);
