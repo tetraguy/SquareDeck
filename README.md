@@ -13,7 +13,7 @@ designed to be picked up, pressed once, and played.
 
 </div>
 
-<img width="1600" height="900" alt="image" src="https://github.com/user-attachments/assets/4bf71380-ae6b-4002-bd11-e88bcdaf8705" />
+<img width="2556" height="1435" alt="image" src="https://github.com/user-attachments/assets/5a39b953-8e22-4149-abe3-90d083f030a2" />
 
 ---
 
@@ -110,14 +110,16 @@ Ally X and Xbox Ally X20.
 - **A BIOS page** that explains what each console needs and where it goes. Retro Lounge never downloads games or BIOS
   files: those come from what you own.
 
-  <img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/3ca5f07c-5d9a-4bd9-8ea4-f92af017d542" />
+<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/848b4d0d-7b85-4460-be80-6d4b3df18981" />
+
 
 ### Recomp Zone and cloud gaming
 
 - **Recomp Zone**: browse native PC recompilations of console classics, filter by platform and genre, read about each
   one, and install, update, play or locate it.
 
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/ccb96873-358b-4e38-ac19-974b3cee9e26" />
+<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/768b3592-1aca-48c1-a9ec-4eeda50e2111" />
+
 
 ---
   
@@ -175,7 +177,7 @@ Ally X and Xbox Ally X20.
 
 ### Entertainment
 
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/656f264d-7e4f-403f-917d-45bd53f654c4" />
+<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/825ff4ba-7874-4ee9-890f-137e28b84713" />
 
 
 - **Multimedia**: a music player for your own files, Spotify inside the launcher (Premium), YouTube Music and Apple
@@ -219,23 +221,6 @@ Ally X and Xbox Ally X20.
   detection in the background, and a low-power mode while you're away.
 
 ---
-
-### Over 27 UI Styles
-
-## Luna XP
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/203b1715-12a9-4d57-a74c-b116dd2df500" />
-
-## Meridian
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/25cdb1a8-b3c3-4f63-b3f9-b5fb22834b83" />
-
-## Axiom
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/89b558b0-2b3f-4ed0-b605-096d3d361813" />
-
-## Pop Art
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/9f8171f7-0232-4b69-96e4-ffd4a1356b37" />
-
-## Sunset Noir
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/24939a16-a079-445f-ad62-ee3cf563fe77" />
 
 ## Install
 
