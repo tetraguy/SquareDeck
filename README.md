@@ -6,10 +6,10 @@
 
 **The console experience the ROG Ally always deserved.**
 
-One controller-first home for every game, every store and everything else you do on your handheld:
+One controller-first home for every game, every store, and everything else you do on your ASUS handheld:
 designed to be picked up, pressed once, and played.
 
-[Download](https://github.com/tetraguy/SquareDeck/releases) · [Report a problem](https://github.com/tetraguy/SquareDeck/issues)
+[Download](https://github.com/tetraguy/SquareDeck/releases) · [Report a Problem](https://github.com/tetraguy/SquareDeck/issues) · [Official Website](https://www.squaredeck.net/)
 
 </div>
 
