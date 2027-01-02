@@ -34,6 +34,7 @@ your hardware and your entertainment together. It aims to be:
 SquareDeck is built for and tuned to the **ASUS ROG Ally family**: ROG Ally, ROG Ally X, ROG Xbox Ally, ROG Xbox
 Ally X and Xbox Ally X20.
 
+
 ---
 
 ## Highlights
