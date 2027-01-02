@@ -221,6 +221,7 @@ public sealed class Switch2LibraryScreen : Screen
         Host.LibraryChanged += OnLibraryChanged;
         Host.ApplyCachedLists();
         Rebuild(focusRows: true);
+        Host.FreshenLists();
     }
 
     public override void OnResumed()
@@ -433,6 +434,7 @@ public sealed class Switch2LibraryScreen : Screen
 
     private void ShowSection(string id, bool focusRows)
     {
+        if (id != _section && id is "notinstalled" or "wishlist" or "onsale") Dispatcher.BeginInvoke(new Action(() => Host.FreshenLists(opened: true)));
         _section = id;
         foreach (var b in _nav.Children.OfType<Button>()) b.Tag = Equals(b.DataContext, id) ? "selected" : null;
         var section = _sections.FirstOrDefault(s => s.Id == id) ?? _sections[0];
@@ -480,7 +482,20 @@ public sealed class Switch2LibraryScreen : Screen
             ShowSpotlight(list.FirstOrDefault(g => g.Key == _lastGame) ?? list[0]);
         }
 
-        if (list.Count == 0)
+        var problem = id == "notinstalled" ? Host.NotInstalledProblem() : null;
+        if (problem is { } why)
+        {
+            _rows.Children.Add(Ui.Text(why.Text, 17, "SubtleBrush").Also(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(26, 14, 26, 6); }));
+            if (why.NeedsKey)
+            {
+                var add = Ui.PanelButton("Add Steam Web API key");
+                add.HorizontalAlignment = HorizontalAlignment.Left;
+                add.Margin = new Thickness(26, 6, 0, 10);
+                add.Click += (_, _) => _ = SettingsScreen.EditSteamKeyAsync(Host, () => _ = Host.LoadOwnedGamesAsync(refresh: true));
+                _rows.Children.Add(add);
+            }
+        }
+        if (list.Count == 0 && problem == null)
         {
             var empty = Ui.Text(id switch
             {
@@ -939,38 +954,53 @@ public sealed class Switch2LibraryScreen : Screen
             if (Host.Achievements.ProgressOf(g.AppId) is { Total: > 0 } a) SetAch(a.Unlocked, a.Total);
         }
 
-        // 9.3.5: HowLongToBeat on the left (main story, main + extra, completionist, each in its own color), the
-        // critic score on the right; the genres under them.
+        // HowLongToBeat: main story, main + extra and completionist side by side, each in its own color. It says so while
+        // it's looking and when there's nothing, so the card never just leaves it out.
+        var hltbBox = new Border { CornerRadius = new CornerRadius(8), Margin = new Thickness(2, 6, 2, 0), Padding = new Thickness(10, 6, 10, 8), Visibility = Visibility.Collapsed };
+        hltbBox.SetResourceReference(Border.BackgroundProperty, "S2Line");
+        var hltb = new StackPanel();
+        hltbBox.Child = hltb;
+        page.Children.Add(hltbBox);
+        // The critic score on the right; the genres under it.
         var info = new Grid { Margin = new Thickness(2, 10, 2, 0) };
         info.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         info.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var hltb = new StackPanel();
-        info.Children.Add(hltb);
+        
         var scores = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
         Grid.SetColumn(scores, 1);
         info.Children.Add(scores);
         page.Children.Add(info);
-        void FillHltb(HltbTimes? t)
+        void FillHltb(HltbTimes? t, string? note = null)
         {
             hltb.Children.Clear();
-            if (t == null || !t.Any) return;
-            void Line(double hours, string label, Color color)
+            hltbBox.Visibility = Visibility.Visible;
+            hltb.Children.Add(Ui.Text("How long to beat", 13, "FgBrush"));
+            if (t == null || !t.Any)
             {
-                if (hours <= 0) return;
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
-                var chip = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), MinWidth = 48, Background = new SolidColorBrush(Color.FromArgb(0x38, color.R, color.G, color.B)) };
-                chip.Child = new TextBlock { Text = hours < 1 ? $"{Math.Max(1, Math.Round(hours * 60)):0}m" : $"{hours:0.#}h", FontSize = 13, Foreground = new SolidColorBrush(color), HorizontalAlignment = HorizontalAlignment.Center };
-                row.Children.Add(chip);
-                row.Children.Add(Ui.Text(label, 13, "FgBrush").Also(x => { x.Margin = new Thickness(8, 1, 0, 0); x.VerticalAlignment = VerticalAlignment.Center; }));
-                hltb.Children.Add(row);
+                hltb.Children.Add(Ui.Text(note ?? "No times for this game yet", 12.5, "SubtleBrush").Also(x => x.Margin = new Thickness(0, 3, 0, 0)));
+                return;
             }
-            Line(t.Main, "Main story", Color.FromRgb(0x5A, 0xA9, 0xF0));
-            Line(t.Extra, "Main + extra", Color.FromRgb(0x5C, 0xC8, 0x6E));
-            Line(t.Complete, "Completionist", Color.FromRgb(0xE8, 0x6A, 0x5C));
+            var times = new List<(double Hours, string Label, Color Color)>
+            {
+                (t.Main, "Main story", Color.FromRgb(0x5A, 0xA9, 0xF0)), (t.Extra, "Main + extra", Color.FromRgb(0x5C, 0xC8, 0x6E)), (t.Complete, "Completionist", Color.FromRgb(0xE8, 0x6A, 0x5C))
+            }.Where(x => x.Hours > 0).ToList();
+            if (times.Count == 0) times.Add((t.AllStyles, "All styles", Color.FromRgb(0x5A, 0xA9, 0xF0))); // games without a story
+            var row = new UniformGrid { Rows = 1, Columns = times.Count, Margin = new Thickness(-2, 5, -2, 0) };
+            foreach (var (hours, label, color) in times)
+            {
+                var cell = new Border { CornerRadius = new CornerRadius(6), Margin = new Thickness(2, 0, 2, 0), Padding = new Thickness(4, 4, 4, 5), Background = new SolidColorBrush(Color.FromArgb(0x30, color.R, color.G, color.B)) };
+                var words = new StackPanel();
+                words.Children.Add(new TextBlock { Text = HowLongToBeat.Format(hours), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(color), HorizontalAlignment = HorizontalAlignment.Center });
+                words.Children.Add(Ui.Text(label, 11.5, "SubtleBrush").Also(x => { x.HorizontalAlignment = HorizontalAlignment.Center; x.Margin = new Thickness(0, 1, 0, 0); }));
+                cell.Child = words;
+                row.Children.Add(cell);
+            }
+            hltb.Children.Add(row);
         }
         bool hltbOn = Host.Settings.ShowHowLongToBeat && g.IsGame; // the same setting as the game's page
         var (keptTimes, knownTimes, _) = HowLongToBeat.Cached(g);
-        if (hltbOn && knownTimes) FillHltb(keptTimes);
+        bool askHltb = hltbOn && HowLongToBeat.IsStale(g);
+        if (hltbOn) FillHltb(keptTimes, askHltb ? "Looking it up\u2026" : null);
         var score = Ui.Text("", 13, "SubtleBrush").Also(t => { t.HorizontalAlignment = HorizontalAlignment.Right; t.Visibility = Visibility.Collapsed; });
         scores.Children.Add(score);
         var genres = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
@@ -990,11 +1020,13 @@ public sealed class Switch2LibraryScreen : Screen
                 SetAch(all.Count(x => x.Unlocked == true), all.Count);
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
-        if (hltbOn && HowLongToBeat.IsStale(g))
+        if (askHltb)
             _ = Task.Run(async () => await HowLongToBeat.GetAsync(g, bg)).ContinueWith(t =>
             {
-                _ = t.Exception; // the site couldn't be reached: what's on the card stays, and it isn't an error to log
-                if (_detailShown == key && t.Status == TaskStatus.RanToCompletion) FillHltb(t.Result);
+                _ = t.Exception; // the site couldn't be reached: what was kept stays, and it isn't an error to log
+                if (_detailShown != key || t.IsCanceled) return;
+                bool answered = t.Status == TaskStatus.RanToCompletion && !HowLongToBeat.Away;
+                FillHltb(answered ? t.Result : keptTimes, answered ? null : "HowLongToBeat isn't answering right now");
             }, TaskScheduler.FromCurrentSynchronizationContext());
 
         // 9.3.0: the card always shows whole: on a short window it shrinks to fit instead of cutting off the bottom.
@@ -1138,9 +1170,10 @@ public sealed class Switch2LibraryScreen : Screen
                 c.Bound = true;
                 var known = c.Kind == "tall" ? c.Game.Actual.PortraitCover
                     : c.Kind == "wide" && BannerArt.TryGetValue(c.Game.Actual.Key, out var b) ? b : null;
-                if (known != null) { c.Picture.Source = known; continue; }
+                RenderOptions.SetBitmapScalingMode(c.Picture, CoverScaling);
+                if (known != null) { ShowArt(c, known); continue; }
                 // The square cover until the tall or wide art arrives (or for good, if there's none).
-                c.Picture.SetBinding(Image.SourceProperty, new Binding(nameof(Game.Cover)) { Source = c.Game });
+                c.Picture.SetBinding(Image.SourceProperty, new Binding(nameof(Game.ShownCover)) { Source = c.Game, Mode = BindingMode.OneWay });
                 bool tried = c.Kind == "tall" ? c.Game.Actual.PortraitTried : c.Kind == "wide" && BannerArt.ContainsKey(c.Game.Actual.Key);
                 if (c.Kind != "square" && !tried) _ = FetchArtAsync(c);
             }
@@ -1151,6 +1184,18 @@ public sealed class Switch2LibraryScreen : Screen
                 c.Bound = false;
             }
         }
+    }
+
+    /// <summary>How covers are scaled: sharp squares for the pixel art effects.</summary>
+    private static BitmapScalingMode CoverScaling => Application.Current.Resources["CoverScaling"] is BitmapScalingMode mode ? mode : BitmapScalingMode.HighQuality;
+
+    /// <summary>Puts art in a slot; a tall cover through the game, so the "Cover art effect" shows here as on Home.</summary>
+    private static void ShowArt(CoverSlot slot, ImageSource art)
+    {
+        BindingOperations.ClearBinding(slot.Picture, Image.SourceProperty);
+        if (slot.Kind == "tall" && Game.CoverEffect != null)
+            slot.Picture.SetBinding(Image.SourceProperty, new Binding(nameof(Game.ShownPortrait)) { Source = slot.Game.Actual, Mode = BindingMode.OneWay });
+        else slot.Picture.Source = art;
     }
 
     /// <summary>Tall or wide art from SteamGridDB (or Steam's own banner), a few at a time, kept for the session.</summary>
@@ -1183,8 +1228,7 @@ public sealed class Switch2LibraryScreen : Screen
         finally { _artGate.Release(); }
         if (art == null && !cts.IsCancellationRequested && slot.Bound) slot.Done?.Invoke(); // nothing found: the old art still goes
         if (art == null || cts.IsCancellationRequested || !slot.Bound) return;
-        BindingOperations.ClearBinding(slot.Picture, Image.SourceProperty);
-        slot.Picture.Source = art;
+        ShowArt(slot, art);
         slot.Done?.Invoke();
     }
 

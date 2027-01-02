@@ -219,7 +219,8 @@ public partial class MainWindow
             {
                 started = ProcessUtil.OpenOutside(Eight.SteamRunLink(item));
             }
-            else if ((Settings.SteamDirectLaunch || Library.Find(item.Key)?.SteamDirect == true) && await Task.Run(() => SteamDirect.SteamIsRunning() ? SteamDirect.FindExe(item, Library.For(item.Key)) : null) is string exe
+            // The game's profile decides first: through Steam for one that needs its own launcher, or straight from its program.
+            else if (launchProfile?.StartWith != "steam" && (launchProfile?.StartWith == "exe" || Settings.SteamDirectLaunch || Library.Find(item.Key)?.SteamDirect == true) && await Task.Run(() => SteamDirect.SteamIsRunning() ? SteamDirect.FindExe(item, Library.For(item.Key)) : null) is string exe
                 && SteamDirect.Start(item, exe))
             {
                 started = true;
@@ -837,6 +838,7 @@ public partial class MainWindow
         if (SquareEq.On) SquareEq.SetRunning(running, running == null ? null : Library.Find(running.Key)?.Profile); // the game's EQ
         UpdateAmdMetrics(running);
         UpdateFrameGen(running); // frames made on the NPU
+        UpdateGameMusic(running); // the game's own music on Spotify
         AmdGraphics.SetRunning(running, running == null ? null : Library.Find(running.Key)?.Profile); // the game's own AMD switches
         if (running != null)
         {

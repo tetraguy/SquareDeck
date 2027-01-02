@@ -181,6 +181,13 @@ public sealed class SpotifyView : Grid
         var middle = new Border { Background = Black, Padding = new Thickness(4, 8, 8, 8), Child = new Border { Background = Base, CornerRadius = new CornerRadius(10), ClipToBounds = true, Child = _mainScroll } };
         Grid.SetColumn(middle, 1);
         top.Children.Add(middle);
+        // Top right: the whole screen for Spotify, and back.
+        _fullButton = Round("\uE740", "Full screen", () => FullScreenAsked?.Invoke());
+        _fullButton.HorizontalAlignment = HorizontalAlignment.Right;
+        _fullButton.VerticalAlignment = VerticalAlignment.Top;
+        _fullButton.Margin = new Thickness(0, 16, 24, 0);
+        Grid.SetColumn(_fullButton, 1);
+        top.Children.Add(_fullButton);
 
         // ---- the bar along the bottom
         var bar = new Grid { Margin = new Thickness(14, 8, 14, 10) };
@@ -287,6 +294,20 @@ public sealed class SpotifyView : Grid
         Ui.PauseWhileHidden(this, _poll, _tick);
         IsVisibleChanged += (_, e) => { if (e.NewValue is true && IsLoaded && _app.Visibility == Visibility.Visible) _ = RefreshAsync(); };
     }
+
+    private readonly Button _fullButton;
+    /// <summary>The full screen button was pressed.</summary>
+    public event Action? FullScreenAsked;
+
+    /// <summary>Shown over the whole screen or in its tab: the button's picture says which way it goes.</summary>
+    public void ShowFull(bool full)
+    {
+        SetIcon(_fullButton, full ? "\uE73F" : "\uE740", Grey);
+        _fullButton.ToolTip = full ? "Exit full screen" : "Full screen";
+        _app.CornerRadius = new CornerRadius(full ? 0 : 14);
+    }
+
+    public void FocusFullButton() => _page.Host.FocusSoon(_fullButton);
 
     private Button SideButton(string glyph, TextBlock label, Action click)
     {

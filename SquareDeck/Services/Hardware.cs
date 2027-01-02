@@ -219,11 +219,18 @@ public sealed class HardwareMonitor : IDisposable
     private IntPtr _query, _cpuUse, _cpuPerf, _gpu, _diskBusy, _diskRead, _diskWrite, _npu;
     private bool _primed;
 
-    public HardwareMonitor()
+    /// <param name="gpuOnly">Only the graphics use is read (the in-game menu needs nothing else).</param>
+    public HardwareMonitor(bool gpuOnly = false)
     {
         try
         {
             if (PdhOpenQuery(null, IntPtr.Zero, out _query) != 0) { _query = IntPtr.Zero; return; }
+            if (gpuOnly)
+            {
+                PdhAddEnglishCounter(_query, @"\GPU Engine(*engtype_3D)\Utilization Percentage", IntPtr.Zero, out _gpu);
+                PdhCollectQueryData(_query);
+                return;
+            }
             if (PdhAddEnglishCounter(_query, @"\Processor Information(_Total)\% Processor Utility", IntPtr.Zero, out _cpuUse) != 0)
                 PdhAddEnglishCounter(_query, @"\Processor(_Total)\% Processor Time", IntPtr.Zero, out _cpuUse);
             PdhAddEnglishCounter(_query, @"\Processor Information(_Total)\% Processor Performance", IntPtr.Zero, out _cpuPerf);

@@ -84,14 +84,17 @@ public sealed class BootShow
             var thread = new Thread(show.Run) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "SquareDeck startup animation" };
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
-            if (!show._shown.Wait(2500) || show._source == null)
+            // A busy device can take longer to get its first picture out. Once its window is made the launcher goes on, and
+            // the animation shows as soon as it can. (It used to be given up after two and a half seconds.)
+            bool shown = show._shown.Wait(2500) || show._source == null && show._shown.Wait(5000);
+            if (show._source == null)
             {
                 show._late = true; // if it still gets there, it goes again
                 show.Drop();
                 return null;
             }
             Current = show;
-            Note("animation on screen");
+            Note(shown ? "animation on screen" : "animation on its way");
             if (!show.IsVideo)
             {
                 UiSound.Configure(settings);
@@ -299,7 +302,13 @@ public sealed class BootShow
         catch (Exception) { }
     }
 
-    public static void SaveNotes() => _ = Task.Run(() =>
+    public static void SaveNotes()
+    {
+        string speed = ProcessSpeed.Describe(); // asked here: part of it belongs to the interface's thread
+        _ = Task.Run(() => SaveNotes(speed));
+    }
+
+    private static void SaveNotes(string speed)
     {
         try
         {
@@ -307,13 +316,15 @@ public sealed class BootShow
             List<string> now;
             lock (Times) { now = Times.ToList(); Times.Clear(); }
             if (now.Count == 0) return;
-            var lines = File.Exists(file) ? File.ReadAllLines(file).TakeLast(120).ToList() : new List<string>();
+            var lines = File.Exists(file) ? File.ReadAllLines(file).TakeLast(260).ToList() : new List<string>();
             lines.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  SquareDeck {Updater.Current}");
             lines.AddRange(now);
+            lines.Add("   Given by Windows at first: " + ProcessSpeed.AtStart);
+            lines.Add("   Now: " + speed);
             File.WriteAllLines(file, lines);
         }
         catch (Exception) { }
-    });
+    }
 
     // ---------------------------------------------------------------- Windows
 

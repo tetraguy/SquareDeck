@@ -247,6 +247,58 @@ public sealed partial class LaunchSplashScreen
                 PopIn(scale);
                 return true;
             }
+            case "disc":
+            {
+                // The game as a disc: its cover printed across it, a clear hub, and light that stays put while it spins.
+                const double size = 320;
+                cover.Opacity = 0; // the disc stands in for it
+                var disc = new Grid { Width = size, Height = size, Margin = new Thickness(-(size - 300) / 2), IsHitTestVisible = false, RenderTransformOrigin = new Point(0.5, 0.5) };
+                var glow = new Ellipse { Width = size + 90, Height = size + 90, Margin = new Thickness(-(size + 90 - 300) / 2), IsHitTestVisible = false, Opacity = 0,
+                    Fill = new RadialGradientBrush(new GradientStopCollection { new(Color.FromArgb(0xB0, accent.R, accent.G, accent.B), 0.55), new(Color.FromArgb(0, accent.R, accent.G, accent.B), 1) }) };
+                fx.Children.Add(glow);
+                disc.Children.Add(new Ellipse { Fill = new LinearGradientBrush(accent, Color.FromRgb((byte)(accent.R / 4), (byte)(accent.G / 4), (byte)(accent.B / 4)), 60) });
+                var print = new ImageBrush { Stretch = Stretch.UniformToFill };
+                System.Windows.Data.BindingOperations.SetBinding(print, ImageBrush.ImageSourceProperty, new System.Windows.Data.Binding(nameof(Game.Cover)) { Source = _game });
+                disc.Children.Add(new Ellipse { Fill = print });
+                disc.Children.Add(new Ellipse { Stroke = new SolidColorBrush(Color.FromArgb(0xC0, 255, 255, 255)), StrokeThickness = 2.5 });
+                disc.Children.Add(new Ellipse { Margin = new Thickness(6), Stroke = new SolidColorBrush(Color.FromArgb(0x40, 255, 255, 255)), StrokeThickness = 1.5 });
+                // The hub: a clear ring, then the hole.
+                disc.Children.Add(new Ellipse { Width = 104, Height = 104, Fill = new SolidColorBrush(Color.FromArgb(0xC8, 0xD8, 0xDE, 0xE8)), Stroke = new SolidColorBrush(Color.FromArgb(0x90, 0, 0, 0)), StrokeThickness = 1 });
+                disc.Children.Add(new Ellipse { Width = 78, Height = 78, Stroke = new SolidColorBrush(Color.FromArgb(0x70, 0x40, 0x48, 0x58)), StrokeThickness = 2 });
+                disc.Children.Add(new Ellipse { Width = 42, Height = 42, Fill = new SolidColorBrush(Color.FromRgb(0x0C, 0x0E, 0x12)), Stroke = new SolidColorBrush(Color.FromArgb(0xA0, 255, 255, 255)), StrokeThickness = 1.5 });
+                var turn = new RotateTransform();
+                disc.RenderTransform = turn;
+
+                // Two bands of light across it, as on the back of a disc; they don't turn with it.
+                var shine = new Ellipse { Width = size, Height = size, Margin = new Thickness(-(size - 300) / 2), IsHitTestVisible = false };
+                var light = new LinearGradientBrush { StartPoint = new Point(0.1, 0), EndPoint = new Point(0.9, 1) };
+                foreach (var (at, alpha, tint) in new[] { (0.0, 0, Colors.White), (0.30, 0, Colors.White), (0.40, 0x58, Color.FromRgb(0xBF, 0xE8, 0xFF)), (0.47, 0x20, Color.FromRgb(0xE6, 0xC8, 0xFF)), (0.53, 0x62, Colors.White), (0.62, 0x1C, Color.FromRgb(0xFF, 0xE3, 0xB8)), (0.72, 0, Colors.White), (1.0, 0, Colors.White) })
+                    light.GradientStops.Add(new GradientStop(Color.FromArgb((byte)alpha, tint.R, tint.G, tint.B), at));
+                shine.Fill = light;
+
+                var whole = new Grid { IsHitTestVisible = false, RenderTransformOrigin = new Point(0.5, 0.5) };
+                // The shadow is under it, on a shape that doesn't turn: it's drawn once, not for every frame.
+                whole.Children.Add(new Ellipse { Width = size - 4, Height = size - 4, Margin = new Thickness(-(size - 304) / 2), Fill = Brushes.Black, Effect = Perf.Active ? null : new DropShadowEffect { BlurRadius = 36, ShadowDepth = 10, Opacity = 0.55 } });
+                var grow = new ScaleTransform(1, 1);
+                var drop = new TranslateTransform(0, -620);
+                whole.RenderTransform = new TransformGroup { Children = { grow, drop } };
+                whole.Children.Add(disc);
+                whole.Children.Add(shine);
+                fx.Children.Add(whole);
+
+                drop.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-620, 0, Ms(760)) { EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = Out } });
+                // It lands, is pressed onto the spindle, then spins up and keeps going.
+                var press = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(760) };
+                foreach (var (ms, v) in new[] { (0, 1.0), (130, 0.94), (300, 1.02), (420, 1.0) })
+                    press.KeyFrames.Add(new EasingDoubleKeyFrame(v, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), new SineEase { EasingMode = Out }));
+                Both(grow, press);
+                var spinUp = new DoubleAnimation(0, 720, TimeSpan.FromSeconds(1.9)) { BeginTime = TimeSpan.FromMilliseconds(1050), EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+                // (It ends at the speed the steady turning goes on at: twice 720 degrees over 1.9 seconds.)
+                spinUp.Completed += (_, _) => turn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.475)) { RepeatBehavior = RepeatBehavior.Forever });
+                turn.BeginAnimation(RotateTransform.AngleProperty, spinUp);
+                glow.BeginAnimation(OpacityProperty, Fade(0, 0.9, 900, 1300));
+                return true;
+            }
             case "radar":
             {
                 // A radar scope behind the cover: rings, a turning sweep, and blips that light as it passes.

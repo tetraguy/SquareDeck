@@ -87,18 +87,36 @@ public static class Backup
 {
     private static readonly string[] RootPatterns = { "*.json", "avatar_*", "wallpaper_*" };
 
+    /// <summary>What you made or chose yourself, in folders of its own.</summary>
+    private static readonly string[] Folders = { "Notes", "Styles", "GameGenie", "wallpapers", "lockscreen" };
+    /// <summary>The same, but large: only when asked for.</summary>
+    private static readonly string[] LargeFolders = { "Music", "SoundPacks", "backgrounds", "bootvideos", "GameSaves" };
+    /// <summary>Single files inside folders that otherwise hold downloads (Retro Lounge's settings and games, not its emulators).</summary>
+    private static readonly string[] Singles = { "RetroLounge/config.json", "RetroLounge/library.json" };
+
+    /// <summary>In the zip: the data folder it was made from, so saved paths still work under another user name.</summary>
+    private const string AboutName = "squaredeck-backup.txt";
+
+    /// <summary>How things were just before the last restore, to go back to.</summary>
+    public static string UndoFile => Path.Combine(Settings.DataDir, "before-restore.zip");
+
     /// <summary>Writes a backup into <paramref name="folder"/> and returns its path.</summary>
-    public static string Create(string folder, bool dated = true)
+    public static string Create(string folder, bool dated = true, bool large = false)
+    {
+        var name = dated ? $"SquareDeck-backup-{DateTime.Now:yyyy-MM-dd-HHmm}.zip" : "SquareDeck-backup-latest.zip";
+        Directory.CreateDirectory(folder);
+        return Write(Path.Combine(folder, name), large);
+    }
+
+    private static string Write(string path, bool large)
     {
         SafeFile.Flush(); // the files as they are now, not as they were a moment ago (9.0.1)
-        Directory.CreateDirectory(folder);
-        var name = dated ? $"SquareDeck-backup-{DateTime.Now:yyyy-MM-dd-HHmm}.zip" : "SquareDeck-backup-latest.zip";
-        var path = Path.Combine(folder, name);
         var temp = path + ".tmp";
         if (File.Exists(temp)) File.Delete(temp);
 
         using (var zip = ZipFile.Open(temp, ZipArchiveMode.Create))
         {
+            using (var about = new StreamWriter(zip.CreateEntry(AboutName).Open())) about.Write(Settings.DataDir);
             foreach (var pattern in RootPatterns)
                 foreach (var file in Directory.EnumerateFiles(Settings.DataDir, pattern))
                     zip.CreateEntryFromFile(file, Path.GetFileName(file));
@@ -107,20 +125,70 @@ public static class Backup
             if (Directory.Exists(SteamGridDbClient.CustomDir))
                 foreach (var file in Directory.EnumerateFiles(SteamGridDbClient.CustomDir))
                     zip.CreateEntryFromFile(file, "custom/" + Path.GetFileName(file));
+
+            foreach (var name in large ? Folders.Concat(LargeFolders) : Folders)
+            {
+                string root = Path.Combine(Settings.DataDir, name);
+                if (!Directory.Exists(root)) continue;
+                foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                    // One that's in use (a track being played or downloaded) doesn't stop the rest.
+                    try { zip.CreateEntryFromFile(file, name + "/" + Path.GetRelativePath(root, file).Replace('\\', '/')); } catch (IOException) { }
+            }
+            foreach (var single in Singles)
+            {
+                string file = Path.Combine(Settings.DataDir, single.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(file)) zip.CreateEntryFromFile(file, single);
+            }
         }
         File.Move(temp, path, overwrite: true);
         return path;
     }
 
-    /// <summary>Copies a backup's files over the current ones. The launcher must be restarted afterwards.</summary>
+    /// <summary>
+    /// Copies a backup's files over the current ones, keeping a copy of how things were first. The launcher must be
+    /// restarted afterwards.
+    /// </summary>
     public static void Restore(string zipPath)
     {
         using var zip = ZipFile.OpenRead(zipPath);
         if (zip.GetEntry("settings.json") == null && zip.GetEntry("library.json") == null)
             throw new InvalidDataException("That file is not a SquareDeck backup.");
-        SafeFile.Discard(); // a save waiting from before mustn't overwrite what's restored
         Directory.CreateDirectory(Settings.DataDir);
-        zip.ExtractToDirectory(Settings.DataDir, overwriteFiles: true);
+        bool undoing = string.Equals(Path.GetFullPath(zipPath), Path.GetFullPath(UndoFile), StringComparison.OrdinalIgnoreCase);
+        if (!undoing) Write(UndoFile, large: false);
+        SafeFile.Discard(); // a save waiting from before mustn't overwrite what's restored
+
+        string from = "";
+        if (zip.GetEntry(AboutName) is { Length: < 2000 } about)
+            using (var reader = new StreamReader(about.Open())) from = reader.ReadToEnd().Trim();
+
+        string root = Path.GetFullPath(Settings.DataDir + Path.DirectorySeparatorChar);
+        foreach (var entry in zip.Entries)
+        {
+            if (entry.Name.Length == 0 || entry.FullName == AboutName) continue;
+            string target = Path.GetFullPath(Path.Combine(root, entry.FullName));
+            if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("That file is not a SquareDeck backup.");
+            bool main = !entry.FullName.Contains('/') && !entry.FullName.Contains('\\') && entry.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                entry.ExtractToFile(target, overwrite: true);
+            }
+            catch (IOException) when (!main) { continue; } // a picture or track in use now: the one that's there stays
+            if (main && from.Length > 3 && !string.Equals(from, Settings.DataDir, StringComparison.OrdinalIgnoreCase)) Repoint(target, from);
+        }
+    }
+
+    /// <summary>Paths into the old PC's data folder now point into this one.</summary>
+    private static void Repoint(string file, string from)
+    {
+        static string Inside(string path) => System.Text.Json.JsonSerializer.Serialize(path.TrimEnd('\\')).Trim('"');
+        try
+        {
+            string text = File.ReadAllText(file), next = text.Replace(Inside(from), Inside(Settings.DataDir), StringComparison.OrdinalIgnoreCase);
+            if (next != text) File.WriteAllText(file, next);
+        }
+        catch (Exception) { }
     }
 
     /// <summary>

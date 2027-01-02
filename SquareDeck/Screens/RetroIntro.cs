@@ -135,6 +135,15 @@ public sealed class RetroIntro : Grid
         middle.Children.Add(bar);
         _screen.Children.Add(middle);
 
+        var legal = new TextBlock
+        {
+            Text = RecompIntro.RomNotice, FontFamily = _pixel, FontSize = 20, Foreground = new SolidColorBrush(Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF)),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24, 0, 24, 18), IsHitTestVisible = false
+        };
+        Grid.SetRowSpan(legal, 2);
+        _screen.Children.Add(legal);
+
         // Static: shown for a moment as the tube warms up.
         _static = new Image { Stretch = Stretch.Fill, Opacity = 0, IsHitTestVisible = false };
         RenderOptions.SetBitmapScalingMode(_static, BitmapScalingMode.NearestNeighbor);

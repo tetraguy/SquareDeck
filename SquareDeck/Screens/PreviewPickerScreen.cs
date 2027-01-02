@@ -112,38 +112,12 @@ public sealed class PreviewPickerScreen : GridScreen
         return b;
     }
 
-    /// <summary>A few game tiles in an art shape and size.</summary>
+    /// <summary>A few games from your library in an art shape and size (ArtSamples).</summary>
     /// <param name="custom">Game art size > Custom: the size in percent (the one in use if not given).</param>
     public static FrameworkElement Art(string shape, string size, int? custom = null)
     {
-        if (shape == "style" && size == "style") return Caption("SquareDeck's standard look");
-        double k = size switch
-        {
-            "small" => 0.8, "large" => 1.2,
-            "custom" => (custom ?? (int)Math.Round(Services.UiStyles.ArtScale * 100)) / 100.0,
-            _ => 1.0
-        };
-        var (w, h) = shape switch { "tall" => (52.0, 78.0), "wide" => (104.0, 49.0), _ => (66.0, 66.0) };
-        w *= k; h *= k;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
-        Color[] colors = { Color.FromRgb(0x3B, 0x82, 0xF6), Color.FromRgb(0xE8, 0x45, 0x3C), Color.FromRgb(0x2E, 0xB8, 0x72), Color.FromRgb(0xF2, 0xA1, 0x00), Color.FromRgb(0x7B, 0x5B, 0xD6) };
-        for (int i = 0; i < 6; i++)
-        {
-            var c = colors[i % colors.Length];
-            var tile = new Border
-            {
-                Width = w, Height = h, Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(6),
-                Background = new LinearGradientBrush(c, Color.FromArgb(0xFF, (byte)(c.R / 2), (byte)(c.G / 2), (byte)(c.B / 2)), 60)
-            };
-            if (i == 0)
-            {
-                tile.BorderThickness = new Thickness(3);
-                tile.BorderBrush = Brushes.White;
-                tile.RenderTransform = new ScaleTransform(1.08, 1.08, w / 2, h / 2);
-            }
-            row.Children.Add(tile);
-        }
-        return row;
+        double k = Services.UiStyles.ArtSize(size, custom ?? (int)Math.Round(Services.UiStyles.ArtScale * 100));
+        return ArtSamples.Draw(shape, k);
     }
 
     /// <summary>The sample text in a font.</summary>

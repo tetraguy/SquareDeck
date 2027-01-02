@@ -156,8 +156,8 @@ public static class AsusAcpi
         get
         {
             if (!Available) return null;
-            int v = Get(BootSoundDevice); // presence bit taken off: 0 or 1 when it's there
-            return v is 0 or 1 ? v == 1 : null;
+            int v = Get(BootSoundDevice); // presence bit taken off: negative when it isn't there
+            return v is >= 0 and <= 0xFFFF ? v == 1 : null;
         }
     }
 

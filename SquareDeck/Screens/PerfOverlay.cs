@@ -35,8 +35,8 @@ public sealed class PerfOverlay : Window
     public static readonly (string Id, string Name, string About)[] Details =
     {
         ("minimal", "Minimal", "FPS, CPU, GPU and battery"),
-        ("standard", "Standard", "Adds frame time, CPU speed, memory and TDP"),
-        ("full", "Full", "Adds 1% low FPS, a frame-time graph, memory in GB, battery time left and the clock"),
+        ("standard", "Standard", "Adds frame time, CPU speed, memory, TDP and the power in use"),
+        ("full", "Full", "Adds 1% low FPS, a frame-time graph, memory in GB, battery drain and time left, and the clock"),
         ("custom", "Custom", "Pick each reading yourself"),
     };
 
@@ -44,7 +44,7 @@ public sealed class PerfOverlay : Window
     public static readonly (string Id, string Name)[] Readings =
     {
         ("fps", "FPS"), ("low", "1% low FPS"), ("frametime", "Frame time"), ("cpu", "CPU use"), ("cpuclock", "CPU speed"), ("gpu", "GPU use"),
-        ("ram", "Memory"), ("ramgb", "Memory in GB"), ("tdp", "TDP"), ("battery", "Battery"), ("batterytime", "Battery time left"),
+        ("ram", "Memory"), ("ramgb", "Memory in GB"), ("tdp", "TDP"), ("power", "Power in use"), ("drain", "Battery drain"), ("battery", "Battery"), ("batterytime", "Battery time left"),
         ("clock", "Clock"), ("graph", "Frame-time graph"),
     };
 
@@ -98,7 +98,7 @@ public sealed class PerfOverlay : Window
     private readonly DispatcherTimer _fast = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly Border _panel = new();
     private readonly List<double> _frameHistory = new();
-    private double? _cpu, _gpu, _ram, _ramUsedGb, _ramTotalGb;
+    private double? _cpu, _gpu, _ram, _ramUsedGb, _ramTotalGb, _watts, _drain;
     private int? _mhz;
     private bool _sampling;
     private DateTime _previewUntil;
@@ -201,6 +201,7 @@ public sealed class PerfOverlay : Window
         try
         {
             var (cpu, mhz, gpu) = await Task.Run(_monitor.Sample);
+            (_watts, _drain) = await Task.Run(() => (PowerDraw.Chip(), PowerDraw.Battery()));
             if (cpu != null) _cpu = cpu;
             if (mhz != null) _mhz = mhz;
             if (gpu != null) _gpu = gpu;
@@ -332,7 +333,7 @@ public sealed class PerfOverlay : Window
         bool Want(string id) => detail == "custom" ? custom.Contains(id) : id switch
         {
             "fps" or "cpu" or "gpu" or "battery" => true,
-            "frametime" or "cpuclock" or "ram" or "tdp" => standard,
+            "frametime" or "cpuclock" or "ram" or "tdp" or "power" => standard,
             _ => fullDetail,
         };
 
@@ -355,6 +356,11 @@ public sealed class PerfOverlay : Window
             double? share = TdpControl.Chip is { } chip && chip.Max > 0 ? 100.0 * watts / chip.Max : null;
             items.Add(new("TDP", $"{watts} W", Value, share));
         }
+        // What's being used now, beside the limit above: the chip's own reading, or the whole device's from the battery when there's none.
+        double? inUse = _watts ?? (Want("drain") ? null : _drain);
+        if (Want("power") && inUse is double now)
+            items.Add(new("PWR", $"{now:0.0} W", Value, TdpControl.Chip is { Max: > 0 } limit ? Math.Min(100, 100.0 * now / limit.Max) : null));
+        if (Want("drain") && _drain is double drain) items.Add(new("DRAIN", $"{drain:0.0} W", Value, null));
         if ((Want("battery") || Want("batterytime")) && battery.Percent is int b)
             items.Add(new("BAT", (Want("battery") ? $"{b}%" + (battery.Charging ? " \u26A1" : "") : "") + (Want("batterytime") && battery.Left is TimeSpan left ? $" {(int)left.TotalHours}:{left.Minutes:00}" : ""),
                 b <= 15 && !battery.Charging && _s.OsdColors && Look is not ("retro" or "accent") ? Solid(Color.FromRgb(0xFF, 0x5A, 0x5A)) : Value, b));

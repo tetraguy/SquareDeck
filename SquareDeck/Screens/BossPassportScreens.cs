@@ -31,7 +31,11 @@ public sealed class BossScreen : Screen
         SetPage("Backlog Boss", scroll, "{Select}  Attack (play)      {Back}  Back", wide: true);
     }
 
-    public override void OnShown() => Build();
+    public override void OnShown()
+    {
+        Build();
+        Host.WarmHltbNow();
+    }
 
     public override void FocusDefault()
     {
@@ -45,8 +49,7 @@ public sealed class BossScreen : Screen
         var b = Labs.BacklogBoss(Host.AllGames, Host.Playtime, Host.Library);
         if (b.Games == 0 && b.Finished.Count == 0)
         {
-            var none = Ui.Text("No boss yet. It's made from installed games that aren't marked Finished or Dropped and have a How Long To Beat time. " +
-                               "Open a few games' pages so their times are looked up, then come back to fight.", 18, "SubtleBrush");
+            var none = Ui.Text("No boss yet. It's made from your installed games that aren't finished or dropped. Install one and come back to fight.", 18, "SubtleBrush");
             none.TextWrapping = TextWrapping.Wrap;
             none.MaxWidth = 820;
             none.Margin = new Thickness(0, 60, 0, 0);

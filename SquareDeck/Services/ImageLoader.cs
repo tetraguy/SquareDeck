@@ -237,6 +237,71 @@ public static class ImageLoader
         return brush;
     }
 
+    /// <summary>
+    /// A wide, soft gradient in an icon's own colors, for behind the page while an app is highlighted: its main color and
+    /// the next one that stands apart from it. Safe on a background thread (the picture is frozen).
+    /// </summary>
+    public static BitmapSource WashFrom(BitmapSource icon)
+    {
+        var (first, second) = TwoColors(icon);
+        const int w = 480, h = 270;
+        var px = new byte[w * h * 4];
+        var noise = new Random(7);
+        static double Ease(double t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                double u = x / (double)w, v = y / (double)h;
+                double side = Ease(u * 0.75 + v * 0.45 - 0.08);                                      // the first color top left, the second bottom right
+                double glow = Ease(1 - Math.Sqrt(Math.Pow((u - 0.72) * 1.25, 2) + Math.Pow(v - 0.28, 2)) / 0.75); // a soft light, upper right
+                double dark = 0.34 + 0.34 * glow - 0.16 * Ease(v);
+                double grain = noise.NextDouble() * 1.6 - 0.8;                                       // so the shades don't show as bands
+                int i = (y * w + x) * 4;
+                byte Mix(byte a, byte b) => (byte)Math.Clamp((a + (b - a) * side) * dark + 255 * 0.05 * glow + grain, 0, 255);
+                px[i] = Mix(first.B, second.B);
+                px[i + 1] = Mix(first.G, second.G);
+                px[i + 2] = Mix(first.R, second.R);
+                px[i + 3] = 255;
+            }
+        var picture = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4);
+        picture.Freeze();
+        return picture;
+    }
+
+    /// <summary>The two strongest colors of an icon, by hue (shades of the one when it only has one; blue-gray when it has none).</summary>
+    private static (Color First, Color Second) TwoColors(BitmapSource image)
+    {
+        var plain = Color.FromRgb(0x5B, 0x6B, 0x86);
+        try
+        {
+            var bgra = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+            int w = bgra.PixelWidth, h = bgra.PixelHeight, stride = w * 4, step = Math.Max(1, Math.Max(w, h) / 64);
+            var px = new byte[stride * h];
+            bgra.CopyPixels(px, stride, 0);
+            var sums = new double[12, 4]; // red, green, blue and weight, for each twelfth of the color wheel
+            for (int y = 0; y < h; y += step)
+                for (int x = 0; x < w; x += step)
+                {
+                    int i = y * stride + x * 4;
+                    if (px[i + 3] < 128) continue;
+                    double b = px[i], g = px[i + 1], r = px[i + 2], max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), range = max - min;
+                    if (max < 30 || range / Math.Max(1, max) < 0.18) continue;
+                    double hue = max == r ? (g - b) / range : max == g ? 2 + (b - r) / range : 4 + (r - g) / range;
+                    int slot = (int)Math.Floor(((hue + 6) % 6) * 2) % 12;
+                    double weight = range / max * (max / 255);
+                    sums[slot, 0] += r * weight; sums[slot, 1] += g * weight; sums[slot, 2] += b * weight; sums[slot, 3] += weight;
+                }
+            Color At(int s) => Color.FromRgb((byte)(sums[s, 0] / sums[s, 3]), (byte)(sums[s, 1] / sums[s, 3]), (byte)(sums[s, 2] / sums[s, 3]));
+            var order = Enumerable.Range(0, 12).Where(s => sums[s, 3] > 1).OrderByDescending(s => sums[s, 3]).ToList();
+            if (order.Count == 0) return (plain, Color.FromRgb(0x2E, 0x36, 0x48));
+            int top = order[0];
+            int other = order.Skip(1).FirstOrDefault(s => Math.Min(Math.Abs(s - top), 12 - Math.Abs(s - top)) >= 2 && sums[s, 3] > sums[top, 3] * 0.12, -1);
+            var main = At(top);
+            return (main, other >= 0 ? At(other) : Color.FromRgb((byte)(main.R * 0.45), (byte)(main.G * 0.45), (byte)(main.B * 0.55)));
+        }
+        catch (Exception) { return (plain, Color.FromRgb(0x2E, 0x36, 0x48)); }
+    }
+
     public static async Task<ImageSource?> FromUrlAsync(string url, int decodeWidth, CancellationToken ct = default)
     {
         try

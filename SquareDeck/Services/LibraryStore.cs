@@ -79,6 +79,12 @@ public sealed class GameProfile
     public string? LaunchChime { get; set; }
     /// <summary>Performance Boost (memory freed, with its animation) before this game starts: on or off for this game, whatever Settings says (null = Settings').</summary>
     public bool? PerformanceBoost { get; set; }
+    /// <summary>How a Steam game starts: "steam" (through Steam, with the game's own launcher), "exe" (straight from its program), or null for Settings' choice.</summary>
+    public string? StartWith { get; set; }
+    /// <summary>What Spotify plays while this game runs (a Spotify address, or "squaredeck:liked"), its name, and mixed up or in order.</summary>
+    public string? SpotifyUri { get; set; }
+    public string? SpotifyName { get; set; }
+    public bool SpotifyShuffle { get; set; }
     /// <summary>NPU frame generation while this game runs: on or off for this game, whatever Settings says (null = Settings').</summary>
     public bool? FrameGen { get; set; }
     /// <summary>Its mode for this game (an id from FrameGen.Modes; null = Settings').</summary>
@@ -111,7 +117,7 @@ public sealed class GameProfile
                            && Lights == null && LightColor == null && LightColor2 == null && LightPercent == null && LaunchAnimation == null && LaunchChime == null && PerformanceBoost == null && FrameGen == null && FrameGenMode == null && !AmdMetricsOverlay
                            && FanCurve == null && Vibration == null && XboxLightOff == null && ControllerMode == null && WidgetQuick == null
                            && VisualMode == null && VisualTemperature == null && Eq == null && Shader == null && ShaderAmount == null
-                           && Amd is not { Count: > 0 };
+                           && Amd is not { Count: > 0 } && StartWith == null && SpotifyUri == null;
 }
 
 /// <summary>A game the user added by hand: any program on the PC.</summary>

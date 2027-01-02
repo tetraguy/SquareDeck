@@ -44,6 +44,7 @@ public partial class MainWindow
         _sleepStarting = true;
         try
         {
+            await StopRecordingAsync(); // saved before the device sleeps
             if (!hibernate && AdaptiveHibernate.HibernateNow(Settings)) hibernate = true;
             if (Settings.SleepAnimation != "off" && IsActive && WindowState != WindowState.Minimized)
                 await PlaySleepAnimationAsync(Settings.SleepAnimation, quick: false);
@@ -76,6 +77,7 @@ public partial class MainWindow
         if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
         {
             Dispatcher.BeginInvoke(PutVideoAwayForSleep);
+            Dispatcher.BeginInvoke(() => { _ = StopRecordingAsync(); });
             if (Settings.SleepAnimation == "off" || _sleepCover != null || _sleepStarting) return;
             // Windows waits (about two seconds at most) for this to return before it sleeps: long enough for the
             // short animation to be seen. Only on PCs with classic sleep; Modern Standby never comes here.

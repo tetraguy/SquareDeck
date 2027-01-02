@@ -426,6 +426,7 @@ public partial class MainWindow
     /// <summary>Fades in blurred SteamGridDB artwork for the highlighted game.</summary>
     private async Task ShowHeroAsync(Game? game)
     {
+        if (Settings.HeroBackgrounds && game is { IsApp: true }) { await ShowAppWashAsync(game); return; }
         if (!Settings.HeroBackgrounds || game == null || !game.IsGame)
         {
             ClearHero();
@@ -482,6 +483,30 @@ public partial class MainWindow
             new System.Windows.Media.Animation.DoubleAnimation(0, HeroLook.Strength(Settings, UiStyles.Current.HeroOpacity), TimeSpan.FromMilliseconds(450)));
         StartHeroZoom();
     }
+
+    /// <summary>An app is highlighted: a gradient in its icon's colors behind Home, where a game's artwork would be.</summary>
+    private async Task ShowAppWashAsync(Game app)
+    {
+        if (app.Key == _heroKey) return;
+        _heroCts?.Cancel();
+        var ct = (_heroCts = new CancellationTokenSource()).Token;
+        var wash = await AppWashAsync(app);
+        if (ct.IsCancellationRequested) return;
+        if (wash == null) { ClearHero(); return; } // its icon isn't loaded yet
+        _heroKey = app.Key;
+        HeroImage.Source = wash;
+        _heroPreBlurred = true;
+        HeroImage.Effect = null;
+        UpdateLayerCaches();
+        Theme.CurrentHero = null;
+        Theme.CurrentHeroSoft = null;
+        HeroImage.BeginAnimation(OpacityProperty,
+            new System.Windows.Media.Animation.DoubleAnimation(0, HeroLook.Strength(Settings, UiStyles.Current.HeroOpacity), TimeSpan.FromMilliseconds(450)));
+    }
+
+    /// <summary>The gradient for an app, from its icon. Null while it has none.</summary>
+    private static async Task<ImageSource?> AppWashAsync(Game app) =>
+        app.Cover is System.Windows.Media.Imaging.BitmapSource { IsFrozen: true } icon ? await Task.Run(() => ImageLoader.WashFrom(icon)) : null;
 
     private ScaleTransform? _heroZoom;
 
@@ -565,17 +590,45 @@ public partial class MainWindow
             bool pluggedIn = Battery.IsPluggedIn();
             // While charging: about how long until it's full (or at the charge limit), beside the percentage.
             var charging = pluggedIn && Settings.ShowBatteryPercent ? Charging.Now(Settings.AllyChargeLimit) : null;
-            BatteryText.Text = battery + "%" + (charging is { UntilFull: { } untilFull } ? " \u00B7 " + Charging.Short(untilFull) : "");
-            BatteryIcon.Text = Battery.Glyph(battery.Value, pluggedIn); // shows the charging bolt
+            string left = charging is { UntilFull: { } untilFull } ? Charging.Short(untilFull) : "";
+            // The looks with the percentage in the icon don't say it again beside it.
+            BatteryText.Text = BatteryFace.HasNumber(Settings.BatteryIcon) ? left : battery + "%" + (left.Length > 0 ? " \u00B7 " + left : "");
+            ShowBatteryIcon(battery.Value, pluggedIn);
             CheckBattery(battery.Value, pluggedIn);
         }
-        BatteryText.Visibility = Settings.ShowBatteryPercent ? Visibility.Visible : Visibility.Collapsed;
+        BatteryText.Visibility = Settings.ShowBatteryPercent && BatteryText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         // Only wireless controllers have a level worth showing.
         var pad = ControllerBattery;
         bool wireless = pad != null && pad != "Wired";
         PadPanel.Visibility = wireless ? Visibility.Visible : Visibility.Collapsed;
         if (wireless) PadText.Text = pad;
+    }
+
+    private ContentControl? _batteryFace;
+    private (string Style, int Percent, bool Charging) _batteryShown;
+
+    /// <summary>The battery in the look chosen in Settings: Windows' own glyph, or one that's drawn (BatteryFace).</summary>
+    private void ShowBatteryIcon(int percent, bool charging)
+    {
+        string style = Settings.BatteryIcon;
+        bool drawn = style != "classic" && BatteryFace.Styles.Any(s => s.Id == style);
+        BatteryIcon.Visibility = drawn ? Visibility.Collapsed : Visibility.Visible;
+        if (!drawn)
+        {
+            if (_batteryFace != null) { _batteryFace.Content = null; _batteryShown = default; }
+            BatteryIcon.Text = Battery.Glyph(percent, charging); // shows the charging bolt
+            return;
+        }
+        if (_batteryFace == null)
+        {
+            if (BatteryIcon.Parent is not Panel row) return;
+            _batteryFace = new ContentControl { Focusable = false, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Insert(row.Children.IndexOf(BatteryIcon) + 1, _batteryFace);
+        }
+        if (_batteryShown == (style, percent, charging)) return;
+        _batteryShown = (style, percent, charging);
+        _batteryFace.Content = BatteryFace.Build(style, percent, charging);
     }
 
     private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject

@@ -367,6 +367,47 @@ public sealed class Gamepad
         };
     }
 
+    private DateTime? _comboSince;
+    private bool _comboFired;
+
+    /// <summary>
+    /// True once when exactly these buttons ("view+rb", "l3+r3"…) have been held together for half a second: long enough
+    /// not to happen by accident in a game, and never as part of a bigger combination.
+    /// </summary>
+    public bool PollCombo(string combo)
+    {
+        const ushort LeftStick = 0x0040, RightStick = 0x0080;
+        ushort want = combo switch
+        {
+            "view+rb" => ViewButton | RightShoulder,
+            "view+lb" => ViewButton | LeftShoulder,
+            "view+y" => ViewButton | Y,
+            "menu+rb" => StartButton | RightShoulder,
+            "l3+r3" => LeftStick | RightStick,
+            "lb+rb+menu" => LeftShoulder | RightShoulder | StartButton,
+            _ => 0
+        };
+        if (want == 0 || !_available) { ForgetCombo(); return false; }
+        ushort held = 0;
+        try
+        {
+            for (uint i = 0; i < 4; i++)
+                if (GetState(i, out var state) == 0) held |= state.Gamepad.Buttons;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        {
+            _available = false;
+            return false;
+        }
+        if (held != want) { ForgetCombo(); return false; }
+        _comboSince ??= DateTime.UtcNow;
+        if (_comboFired || DateTime.UtcNow - _comboSince < TimeSpan.FromMilliseconds(500)) return false;
+        _comboFired = true; // once, until they're let go
+        return true;
+    }
+
+    public void ForgetCombo() { _comboSince = null; _comboFired = false; }
+
     public bool PollSummon()
     {
         if (!_available) return false;

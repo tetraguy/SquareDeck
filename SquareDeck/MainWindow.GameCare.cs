@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using SquareDeck.Screens;
 using SquareDeck.Services;
 
@@ -187,7 +187,7 @@ public partial class MainWindow
         {
             try
             {
-                if (!Settings.CompanionReminders || !Labs.On("companion") || _companion == null || _companionAsleep || _companionNap) return;
+                if (!Settings.CompanionReminders || !Labs.On("companion") || _companion == null || _companionAsleep) return;
                 if (QuietBehindGame) return; // not over a game
                 if (Battery.GetPercent() is not int percent) return;
                 bool plugged = Battery.IsPluggedIn();
@@ -215,7 +215,7 @@ public partial class MainWindow
     {
         try
         {
-            if (!Settings.CompanionReminders || !Labs.On("companion") || _companion == null || _companionAsleep || _companionNap) return;
+            if (!Settings.CompanionReminders || !Labs.On("companion") || _companion == null || _companionAsleep) return;
             if ((DateTime.UtcNow - _remindedToastAt).TotalSeconds < 60) return;
             string text = (heading + " " + title).ToLowerInvariant();
             bool finished = (text.Contains("download") || text.Contains("install") || text.Contains("update")) &&

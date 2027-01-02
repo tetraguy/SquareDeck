@@ -793,7 +793,6 @@ public sealed class MediaScreen : Screen
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Image _art = new() { Stretch = Stretch.UniformToFill };
     private readonly Button _openActive = Ui.PanelButton("Open player");
-    private readonly Button _search = Ui.PanelButton("Search music");
     private string _activeApp = "";      // the playing app's id, as Windows reports it
     private string _activeName = "";
     private string? _activeLaunchId;     // its Start-menu id, when it has one
@@ -878,9 +877,6 @@ public sealed class MediaScreen : Screen
         playerButtons.Children.Add(_openActive);
         playerButtons.Children.Add(openPlayer);
         // Spotify / YouTube Music search, when switched on in Settings.
-        _search.Margin = new Thickness(8, 16, 0, 0);
-        _search.Click += (_, _) => Host.Push(new MusicSearchScreen());
-        playerButtons.Children.Add(_search);
         info.Children.Add(playerButtons);
 
         var layout = new Grid { VerticalAlignment = VerticalAlignment.Center };
@@ -996,6 +992,31 @@ public sealed class MediaScreen : Screen
         });
     }
 
+    private Grid? _spotifyFull; // Spotify over the whole screen
+
+    private void SpotifyFull(bool full)
+    {
+        if (_spotify is not { } view || full == (_spotifyFull != null)) return;
+        if (full)
+        {
+            _tabHost.Children.Remove(view);
+            _spotifyFull = new Grid { Background = Brushes.Black };
+            System.Windows.Input.KeyboardNavigation.SetDirectionalNavigation(_spotifyFull, System.Windows.Input.KeyboardNavigationMode.Contained);
+            Panel.SetZIndex(_spotifyFull, 500);
+            _spotifyFull.Children.Add(view);
+            ShowOver(_spotifyFull);
+        }
+        else
+        {
+            _spotifyFull!.Children.Remove(view);
+            (_spotifyFull.Parent as Panel)?.Children.Remove(_spotifyFull);
+            _spotifyFull = null;
+            if (_tab == "spotify") _tabHost.Children.Add(view);
+        }
+        view.ShowFull(full);
+        view.FocusFullButton();
+    }
+
     private void ShowTab(string id, bool focus)
     {
         _tab = id;
@@ -1069,7 +1090,11 @@ public sealed class MediaScreen : Screen
         }
         else if (id == "spotify")
         {
-            _spotify ??= new SpotifyView(this);
+            if (_spotify == null)
+            {
+                _spotify = new SpotifyView(this);
+                _spotify.FullScreenAsked += () => SpotifyFull(_spotifyFull == null);
+            }
             _tabHost.Children.Add(_spotify);
             first = null; // set once it knows whether it's signed in
             _timer.Stop();
@@ -1116,6 +1141,15 @@ public sealed class MediaScreen : Screen
 
     public override bool OnAction(NavAction action)
     {
+        // Spotify over the whole screen: everything is for it. B goes back a page in it, then out of full screen; so do LT and RT.
+        if (_spotifyFull != null && _spotify is { } whole)
+        {
+            if (action is NavAction.LT or NavAction.RT) { SpotifyFull(false); UiSound.Back(); return true; }
+            var was = System.Windows.Input.Keyboard.FocusedElement;
+            if (whole.OnAction(action)) { if (!ReferenceEquals(System.Windows.Input.Keyboard.FocusedElement, was)) Host.Rumble(); return true; }
+            if (action == NavAction.Back) { SpotifyFull(false); UiSound.Back(); return true; }
+            return false;
+        }
         var tabs = Tabs;
         int index = Math.Max(0, Array.FindIndex(tabs, t => t.Id == _tab));
         // A buzz on every move, like the home row: a tab change, or the highlight moving inside a tab.
@@ -1201,7 +1235,6 @@ public sealed class MediaScreen : Screen
 
     public override void OnShown()
     {
-        _search.Visibility = Host.Settings.MusicServices ? Visibility.Visible : Visibility.Collapsed;
         if (!_shownOnce)
         {
             _shownOnce = true;

@@ -94,6 +94,7 @@ public sealed partial class LayoutLibraryScreen : Screen
         Host.ApplyCachedLists();
         DrawBack();
         Reload();
+        Host.FreshenLists();
         _clockTimer.Start();
     }
 
@@ -320,6 +321,7 @@ public sealed partial class LayoutLibraryScreen : Screen
         _firstRow = 0;
         UiSound.Page();
         Reload();
+        if (id is "notinstalled" or "wishlist" or "onsale") Host.FreshenLists(opened: true);
     }
 
     private void Tap(int index)
@@ -488,7 +490,7 @@ public sealed partial class LayoutLibraryScreen : Screen
             var wash = new Border { CornerRadius = corner };
             wash.SetBinding(Border.BackgroundProperty, From(item, nameof(Game.TileBackground)));
             var icon = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(10), MaxWidth = 96, MaxHeight = 96 };
-            icon.SetBinding(Image.SourceProperty, From(item, nameof(Game.Cover)));
+            icon.SetBinding(Image.SourceProperty, From(item, nameof(Game.ShownCover)));
             face.Children.Add(wash);
             face.Children.Add(icon);
         }
@@ -502,12 +504,12 @@ public sealed partial class LayoutLibraryScreen : Screen
             Loc.SetKeep(name, true);
             face.Children.Add(name);
             var square = new ImageBrush { Stretch = Stretch.UniformToFill };
-            BindingOperations.SetBinding(square, ImageBrush.ImageSourceProperty, From(item, nameof(Game.Cover)));
+            BindingOperations.SetBinding(square, ImageBrush.ImageSourceProperty, From(item, nameof(Game.ShownCover)));
             face.Children.Add(new Border { CornerRadius = corner, Background = square });
             if (actual.IsGame)
             {
                 var tall = new ImageBrush { Stretch = Stretch.UniformToFill };
-                BindingOperations.SetBinding(tall, ImageBrush.ImageSourceProperty, From(actual, nameof(Game.PortraitCover)));
+                BindingOperations.SetBinding(tall, ImageBrush.ImageSourceProperty, From(actual, nameof(Game.ShownPortrait)));
                 face.Children.Add(new Border { CornerRadius = corner, Background = tall });
                 if (actual.PortraitCover == null && !actual.PortraitTried) _ = FetchAsync(actual);
             }
@@ -715,7 +717,7 @@ public sealed partial class LayoutLibraryScreen : Screen
             _tiles.Children.Clear();
             _first = -1;
             _key = null;
-            var note = Words("Nothing here yet. Try another section with LB / RB.", 18, Res("SubtleBrush"), wrap: true);
+            var note = Words((_section == "notinstalled" ? Host.NotInstalledProblem()?.Text : null) ?? "Nothing here yet. Try another section with LB / RB.", 18, Res("SubtleBrush"), wrap: true);
             note.TextAlignment = TextAlignment.Center;
             Put(_info, Slot(_id == "desktop" ? W - 232 : W, 60, note, HorizontalAlignment.Center), _id == "desktop" ? 232 : 0, 320);
             return;

@@ -52,6 +52,19 @@ public static class SteamFriends
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private const string Api = "https://api.steampowered.com/";
 
+    /// <summary>The address of someone's profile picture, or "".</summary>
+    public static async Task<string> PictureOfAsync(string apiKey, string steamId, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(await Http.GetStringAsync($"{Api}ISteamUser/GetPlayerSummaries/v2/?key={Uri.EscapeDataString(apiKey.Trim())}&steamids={steamId}", ct).ConfigureAwait(false));
+            foreach (var p in doc.RootElement.GetProperty("response").GetProperty("players").EnumerateArray())
+                return p.TryGetProperty("avatarfull", out var a) ? a.GetString() ?? "" : "";
+        }
+        catch (Exception) { }
+        return "";
+    }
+
     /// <summary>Friends, in-game first, then online, then offline. On failure the list is null and Error says why.</summary>
     public static async Task<(List<Friend>? Friends, string? Error)> GetAsync(string apiKey, CancellationToken ct)
     {

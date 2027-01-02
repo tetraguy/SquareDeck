@@ -299,16 +299,18 @@ public sealed class AllyControlScreen : ListScreen
                 subtitle: "For a long trip: charges fully now; the limit comes back next time SquareDeck starts");
 
         // ---- The startup sound (kept by the firmware, like the BIOS setting and Armoury Crate SE's)
+        AddHeader("Starting up");
         if (AsusAcpi.BootSound is bool chime)
-        {
-            AddHeader("Starting up");
-            AddRow("Sound when it turns on", chime ? "On" : "Off", "\uE767", click: async () =>
+            AddRow("BIOS boot sound", chime ? "On" : "Off", "\uE767", click: async () =>
             {
                 bool ok = await Task.Run(() => AsusAcpi.SetBootSound(!chime));
-                if (!ok) await Host.AskAsync("Sound when it turns on", "The firmware didn't take the change. You can still change it in the BIOS or Armoury Crate SE.", "OK");
+                if (!ok) await Host.AskAsync("BIOS boot sound", "The firmware didn't take the change. You can still change it in the BIOS or Armoury Crate SE.", "OK");
                 Rebuild();
-            }, subtitle: "The chime when the Ally starts. The same setting as in the BIOS and Armoury Crate SE");
-        }
+            }, subtitle: "The sound the Ally makes when it's turned on, before Windows starts. Off: it starts silently. The same setting as in the BIOS and Armoury Crate SE");
+        else
+            AddRow("BIOS boot sound", "Not available here", "\uE767", click: () => _ = Host.AskAsync("BIOS boot sound",
+                "This device's firmware (or its ASUS driver) doesn't let apps change the boot sound. You can change it in the BIOS: turn the Ally off, then hold Volume Down while you turn it on.", "OK"),
+                subtitle: "The sound the Ally makes when it's turned on, before Windows starts. Here it can only be changed in the BIOS");
 
         // ---------------------------------------------------------------- controller
         AddHeader("Controller");

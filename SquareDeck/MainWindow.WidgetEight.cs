@@ -28,7 +28,7 @@ public partial class MainWindow
     /// <summary>Every card the widget has, in its usual order (the editor's list).</summary>
     private static readonly string[] WidgetCardIds =
     {
-        "game", "media", "power", "live", "ally", "notes", "launch", "favorites", "resume", "quick",
+        "game", "media", "power", "record", "live", "ally", "notes", "launch", "favorites", "resume", "quick",
     };
 
     private int _widgetCap;                    // the frame cap the widget set for this session (0: none)
@@ -76,6 +76,8 @@ public partial class MainWindow
         if (ownOrder || resumeShown)
         {
             var ids = (ownOrder ? order ?? "" : "").Split(',', StringSplitOptions.RemoveEmptyEntries).Where(WidgetCardIds.Contains).ToList();
+            // Arranged before there was a Recording card: it goes under Power rather than at the very end.
+            if (!ids.Contains("record") && ids.Contains("power")) ids.Insert(ids.IndexOf("power") + 1, "record");
             foreach (var id in WidgetCardIds) if (!ids.Contains(id)) ids.Add(id);
             if (resumeShown && ids.Contains("power") && ids.Remove("resume")) ids.Insert(ids.IndexOf("power"), "resume");
             if (!ownOrder) hidden = ""; // cards hidden in the editor stay hidden only while that feature is on, as before

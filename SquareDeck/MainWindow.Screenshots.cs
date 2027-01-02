@@ -120,14 +120,14 @@ public sealed class ScreenshotNotice : Window
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr window, int index, int value);
     [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(IntPtr window, uint affinity);
 
-    public static void Show(string title, string detail, BitmapSource? picture)
+    public static void Show(string title, string detail, BitmapSource? picture, string glyph = "\uE722", bool keep = false)
     {
         _current?.Close();
-        _current = new ScreenshotNotice(title, detail, picture);
+        _current = new ScreenshotNotice(title, detail, picture, glyph, keep);
         _current.Show();
     }
 
-    private ScreenshotNotice(string title, string detail, BitmapSource? picture)
+    private ScreenshotNotice(string title, string detail, BitmapSource? picture, string glyph, bool keep)
     {
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -153,13 +153,13 @@ public sealed class ScreenshotNotice : Window
             if (!Theme.ReduceMotion) flash.BeginAnimation(OpacityProperty, new DoubleAnimation(0.9, 0, TimeSpan.FromMilliseconds(420)));
         }
         var row = new DockPanel { Margin = new Thickness(6, picture == null ? 4 : 10, 6, 4) };
-        var sign = new TextBlock { Text = "\uE722", FontFamily = Ui.IconFont, FontSize = 22, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        var sign = new TextBlock { Text = glyph, FontFamily = Ui.IconFont, FontSize = 22, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         DockPanel.SetDock(sign, Dock.Left);
         row.Children.Add(sign);
         var words = new StackPanel();
         words.Children.Add(new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis });
         var second = new TextBlock { Text = detail, FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(0xCF, 0xD4, 0xDE)), TextTrimming = TextTrimming.CharacterEllipsis };
-        if (picture != null) Loc.SetKeep(second, true); // a game's name
+        if (picture != null || keep) Loc.SetKeep(second, true); // a game's name
         words.Children.Add(second);
         row.Children.Add(words);
         card.Children.Add(row);

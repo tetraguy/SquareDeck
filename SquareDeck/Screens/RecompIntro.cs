@@ -20,6 +20,9 @@ namespace SquareDeck.Screens;
 /// </summary>
 public sealed class RecompIntro : Grid
 {
+    /// <summary>The small print at the foot of this opening and Retro Lounge's.</summary>
+    public const string RomNotice = "SquareDeck does not provide ROMS, use your own copy";
+
     private const double W = 1200, H = 620;
     private const int Cols = 6, Rows = 4;
     private static readonly Point Core = new(600, 300);
@@ -217,6 +220,15 @@ public sealed class RecompIntro : Grid
         _skip.TextAlignment = TextAlignment.Center;
         _skip.Visibility = Visibility.Hidden;
         _stage.Children.Add(Place(_skip, 0, 560));
+
+        var legal = Text(RomNotice, 14, Color.FromRgb(0x8F, 0xA3, 0xBF));
+        legal.HorizontalAlignment = HorizontalAlignment.Center;
+        legal.VerticalAlignment = VerticalAlignment.Bottom;
+        legal.TextAlignment = TextAlignment.Center;
+        legal.TextWrapping = TextWrapping.Wrap;
+        legal.Margin = new Thickness(24, 0, 24, 14);
+        legal.IsHitTestVisible = false;
+        Children.Add(legal);
 
         _flash = new Rectangle { Fill = Brushes.White, Opacity = 0, IsHitTestVisible = false };
         Children.Add(_flash);

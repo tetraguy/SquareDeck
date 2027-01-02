@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using SquareDeck.Screens;
@@ -81,7 +81,7 @@ public partial class MainWindow
                 StopDynamicBackground();
                 SuspendMenuMusic();
                 if (!_screens.OfType<BrowserScreen>().Any()) BrowserScreen.DisposeKept();
-                if (!_screens.OfType<StreamingScreen>().Any() && StreamingScreen.Current?.Service.Music != true) StreamingScreen.CloseKept();
+                if (!_screens.OfType<StreamingScreen>().Any() && StreamingScreen.Current?.Service.Music != true) StreamingScreen.CloseIdle();
                 _idleUnloaded = true;
             }
         }

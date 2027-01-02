@@ -117,7 +117,7 @@ public sealed class Settings
     };
     /// <summary>The widget's cards that show, in order (Power always shows).</summary>
     public List<string>? WidgetSections { get; set; } = new(WidgetSectionIds);
-    public static readonly string[] WidgetSectionIds = { "game", "live", "ally", "launch", "favorites", "resume", "quick" };
+    public static readonly string[] WidgetSectionIds = { "game", "record", "live", "ally", "launch", "favorites", "resume", "quick" };
     public bool WidgetCards917 { get; set; } // 9.0.17: Launch and Favorites joined the cards that can be hidden (on to start with)
     /// <summary>The widget's Close game button (two presses) on the game card.</summary>
     public bool WidgetCloseGame { get; set; } = true;
@@ -325,6 +325,16 @@ public sealed class Settings
     public bool QuickMenuFocus { get; set; } = true;
     /// <summary>10.9.7: the quick menu pauses the game while it's open (not games with anti-cheat).</summary>
     public bool QuickMenuPause { get; set; }
+    /// <summary>"Pause when opened" was switched on once, so a game can't hear the controller behind the menu.</summary>
+    public bool QuickMenuPauseSet { get; set; }
+    /// <summary>The tab the quick menu opens on: a tab's name (QuickMenuTabs), or "last" for where it was left.</summary>
+    public string QuickMenuStart { get; set; } = "game";
+    public string QuickMenuLastTab { get; set; } = "game";
+    /// <summary>The quick menu's tabs in order, and the ones taken out (names, with commas).</summary>
+    public string QuickMenuTabOrder { get; set; } = "";
+    public string QuickMenuTabsOff { get; set; } = "";
+    /// <summary>The apps opened last, under the quick menu's Recently Played.</summary>
+    public bool QuickMenuApps { get; set; }
     /// <summary>10.9.9: the quick menu plays its sounds as you move around in it.</summary>
     public bool QuickMenuSounds { get; set; } = true;
     /// <summary>10.9.9: the quick menu vibrates the controller as you move around in it.</summary>
@@ -354,6 +364,12 @@ public sealed class Settings
 
     /// <summary>YouTube in the Streaming tab uses its TV layout (built for arrow keys / a controller).</summary>
     public bool StreamingYouTubeTv { get; set; }
+    /// <summary>A streaming service that's playing goes on in a small window when you leave it, games included (StreamingPip).</summary>
+    public bool StreamingPip { get; set; }
+    public string StreamingPipCorner { get; set; } = "top-right";
+    public string StreamingPipSize { get; set; } = "medium";
+    /// <summary>PCs added for Moonlight (Multimedia, PC streaming): their names or addresses.</summary>
+    public List<string> MoonlightPcs { get; set; } = new();
     /// <summary>The animation while a streaming service opens: an id from StreamingIntro.Styles.</summary>
     public string StreamingIntro { get; set; } = "random";
     /// <summary>How the library groups games: "", "category", "genre" or "played".</summary>
@@ -529,6 +545,9 @@ public sealed class Settings
     public bool LockAnimation { get; set; } = true;
     /// <summary>10.7.0: what the Ally's stick lights do while an update downloads (LightFx.UpdateEffects; "off" for nothing).</summary>
     public string UpdateLightFx { get; set; } = "progress";
+    /// <summary>The device's own speakers are muted while its screen is off (Services/QuietScreen.cs).</summary>
+    public bool MuteWhenScreenOff { get; set; }
+
     /// <summary>10.7.0: adaptive hibernation (Services/AdaptiveHibernate.cs): off by default, it changes a Windows power setting.</summary>
     public bool AdaptiveHibernate { get; set; }
     /// <summary>Windows' own "Hibernate after" on battery (minutes) from before adaptive hibernation was turned on; -1 for none kept.</summary>
@@ -741,9 +760,6 @@ public sealed class Settings
     public bool LeanWhilePlaying { get; set; } = true;      // let go of covers, pages and caches while a game runs in front
     public bool ClosePagesWhilePlaying { get; set; } = true; // part of the above: open pages close (you come back to Home)
 
-    /// <summary>Search Spotify and YouTube Music from the Music page.</summary>
-    public bool MusicServices { get; set; }
-
     /// <summary>Which service the Music page searches: "youtube" or "spotify".</summary>
     public string MusicService { get; set; } = "youtube";
 
@@ -819,6 +835,19 @@ public sealed class Settings
     /// <summary>Keyboard shortcut that does the same: "none", "f9", "f10", "ctrl+alt+q", "ctrl+shift+space".</summary>
     public string SummonKey { get; set; } = "none";
 
+    /// <summary>SquareDeck's screen recorder: the controller buttons held to start and stop it (MainWindow.RecordCombos), or "none".</summary>
+    public string RecordCombo { get; set; } = "view+rb";
+    /// <summary>The keyboard shortcut that does the same (MainWindow.RecordKeys), or "none".</summary>
+    public string RecordKey { get; set; } = "ctrl+alt+r";
+    /// <summary>Where the counter shows while recording: "topright", "topleft", "bottomright", "bottomleft" or "off".</summary>
+    public string RecordCounter { get; set; } = "topright";
+    /// <summary>"standard" (1080p at 30), "high" or "best" (the screen's own resolution at 60).</summary>
+    public string RecordQuality { get; set; } = "high";
+    /// <summary>Seconds counted down before a recording starts.</summary>
+    public int RecordCountdown { get; set; } = 3;
+    /// <summary>The widget's Recording card has been switched on once for everyone.</summary>
+    public bool WidgetRecordCardOn { get; set; }
+
     /// <summary>Wash the game details page in a soft gradient of the cover's colors.</summary>
     public bool DetailsGradient { get; set; } = true;
 
@@ -838,6 +867,10 @@ public sealed class Settings
 
     /// <summary>The user's own Steam Web API key, for the Friends page. Empty until they add one.</summary>
     public string SteamWebApiKey { get; set; } = "";
+    /// <summary>Who answers in Ask Genie: gemini, claude or chatgpt (the last two with a key of your own).</summary>
+    public string GenieAi { get; set; } = "gemini";
+    public string ClaudeApiKey { get; set; } = "";
+    public string OpenAiApiKey { get; set; } = "";
     public string GeminiApiKey { get; set; } = "";          // Game Genie: your own Google Gemini key (empty: the one built into this copy)
     /// <summary>A notification when a wishlist or watched game goes on sale (at least <see cref="SaleAlertMin"/>% off).</summary>
     public bool SaleAlerts { get; set; } = true;
@@ -851,6 +884,7 @@ public sealed class Settings
 
     /// <summary>Show the battery percentage next to the battery icon.</summary>
     public bool ShowBatteryPercent { get; set; } = true;
+    public string BatteryIcon { get; set; } = "classic"; // the battery in the top bar: see BatteryFace.Styles
 
     /// <summary>Battery of connected Bluetooth headphones beside the Bluetooth icon on the home screen.</summary>
     public bool ShowHeadphoneBattery { get; set; } = true;
@@ -925,6 +959,11 @@ public sealed class Settings
                     }
                     s.SummonCombo ??= "default";
                     s.SummonKey ??= "none";
+                    s.RecordCombo ??= "view+rb";
+                    s.RecordKey ??= "ctrl+alt+r";
+                    s.RecordCounter ??= "topright";
+                    s.RecordQuality ??= "high";
+                    if (s.RecordCountdown is not (3 or 5 or 10)) s.RecordCountdown = 3;
                     s.MainDisplay ??= "";
                     s.HiddenStores ??= new();
                     s.ButtonAnimationStyle ??= "grow";
@@ -1073,6 +1112,11 @@ public sealed class Settings
                     {
                         if (!s.WidgetSections.Contains("resume")) s.WidgetSections.Add("resume");
                         s.WidgetResumeCardOn = true;
+                    }
+                    if (!s.WidgetRecordCardOn)
+                    {
+                        if (!s.WidgetSections.Contains("record")) s.WidgetSections.Add("record");
+                        s.WidgetRecordCardOn = true;
                     }
                     s.SpotifyClientId ??= "";
                     s.MusicService ??= "youtube";

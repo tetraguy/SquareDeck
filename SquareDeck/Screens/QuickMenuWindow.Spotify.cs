@@ -32,12 +32,12 @@ public sealed partial class QuickMenuWindow
 
     private SpotifyClient Sp => _sp ??= new SpotifyClient(_host.Settings);
 
-    /// <summary>The tabs as Settings has them: the Spotify one can be off.</summary>
+    /// <summary>The tabs as Settings has them: in your order, without the ones taken out.</summary>
     private void SetTabs()
     {
-        bool want = _host.Settings.QuickMenuSpotify, have = _tabs.Count > SpotifyTab;
-        if (want && !have) _tabs.Add(("Spotify", "\uE8D6"));
-        else if (!want && have) _tabs.RemoveAt(SpotifyTab);
+        _tabs.Clear();
+        foreach (string key in QuickMenuTabs.Order(_host.Settings))
+            if (QuickMenuTabs.Shown(_host.Settings, key)) _tabs.Add(QuickMenuTabs.Of(key));
         _spOpen = null; // every time, the shelves first
     }
 

@@ -152,9 +152,7 @@ public sealed partial class SettingsScreen
 
     private async void ChooseExitStyle()
     {
-        int choice = await Host.AskAsync("Closing animation", "Plays when you choose Exit SquareDeck from the Power menu.",
-            MainWindow.ExitStyles.Select(x => x.Name).ToArray());
-        if (choice >= 0) Toggle(() => { Host.Settings.ExitStyle = MainWindow.ExitStyles[choice].Id; Host.Settings.ExitAnimation = true; });
+        if (await Host.ChooseExitAnimationAsync()) Rebuild();
     }
 
     private static string OnOff(bool on) => on ? "On" : "Off";
@@ -370,6 +368,13 @@ public sealed partial class SettingsScreen
         if (choice >= 0) Toggle(() => Host.Settings.SummonCombo = SummonCombos[choice].Id);
     }
 
+    /// <summary>One of the screen recorder's settings, picked from its list.</summary>
+    private async void ChooseRecording(string what, string title, string about, (string Id, string Name)[] choices)
+    {
+        int choice = await Host.AskAsync(title, about, choices.Select(c => c.Name).ToArray());
+        if (choice >= 0) Toggle(() => Host.SetRecording(what, choices[choice].Id));
+    }
+
     private async void ChooseSummonKey()
     {
         int choice = await Host.AskAsync("Keyboard shortcut for the Game Bar widget",
@@ -573,7 +578,6 @@ public sealed partial class SettingsScreen
     private void ChooseCustomArtSize()
     {
         var s = Host.Settings;
-        string shape = s.TileArt == "style" ? "square" : s.TileArt;
         var later = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         later.Tick += (_, _) =>
         {
@@ -589,13 +593,7 @@ public sealed partial class SettingsScreen
                 later.Stop();
                 later.Start();
             }, min: 60, max: 150, format: v => v + "%", step: 5,
-            preview: v =>
-            {
-                var art = PreviewPickerScreen.Art(shape, "custom", v);
-                art.HorizontalAlignment = HorizontalAlignment.Left;
-                return new Viewbox { Stretch = Stretch.None, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Child = art,
-                                     Margin = new Thickness(8, 0, 0, 0) };
-            });
+            preview: v => ArtSamples.Draw(ArtSamples.ShapeNow, v / 100.0, 576, 180));
         if (Switch2Pages.Applies(this)) dialog.UseSwitch2Look();
         Host.Push(dialog);
         _ = dialog.Result.ContinueWith(_ =>
@@ -851,7 +849,7 @@ public sealed partial class SettingsScreen
         AddNote("Game information and artwork: the Steam store, SteamGridDB, HowLongToBeat and Wikipedia, asked by the game's name or number.");
         AddNote("News, free games and prices: the sites' own public feeds.");
         AddNote("The network speed test: public test servers (Cloudflare first), with test data only.");
-        AddNote("Game Genie: your question and the game's name go to Google Gemini, with the key you entered. Only when you use it.");
+        AddNote("Game Genie: your question and the game's name go to the service you chose for it (Google Gemini, or Claude or ChatGPT with your own key). Only when you use it.");
         AddNote("Accounts you sign in to (Steam, Epic, Xbox, Spotify, Discord, RetroAchievements, ScreenScraper): SquareDeck talks to that service directly, " +
                 "and your sign-in is kept on this device.");
         AddNote("Web pages inside SquareDeck (the browser, streaming services, DeckTube, stores, MoeWalls and 4K Wallpapers): those sites work as they do " +

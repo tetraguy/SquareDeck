@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -25,7 +25,9 @@ public partial class MainWindow
         StateChanged += (_, _) => UpdateBackgroundMode();
         Perf.Update(Settings);
         TdpControl.Init(Settings);
+        BootShow.Note("    power limits");
         AllyControl.Init(Settings);
+        BootShow.Note("    device hardware");
         GyroAim.Configure(Settings); // 9.0.13: gyro aiming, if it's on
         Dispatcher.BeginInvoke(new Action(ApplyPixelShift), System.Windows.Threading.DispatcherPriority.Loaded); // 9.0.13 OLED care
         if (!Handheld.IsHandheld && !Settings.NotAllyNoticeShown)
@@ -56,7 +58,9 @@ public partial class MainWindow
             };
             later.Start();
         }
+        BootShow.Note("    gyro and brightness");
         LocalMusic.Init(Settings);
+        BootShow.Note("    music");
         GameGenie.Init(Settings);
         // Genie answers for new games, written in the background (asks the window about games on its own thread).
         HookSleepAnimation();              // 10.7.0: the sleep animation when Windows sleeps by itself, and waking
@@ -282,7 +286,7 @@ public partial class MainWindow
             SuspendMenuMusic(); // closed to save memory; it picks up from the same spot afterwards
             if (!_screens.OfType<Screens.BrowserScreen>().Any()) Screens.BrowserScreen.DisposeKept();
             // Video pages use a lot of memory; a music service keeps playing (music while you play is the point of it).
-            if (!_screens.OfType<Screens.StreamingScreen>().Any() && Screens.StreamingScreen.Current?.Service.Music != true) Screens.StreamingScreen.CloseKept();
+            if (!_screens.OfType<Screens.StreamingScreen>().Any() && Screens.StreamingScreen.Current?.Service.Music != true) Screens.StreamingScreen.CloseIdle();
             if (_animatedGame != null) _animatedGame.AnimatedCover = null;
             ClearHero();
             Motion.StopPulse(RingOf(GameList.SelectedItem));
@@ -383,6 +387,7 @@ public partial class MainWindow
             SleepWebViews(true);
             Motion.StopPulse(RingOf(GameList.SelectedItem));
             try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }
+            ProcessSpeed.Auto();
             ProcessUtil.TrimWorkingSet();
         }
         else
@@ -397,7 +402,7 @@ public partial class MainWindow
             SleepWebViews(false);
             _clockTimer.Start();
             UpdateClock();
-            try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal; } catch (Exception) { }
+            ProcessSpeed.Full();
             if (!Theme.ReduceMotion) Motion.StartPulse(RingOf(GameList.SelectedItem));
         }
     }

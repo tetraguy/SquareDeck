@@ -541,6 +541,7 @@ public partial class MainWindow
         {
             tile.Cover = target.Cover;
             tile.ContinueHasHero = false;
+            tile.ContinueHasCapsule = false;
             tile.ContinueHeroTried = false;
             tile.ContinueLogo = null; // a new logo is looked for too (the old one used to stay once it was there)
             if (!_lean) _ = ReloadContinueArtAsync(tile);

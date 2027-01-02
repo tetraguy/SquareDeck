@@ -543,9 +543,12 @@ public static class UiStyles
     };
 
     /// <summary>9.1.1: how much bigger or smaller the game art is drawn (Settings > Game art size), 1 for the standard size.</summary>
-    public static double ArtSize(Settings settings) => settings.TileSize switch
+    public static double ArtSize(Settings settings) => ArtSize(settings.TileSize, settings.TileSizeCustom);
+
+    /// <summary>The same for a size that isn't in use (the pictures in Game art size).</summary>
+    public static double ArtSize(string? size, int custom) => size switch
     {
-        "small" => 0.82, "large" => 1.16, "custom" => Math.Clamp(settings.TileSizeCustom, 60, 150) / 100.0,
+        "small" => 0.82, "large" => 1.16, "custom" => Math.Clamp(custom, 60, 150) / 100.0,
         // 10.6.0: "Default" is small, except in Big Picture, whose row is made for the standard size, and DeckStation,
         // whose row of small covers is large.
         "style" or "" or null => UiLayouts.Current switch { "bigpicture" => 1.0, "deckstation" => 1.16, _ => 0.82 },
@@ -667,6 +670,9 @@ public static class UiStyles
         return brush;
     }
 
+    /// <summary>How visible the highlighted game's name over its tile is: only in the Classic layout, in styles that put it there.</summary>
+    public static double TitleOverTile(UiStyle s) => s.Title == "above" && !UiLayouts.Active ? 1.0 : 0.0;
+
     /// <summary>
     /// The shared resources every page and the home screen read: corners, edges, button shape, shadows and glow.
     /// Called after the theme colors are set, since some of these are built from them.
@@ -699,7 +705,8 @@ public static class UiStyles
         res["RingThickness"] = new Thickness(ringWidth);
         res["TileRingMargin"] = new Thickness(s.TileGap);
         res["TileInnerMargin"] = new Thickness(s.TileGap + ringWidth + 4);
-        res["TileTitleOpacity"] = s.Title == "above" ? 1.0 : 0.0;
+        // A UI layout names the game in its own place: over the tile too, it ran into the label above the row.
+        res["TileTitleOpacity"] = TitleOverTile(s);
         res["TileNameOpacity"] = s.Title == "inside" ? 1.0 : 0.0;
 
         Brush stroke = Brushes.Transparent;

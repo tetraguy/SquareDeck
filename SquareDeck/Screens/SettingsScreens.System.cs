@@ -245,21 +245,27 @@ public sealed partial class SettingsScreen
         AddRow("Steam Web API key (friends, not-installed games)", s.SteamWebApiKey.Length > 0 ? Mask(s.SteamWebApiKey) : "Not set", "\uE716",
             click: () => _ = EditSteamKeyAsync(Host, Rebuild));
         AddRow("SteamGridDB API key (cover art)", Mask(s.SteamGridDbApiKey), "\uE8D7", click: EditApiKey);
-        // Game Genie's key lives only here. The key itself is never shown (the built-in one or yours): only which one is in use.
-        AddRow("Gemini API key (Game Genie)", GameGenie.UsingOwnKey ? "Yours" : GameGenie.HasKey ? "Built in" : "Not set", "\uE8D7", click: async () =>
+        // Ask Genie: who answers, and the keys. A key is never shown (the built-in one or yours): only whether there is one.
+        var ai = GameGenie.Current;
+        AddRow("Ask Genie answers with", ai.Name, "\uE945", click: async () =>
         {
-            string now = GameGenie.UsingOwnKey
-                ? "You're using your own key. Enter a new one to replace it, or leave it empty to go back to the built-in key."
-                : "You're using the key built into this copy of SquareDeck. Enter your own (from aistudio.google.com) to use it instead.";
-            string? key = await Host.PromptAsync("Gemini API key", now, "", "Save");
-            if (key == null) return;
-            key = key.Trim();
-            // Typing the built-in key again is the same as using the built-in key: it isn't stored as yours.
-            if (key == ApiKeys.Gemini) key = "";
-            s.GeminiApiKey = key;
+            int pick = await Host.AskAsync("Ask Genie answers with", "Gemini is the default and works with the key built into SquareDeck. Claude and ChatGPT need an API key of your own.",
+                GameGenie.Ais.Select(a => (a == GameGenie.Current ? "\u2713  " : "") + a.Name).ToArray());
+            if (pick < 0) return;
+            var chosen = GameGenie.Ais[pick];
+            if (chosen.Id != "gemini" && GameGenie.OwnKey(chosen.Id).Length == 0) { await EditGenieKeyAsync(chosen); return; }
+            s.GenieAi = chosen.Id;
             s.Save();
             Rebuild();
-        }, subtitle: "Your own Google Gemini key for Game Genie's answers, instead of the one built in");
+        }, subtitle: "Google Gemini, Claude or ChatGPT. Games that already have their answers keep them");
+        foreach (var a in GameGenie.Ais)
+        {
+            var one = a;
+            bool own = GameGenie.OwnKey(a.Id).Length > 0;
+            AddRow(Loc.F("{0} API key (Ask Genie)", a.Name), own ? "Yours" : a.Id == "gemini" && GameGenie.Key.Length > 0 ? "Built in" : "Not set", "\uE8D7",
+                click: () => _ = EditGenieKeyAsync(one),
+                subtitle: a.Id == "gemini" ? "Your own Google Gemini key for Game Genie's answers, instead of the one built in" : a.Cost);
+        }
         AddRow("Prepare Genie answers for new games", s.GeniePrepare ? "On" : "Off", "\uE945", click: () =>
         {
             s.GeniePrepare = !s.GeniePrepare;
@@ -508,6 +514,31 @@ public sealed partial class SettingsScreen
                 if (on && Labs.IsScoped(f.Id)) AddScopeRow(f.Id, f.Name);
                 if (on && LabPage(f.Id) is { } open) AddRow(f.Id == UiLayouts.Lab ? "Choose a Home UI layout" : "Open " + f.Name.ToLowerInvariant(), null, "\uE768", click: open);
             }
+        }
+    }
+
+    /// <summary>Your own key for one of the services Ask Genie can use. Empty removes it.</summary>
+    private async Task EditGenieKeyAsync(GameGenie.Ai ai)
+    {
+        bool own = GameGenie.OwnKey(ai.Id).Length > 0;
+        string about = Loc.F("Paste or type the key from {0}. It's kept on this device only.", ai.Site) + " " +
+            Loc.T(own ? ai.Id == "gemini" ? "Leave it empty to go back to the built-in key." : "Leave it empty to remove yours." : ai.Cost);
+        while (true)
+        {
+            int go = own ? 1 : await Host.AskAsync(Loc.F("{0} API key", ai.Name), about, Loc.F("Open {0}", ai.Site), "Enter a key", "Cancel");
+            if (go == 0)
+            {
+                Host.Push(StoreWebScreen.Open(new StoreWebScreen.KeyStore(ai.Site, ai.KeyPage, "\uE8D7", Hosts: ai.Hosts)));
+                return;
+            }
+            if (go != 1) return;
+            var key = (await Host.PromptAsync(Loc.F("{0} API key", ai.Name), about, "", "Save"))?.Trim();
+            if (key == null || key.Length == 0 && !own) return;
+            if (key.Length > 0 && GameGenie.KeyKind(key) is { } kind && kind != ai &&
+                await Host.AskAsync(Loc.F("That looks like a {0} key", kind.Name), null, "Use it anyway", "Type it again") != 0) continue;
+            GameGenie.UseOwnKey(ai.Id, key);
+            Rebuild();
+            return;
         }
     }
 

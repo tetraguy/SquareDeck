@@ -65,8 +65,192 @@ public sealed class PcStreamingView : Grid
         note.LineHeight = 22;
         note.Margin = new Thickness(0, 22, 0, 0);
         body.Children.Add(note);
-        Children.Add(body);
+        BuildMoonlight(body);
+        Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, PanningMode = PanningMode.VerticalFirst, Focusable = false });
         Show();
+    }
+
+    // ---------------------------------------------------------------- Moonlight
+
+    private readonly StackPanel _moon = new();
+    private string? _moonExe;
+    private bool _moonBusy;
+
+    private static TextBlock Words(string text, double size, double top)
+    {
+        var t = Ui.Text(text, size, "SubtleBrush");
+        t.TextWrapping = TextWrapping.Wrap;
+        t.TextTrimming = TextTrimming.None;
+        t.LineHeight = size * 1.45;
+        t.Margin = new Thickness(0, top, 0, 0);
+        return t;
+    }
+
+    private void BuildMoonlight(StackPanel body)
+    {
+        var line = new Border { Height = 1, Margin = new Thickness(0, 30, 0, 26), Opacity = 0.35 };
+        line.SetResourceReference(Border.BackgroundProperty, "SubtleBrush");
+        body.Children.Add(line);
+        var title = Ui.Text("Moonlight", 32, "FgBrush", bold: true);
+        Loc.SetKeep(title, true);
+        body.Children.Add(title);
+        body.Children.Add(Words("Play the games on your own PC from here, over your network. Moonlight is a free app of its own; the PC you play from needs Sunshine, which is free too.", 16, 6));
+        body.Children.Add(_moon);
+        _moonExe = Moonlight.Find();
+        ShowMoonlight();
+    }
+
+    private Button MoonButton(string glyph, string label, Action act)
+    {
+        var b = Ui.PanelButton(glyph, label);
+        b.HorizontalAlignment = HorizontalAlignment.Left;
+        b.Margin = new Thickness(0, 10, 0, 0);
+        b.Click += (_, _) => { UiSound.Select(); act(); };
+        _moon.Children.Add(b);
+        return b;
+    }
+
+    private void ShowMoonlight()
+    {
+        bool had = _moon.IsKeyboardFocusWithin;
+        _moon.Children.Clear();
+        Button first;
+        if (_moonExe is not { } exe)
+        {
+            _moon.Children.Add(Words("Moonlight isn't installed yet.", 15, 14));
+            first = MoonButton("\uE896", "Install Moonlight", () => _ = InstallMoonlightAsync());
+        }
+        else
+        {
+            var pcs = _page.Host.Settings.MoonlightPcs;
+            _moon.Children.Add(Words(pcs.Count == 0 ? "Moonlight is installed. Add the PC you want to play from." : "Choose a PC to see what it can play.", 15, 14));
+            first = null!;
+            foreach (var pc in pcs.ToList())
+            {
+                string name = pc;
+                var b = MoonButton("\uE7F4", name, () => _ = PlayFromAsync(name));
+                first ??= b;
+            }
+            var add = MoonButton("\uE710", "Add a PC", () => _ = AddPcAsync());
+            first ??= add;
+            MoonButton("\uE8A7", "Open Moonlight", () =>
+            {
+                if (!ProcessUtil.Start(exe)) _page.Host.ShowToast("PC STREAMING", "Moonlight didn't open", "Try it from the Start menu.", "\uE7F4", "info", remember: false);
+            });
+            _moon.Children.Add(Words("Leave a stream with Start + Select + LB + RB on the controller, or Ctrl + Alt + Shift + Q.", 15, 16));
+        }
+        if (had) _page.Host.FocusSoon(first);
+    }
+
+    private async Task InstallMoonlightAsync()
+    {
+        var host = _page.Host;
+        if (AppInstalls.Current is { } other) { host.Push(new AppInstallScreen(other)); return; }
+        if (await host.AskAsync("Install Moonlight?", "It's downloaded with the Windows Package Manager. Windows may ask for your permission.", "Install", "Cancel") != 0) return;
+        var job = new AppInstallJob { Name = "Moonlight" };
+        job.Chosen = index =>
+        {
+            if (job.Phase == InstallPhase.Failed && index == 0) ProcessUtil.Open(Moonlight.DownloadPage);
+            else if (job.Phase == InstallPhase.Done && index == 0) _ = AddPcAsync();
+            return Task.CompletedTask;
+        };
+        host.Push(new AppInstallScreen(job));
+        await AppInstalls.RunAsync(host, job, async j =>
+        {
+            bool ok;
+            try { ok = await Task.Run(() => Moonlight.InstallAsync(j)); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { ok = false; }
+            // What counts is whether it's there (one that was installed already is reported as an error).
+            if (Moonlight.Find() != null)
+            {
+                j.EndText = "Next, add the PC you want to play from.";
+                j.EndButtons = new[] { ("\uE710", "Add a PC"), ("\uE73E", "Later") };
+                return InstallPhase.Done;
+            }
+            j.EndText = ok ? "Its installer finished, but Moonlight wasn't found." : "The Windows Package Manager didn't complete the install.";
+            j.EndButtons = new[] { ("\uE774", "Open the download page"), ("\uE711", "Close") };
+            return InstallPhase.Failed;
+        });
+        _moonExe = Moonlight.Find();
+        ShowMoonlight();
+    }
+
+    private async Task AddPcAsync()
+    {
+        var host = _page.Host;
+        int go = await host.AskAsync("Get the other PC ready",
+            "1. On the PC you want to play from, install Sunshine and set its user name and password.\n" +
+            "2. Keep that PC on, on the same network as this device.\n" +
+            "3. Continue here with its name or IP address.", "Continue", "Get Sunshine", "Cancel");
+        if (go == 1) { ProcessUtil.Open("https://github.com/LizardByte/Sunshine/releases/latest"); return; }
+        if (go != 0) return;
+        var typed = await host.PromptAsync("Add a PC", "Its name or IP address, such as 192.168.1.20", "", "Continue");
+        if (typed == null) return;
+        if (Moonlight.CleanPc(typed) is not { } pc)
+        {
+            await host.AskAsync("That doesn't look like a PC's name", "Use its name or IP address, without spaces.", "OK");
+            return;
+        }
+        if (!host.Settings.MoonlightPcs.Contains(pc, StringComparer.OrdinalIgnoreCase))
+        {
+            host.Settings.MoonlightPcs.Add(pc);
+            host.Settings.Save();
+        }
+        ShowMoonlight();
+        await PairAsync(pc);
+    }
+
+    private async Task PairAsync(string pc)
+    {
+        if ((_moonExe ??= Moonlight.Find()) is not { } exe) return;
+        var host = _page.Host;
+        string pin = Moonlight.NewPin();
+        if (await host.AskAsync(Loc.F("Your PIN is {0}", pin),
+                Loc.F("Moonlight opens next and waits. On the other PC, open Sunshine's PIN page and type the PIN there: {0}", Moonlight.PinPage(pc)),
+                "Start pairing", "Later") != 0) return;
+        if (!Moonlight.Pair(exe, pc, pin))
+            host.ShowToast("PC STREAMING", "Moonlight didn't open", "Try it from the Start menu.", "\uE7F4", "info", remember: false);
+    }
+
+    private async Task PlayFromAsync(string pc)
+    {
+        if (_moonBusy || _moonExe is not { } exe) return;
+        var host = _page.Host;
+        _moonBusy = true;
+        try
+        {
+            host.ShowToast("PC STREAMING", pc, "Asking what it can play\u2026", "\uE7F4", "info", remember: false);
+            var apps = await Moonlight.AppsAsync(exe, pc);
+            if (!host.IsTop(_page)) return; // moved on meanwhile
+            if (apps == null)
+            {
+                int choice = await host.AskAsync(Loc.F("{0} didn't answer", pc), "Check that it's on and that Sunshine is running. If this device isn't paired with it yet, pair it now.",
+                    "Pair now", "Stream its desktop", "Remove this PC", "Close");
+                if (choice == 0) await PairAsync(pc);
+                else if (choice == 1) Play("Desktop");
+                else if (choice == 2) Remove();
+                return;
+            }
+            var options = apps.Select(a => (a, "\uE768")).Append(("Pair again", "\uE72E")).Append(("Remove this PC", "\uE74D")).ToArray();
+            int pick = await host.AskWithIconsAsync(pc, "What do you want to play?", options);
+            if (pick < 0) return;
+            if (pick < apps.Count) Play(apps[pick]);
+            else if (pick == apps.Count) await PairAsync(pc);
+            else Remove();
+        }
+        finally { _moonBusy = false; }
+
+        void Play(string app)
+        {
+            if (!Moonlight.Stream(exe, pc, app)) host.ShowToast("PC STREAMING", "Moonlight didn't open", "Try it from the Start menu.", "\uE7F4", "info", remember: false);
+        }
+        void Remove()
+        {
+            host.Settings.MoonlightPcs.RemoveAll(p => p.Equals(pc, StringComparison.OrdinalIgnoreCase));
+            host.Settings.Save();
+            ShowMoonlight();
+        }
     }
 
     public UIElement FirstFocus => _action;
@@ -86,6 +270,7 @@ public sealed class PcStreamingView : Grid
     public async Task RefreshAsync()
     {
         string? found = null;
+        if (Moonlight.Find() is var moon && moon != _moonExe) { _moonExe = moon; ShowMoonlight(); }
         try
         {
             // The Start menu's own list: the id it gives starts the app whatever ASUS names the package.

@@ -56,33 +56,38 @@ public sealed partial class SettingsScreen
         AddRow("Streaming opening animation", StreamingIntro.Styles.FirstOrDefault(c => c.Id == s.StreamingIntro).Name ?? "Surprise me", "\uE714",
             click: () => Pick("Streaming opening animation", StreamingIntro.Styles, id => s.StreamingIntro = id),
             subtitle: "Plays while Netflix, Hulu and the other streaming services open. The music services have their own music ones (None turns those off too)");
-        AddRow("Search Spotify and YouTube Music", OnOff(s.MusicServices), "\uE721", click: () => Toggle(() => s.MusicServices = !s.MusicServices));
-        if (s.MusicServices)
+        AddRow("Picture in Picture for streaming services", OnOff(s.StreamingPip), "\uE8A7", click: () => Toggle(() => s.StreamingPip = !s.StreamingPip),
+            subtitle: "Leave Netflix, Hulu or another video service while it plays and it goes on in a small window, over your games too (borderless or windowed; a game in exclusive full screen covers it)");
+        if (s.StreamingPip)
         {
-            var spotify = new SpotifyClient(s);
-            AddRow("Spotify Client ID", s.SpotifyClientId.Length > 0 ? Mask(s.SpotifyClientId) : "SquareDeck's (built in)", "\uE8D7", click: () => _ = EditSpotifyIdAsync(),
-                subtitle: "Only needed to use a Spotify app of your own; leave it empty to use SquareDeck's");
-            if (spotify.HasClientId)
-                AddRow(spotify.IsSignedIn ? "Signed in to Spotify (sign out)" : "Sign in to Spotify", glyph: "\uE77B", click: () => _ = SpotifySignInAsync(spotify));
-            if (spotify.HasClientId)
-            {
-                AddRow("Play Spotify inside SquareDeck", OnOff(s.SpotifyInLauncher), "\uE7FC", click: () =>
-                {
-                    s.SpotifyInLauncher = !s.SpotifyInLauncher;
-                    if (!s.SpotifyInLauncher) SpotifyPlayer.Stop();
-                    Toggle(() => { });
-                }, subtitle: spotify.NeedsNewSignIn
-                    ? "Sign in to Spotify again first: it needs one more permission"
-                    : "Music plays from the launcher itself, no Spotify app needed (Spotify Premium)");
-                if (SpotifyPlayer.IsRunning)
-                    AddRow("Stop the built-in Spotify player", glyph: "\uE71A", click: () => { SpotifyPlayer.Stop(); Rebuild(); },
-                        subtitle: "SquareDeck stops being a Spotify device until you play something here again");
-            }
-            AddNote("YouTube Music opens inside the launcher; sign in there once to see your playlists. Spotify works with SquareDeck's " +
-                    "built-in app: just sign in. To use an app of your own instead, create one at developer.spotify.com, add the redirect URI " +
-                    SpotifyClient.RedirectUri + ", and enter its Client ID above. Playing from the launcher needs Spotify Premium; " +
-                    "without it, results open in the Spotify app.");
+            AddRow("Picture in Picture corner", StreamingPip.Corners.FirstOrDefault(c => c.Id == s.StreamingPipCorner).Name ?? "Top right", "\uE8A7",
+                click: () => Toggle(() => { s.StreamingPipCorner = StreamingPip.Corners[(Array.FindIndex(StreamingPip.Corners, c => c.Id == s.StreamingPipCorner) + 1) % StreamingPip.Corners.Length].Id; StreamingScreen.Current?.PipPlace(); }));
+            AddRow("Picture in Picture size", StreamingPip.Sizes.FirstOrDefault(c => c.Id == s.StreamingPipSize).Name ?? "Medium", "\uE740",
+                click: () => Toggle(() => { s.StreamingPipSize = StreamingPip.Sizes[(Array.FindIndex(StreamingPip.Sizes, c => c.Id == s.StreamingPipSize) + 1) % StreamingPip.Sizes.Length].Id; StreamingScreen.Current?.PipPlace(); }));
         }
+        var spotify = new SpotifyClient(s);
+        AddRow("Spotify Client ID", s.SpotifyClientId.Length > 0 ? Mask(s.SpotifyClientId) : "SquareDeck's (built in)", "\uE8D7", click: () => _ = EditSpotifyIdAsync(),
+            subtitle: "Only needed to use a Spotify app of your own; leave it empty to use SquareDeck's");
+        if (spotify.HasClientId)
+            AddRow(spotify.IsSignedIn ? "Signed in to Spotify (sign out)" : "Sign in to Spotify", glyph: "\uE77B", click: () => _ = SpotifySignInAsync(spotify));
+        if (spotify.HasClientId)
+        {
+            AddRow("Play Spotify inside SquareDeck", OnOff(s.SpotifyInLauncher), "\uE7FC", click: () =>
+            {
+                s.SpotifyInLauncher = !s.SpotifyInLauncher;
+                if (!s.SpotifyInLauncher) SpotifyPlayer.Stop();
+                Toggle(() => { });
+            }, subtitle: spotify.NeedsNewSignIn
+                ? "Sign in to Spotify again first: it needs one more permission"
+                : "Music plays from the launcher itself, no Spotify app needed (Spotify Premium)");
+            if (SpotifyPlayer.IsRunning)
+                AddRow("Stop the built-in Spotify player", glyph: "\uE71A", click: () => { SpotifyPlayer.Stop(); Rebuild(); },
+                    subtitle: "SquareDeck stops being a Spotify device until you play something here again");
+        }
+        AddNote("Search and play Spotify from its tab on the Multimedia page; YouTube Music is there under Streaming. Spotify works with SquareDeck's " +
+                "built-in app: just sign in. To use an app of your own instead, create one at developer.spotify.com, add the redirect URI " +
+                SpotifyClient.RedirectUri + ", and enter its Client ID above. Playing from the launcher needs Spotify Premium; " +
+                "without it, results open in the Spotify app.");
     }
 
     private void BuildController(Settings s)
@@ -147,12 +152,32 @@ public sealed partial class SettingsScreen
         {
             AddRow("Quick menu side", s.QuickMenuSide == "right" ? "Right" : "Left", "\uE76C", click: () =>
                 Toggle(() => s.QuickMenuSide = s.QuickMenuSide == "right" ? "left" : "right"));
+            AddRow("Opens on", QuickMenuTabs.StartName(s), "\uE8BC", click: () => _ = MenuStartAsync(),
+                subtitle: "Always the same tab, or the one you left it on");
+            AddRow("Tabs", string.Join(", ", QuickMenuTabs.Order(s).Where(k => QuickMenuTabs.Shown(s, k)).Select(k => Loc.T(QuickMenuTabs.Of(k).Name))), "\uE8FD",
+                click: () => Host.Push(new QuickMenuTabsScreen()), subtitle: "Move them around, or take out the ones you don't use");
+            AddRow("Show apps in the quick menu", OnOff(s.QuickMenuApps), "\uE71D", click: () => Toggle(() => s.QuickMenuApps = !s.QuickMenuApps),
+                subtitle: "The four apps you opened last, under Recently Played");
+            AddRow("Pause the game while the quick menu is open", OnOff(s.QuickMenuPause), "\uE769", click: () => Toggle(() => { s.QuickMenuPause = !s.QuickMenuPause; s.QuickMenuPauseSet = true; }),
+                subtitle: "Some games listen to the controller even behind another window. Held still, they can't react to what you press in the menu. Games with anti-cheat aren't paused");
             AddRow("Quick menu takes the controller", OnOff(s.QuickMenuFocus), "\uE7FC", click: () => Toggle(() => s.QuickMenuFocus = !s.QuickMenuFocus),
                 subtitle: "On: the game stops reacting to the controller while the menu is open. Turn it off if a game minimizes or goes black when the menu opens (some older games in exclusive full screen do)");
-            AddRow("Spotify tab in the quick menu", OnOff(s.QuickMenuSpotify), "\uE8D6", click: () => Toggle(() => s.QuickMenuSpotify = !s.QuickMenuSpotify),
-                subtitle: "Your playlists and songs after the Device tab, played by SquareDeck while you play. Needs Spotify Premium");
             AddRow("Open the quick menu now", null, "\uE8A7", click: () => Host.ToggleQuickMenu(), subtitle: "B or the summon buttons close it again");
         }
+
+        AddHeader("Screen recording");
+        string Picked((string Id, string Name)[] choices, string id) => choices.FirstOrDefault(c => c.Id == id).Name ?? choices[0].Name;
+        AddRow("Recording quality", Picked(MainWindow.RecordQualities, s.RecordQuality), "\uE714",
+            click: () => ChooseRecording("quality", "Recording quality", "High and Best record the screen's own resolution at 60 frames a second; Best makes files about twice as big. 1080p at 30 frames makes the smallest ones.", MainWindow.RecordQualities),
+            subtitle: "SquareDeck records the game itself: Record in the in-game menu or the widget. Videos go with your other captures");
+        AddRow("Start and stop with the controller", Picked(MainWindow.RecordCombos, s.RecordCombo), "\uE7FC",
+            click: () => ChooseRecording("combo", "Recording buttons", "Hold them together for half a second over a game to start a recording, and again to stop it.", MainWindow.RecordCombos));
+        AddRow("Start and stop with the keyboard", Picked(MainWindow.RecordKeys, s.RecordKey), "\uE765",
+            click: () => ChooseRecording("key", "Recording shortcut", "Works anywhere in Windows while SquareDeck is open, including inside a game.", MainWindow.RecordKeys));
+        AddRow("Countdown before recording", Picked(MainWindow.RecordCountdowns, s.RecordCountdown.ToString()), "\uE916",
+            click: () => ChooseRecording("countdown", "Countdown before recording", "Time to get ready. Tap the countdown, or press Record again, to call it off.", MainWindow.RecordCountdowns));
+        AddRow("Recording counter", Picked(MainWindow.RecordCounters, s.RecordCounter), "\uE7F4",
+            click: () => ChooseRecording("counter", "Recording counter", "The time, Pause and Stop, shown over the game while it records. It isn't in the video.", MainWindow.RecordCounters));
 
         AddHeader("Xbox Game Bar widget");
         AddRow("Widget connection", OnOff(s.GameBarWidget), "\uE7FC", click: () => Toggle(() =>
@@ -602,5 +627,18 @@ public sealed partial class SettingsScreen
         Build();
         await Host.AskAsync(on ? "SquareDeck is the first widget" : "The first widget is back as it was",
             "Game Bar was closed so it picks this up. Open it again with Win + G or the Xbox button.", "OK");
+    }
+
+    /// <summary>Which tab the in-game menu opens on.</summary>
+    private async Task MenuStartAsync()
+    {
+        var s = Host.Settings;
+        var shown = QuickMenuTabs.Order(s).Where(k => QuickMenuTabs.Shown(s, k)).Select(QuickMenuTabs.Of).ToList();
+        var choices = shown.Select(t => (t.Name, t.Glyph)).Append(("Where you left it", "\uE81C")).ToArray();
+        int pick = await Host.AskWithIconsAsync("The in-game menu opens on", null, choices);
+        if (pick < 0) return;
+        s.QuickMenuStart = pick < shown.Count ? shown[pick].Key : "last";
+        s.Save();
+        Rebuild();
     }
 }

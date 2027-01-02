@@ -129,7 +129,7 @@ public sealed class GameGenieScreen : Screen
         // A long name slides along to show the rest (and back), instead of being cut off.
         var under = new MarqueeText(Ui.Text(_game.Name, 15, "SubtleBrush")) { HorizontalAlignment = HorizontalAlignment.Left };
         _s2Under.Children.Add(under);
-        _s2Under.Children.Add(Ui.Text("Answers by Google Gemini", 12, "SubtleBrush"));
+        _s2Under.Children.Add(Ui.Text(Loc.F("Answers by {0}", GameGenie.Current.Name), 12, "SubtleBrush"));
         _scroll.ScrollChanged += (_, _) => MarkS2();
         BuildS2Nav();
     }
@@ -396,8 +396,7 @@ public sealed class GameGenieScreen : Screen
             _list.Children.Add(line);
         }
 
-        var credit = Ui.Text("Answers are written by Google Gemini from the game's store page and Wikipedia, and can be wrong. " +
-                             "Check anything important against the game itself.", 13, "SubtleBrush");
+        var credit = Ui.Text(Loc.F("Answers are written by {0} from the game's store page and Wikipedia, and can be wrong. Check anything important against the game itself.", GameGenie.Current.Name), 13, "SubtleBrush");
         credit.TextWrapping = TextWrapping.Wrap;
         credit.Margin = new Thickness(6, 18, 6, 12);
         credit.Opacity = 0.8;
@@ -554,7 +553,7 @@ public sealed class GameGenieScreen : Screen
         _list.Children.Add(retry);
         if (keyProblem)
         {
-            var own = Ui.PanelButton("\uE8D7", "Use my own Gemini key");
+            var own = Ui.PanelButton("\uE8D7", "Use my own API key");
             own.HorizontalAlignment = HorizontalAlignment.Left;
             own.Margin = new Thickness(0, 0, 0, 10);
             own.Click += (_, _) => _ = UseOwnKeyAsync();
@@ -563,7 +562,7 @@ public sealed class GameGenieScreen : Screen
         FocusLater(retry);
     }
 
-    // ---------------------------------------------------------------- your own Gemini key (10.7.0)
+    // ---------------------------------------------------------------- your own key
 
     private bool _keyPageOpen;   // Google's key page was opened from here: ask for the key when you come back
     private bool _keyAsking;
@@ -577,25 +576,38 @@ public sealed class GameGenieScreen : Screen
         try
         {
             choice = await Host.AskAsync(Ask.Who + " couldn't answer",
-                message + " You can keep going with a Gemini API key of your own: Google gives one out free with a Google account.", "Not now", "Use my own key");
+                message + " You can keep going with an API key of your own, from Gemini, Claude or ChatGPT.", "Not now", "Use my own key");
         }
         finally { _keyAsking = false; }
         if (choice == 1) await UseOwnKeyAsync();
     }
 
+    private GameGenie.Ai _keyFor = GameGenie.Ais[0];
+
     /// <summary>
-    /// Your own key: Google's page for making one opens in SquareDeck's browser; coming back, the key is asked for (one
-    /// you copied there is offered, without showing it). The key itself is never put on the screen.
+    /// Your own key: first whose. Its page for making one opens in SquareDeck's browser; coming back, the key is asked
+    /// for (one you copied there is offered, without showing it). The key itself is never put on the screen.
     /// </summary>
     private async Task UseOwnKeyAsync()
     {
-        int choice = await Host.AskAsync("Use your own Gemini key",
-            "Google AI Studio opens here. Sign in with your Google account, choose \"Create API key\" and copy the key. Then press Back to return, and SquareDeck asks for it.",
-            "Open Google AI Studio", "I already have a key", "Cancel");
+        var ais = GameGenie.Ais;
+        int which = await Host.AskAsync("Use your own API key", "Whose key do you want to use? Your questions go to that service.",
+            ais.Select(a => a.Name + (GameGenie.OwnKey(a.Id).Length > 0 && a != GameGenie.Current ? "  (" + Loc.T("key saved") + ")" : "")).Append("Cancel").ToArray());
+        if (which < 0 || which >= ais.Length) return;
+        var ai = _keyFor = ais[which];
+        if (GameGenie.OwnKey(ai.Id) is { Length: > 0 } saved && ai != GameGenie.Current)
+        {
+            int use = await Host.AskAsync(ai.Name, "You saved a key for it before.", "Use it", "Enter another", "Cancel");
+            if (use == 0) { await UseKeyAsync(saved); return; }
+            if (use != 1) return;
+        }
+        int choice = await Host.AskAsync(Loc.F("Use your own {0} key", ai.Name),
+            Loc.F("{0} opens here. Sign in, make an API key and copy it. Then press Back to return, and SquareDeck asks for it.", ai.Site) + " " + Loc.T(ai.Cost),
+            Loc.F("Open {0}", ai.Site), "I already have a key", "Cancel");
         if (choice == 0)
         {
             _keyPageOpen = true;
-            Host.Push(StoreWebScreen.Open(new StoreWebScreen.KeyStore("Google AI Studio", GameGenie.KeyPage, "\uE8D7", Hosts: "google.com")));
+            Host.Push(StoreWebScreen.Open(new StoreWebScreen.KeyStore(ai.Site, ai.KeyPage, "\uE8D7", Hosts: ai.Hosts)));
         }
         else if (choice == 1) await EnterOwnKeyAsync();
     }
@@ -613,18 +625,23 @@ public sealed class GameGenieScreen : Screen
         string copied = "";
         try { if (System.Windows.Clipboard.ContainsText()) copied = System.Windows.Clipboard.GetText().Trim(); } catch (Exception) { }
         string? key = null;
-        if (GameGenie.LooksLikeKey(copied))
+        if (GameGenie.KeyKind(copied) == _keyFor)
         {
-            int use = await Host.AskAsync("Use the key you copied?", "There's a Gemini API key on the clipboard (ending in " + copied[^4..] + ").", "Use it", "Type another", "Cancel");
+            int use = await Host.AskAsync("Use the key you copied?", Loc.F("There's a {0} API key on the clipboard (ending in {1}).", _keyFor.Name, copied[^4..]), "Use it", "Type another", "Cancel");
             if (use == 0) key = copied;
             else if (use != 1) return;
         }
         if (key == null)
         {
-            key = (await Host.PromptAsync("Gemini API key", "Paste or type the key from Google AI Studio. It's kept on this device only.", "", "Save"))?.Trim();
+            key = (await Host.PromptAsync(Loc.F("{0} API key", _keyFor.Name), Loc.F("Paste or type the key from {0}. It's kept on this device only.", _keyFor.Site), "", "Save"))?.Trim();
             if (string.IsNullOrEmpty(key)) return;
         }
-        GameGenie.UseOwnKey(key);
+        await UseKeyAsync(key);
+    }
+
+    private async Task UseKeyAsync(string key)
+    {
+        GameGenie.UseOwnKey(_keyFor.Id, key);
         Host.ShowToast("Game Genie", "Your own key is in use", "Change it any time in Settings > Library and stores > Service keys.", "", "success", remember: false);
         if (_sheet == null) await MakeAsync(); // the page that couldn't be made: try it again with the new key
     }

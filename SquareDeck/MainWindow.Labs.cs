@@ -624,6 +624,7 @@ public partial class MainWindow
                 Margin = new Thickness(0, -1, 22, 0)
             };
             tail.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "DialogBrush");
+            tail.RenderTransform = _companionTailShift;
             var bubble = new StackPanel();
             bubble.Children.Add(_companionBubbleText);
             bubble.Children.Add(tail);
@@ -631,7 +632,14 @@ public partial class MainWindow
                 VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 40, 150), Opacity = 0, IsHitTestVisible = false };
             Panel.SetZIndex(_companionBubble, 40);
             _companion.RenderTransform = _companionPos;
-            _companionBubble.RenderTransform = _companionPos;
+            _companionBubble.RenderTransform = new TransformGroup { Children = { _companionPos, _companionBubbleShift } };
+            _companionBubble.SizeChanged += (_, _) => KeepBubbleOnScreen();
+            if (!_companionPosWatched)
+            {
+                _companionPosWatched = true;
+                System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TranslateTransform.XProperty, typeof(TranslateTransform))
+                    .AddValueChanged(_companionPos, (_, _) => KeepBubbleOnScreen());
+            }
             AddOverlay(_companion);
             AddOverlay(_companionBubble);
             _companionDrawn = "";
@@ -675,7 +683,6 @@ public partial class MainWindow
     public void CompanionReact(string action)
     {
         if (_companion == null || _companionSprite == null || _companionAsleep) return;
-        if (CompanionNapBlocks(action)) return; // 9.0.17: napping with the handheld
         _companionAction = action;
         double seconds = CompanionExtraSeconds(action) ?? action switch
         {
@@ -972,11 +979,38 @@ public partial class MainWindow
         return Math.Max(0, (_screens.Count == 0 ? width * 0.72 : width * 0.32) - 140);
     }
 
+    /// <summary>
+    /// How far it can be carried by hand: from one edge of the screen to the other, on every page. (It used to stop where
+    /// it wanders to by itself, which is most of the width on Home but only the right side of other pages.)
+    /// </summary>
+    private (double Left, double Right) CompanionCarryLimits()
+    {
+        double width = RootGrid.ActualWidth > 0 ? RootGrid.ActualWidth : 1280;
+        // The sprite, 72 wide, is in the middle of a 120 wide box that stands 6 from the right edge.
+        const double Edge = 4, FromRight = 6 + (120 - 72) / 2;
+        return (-(width - FromRight - 72 - Edge), FromRight - Edge);
+    }
+
+    private readonly TranslateTransform _companionBubbleShift = new(), _companionTailShift = new();
+    private bool _companionPosWatched;
+
+    /// <summary>Near the left edge the speech bubble moves over so all of its words stay on the screen; its tail still points at the companion.</summary>
+    private void KeepBubbleOnScreen()
+    {
+        if (_companionBubble == null) return;
+        double width = RootGrid.ActualWidth > 0 ? RootGrid.ActualWidth : 1280;
+        double left = width - _companionBubble.Margin.Right - _companionBubble.ActualWidth + _companionPos.X;
+        double shift = Math.Max(0, 8 - left);
+        if (Math.Abs(shift - _companionBubbleShift.X) < 0.1) return;
+        _companionBubbleShift.X = shift;
+        _companionTailShift.X = -shift;
+    }
+
     /// <summary>Somewhere else along the bottom to go to, at least <paramref name="minStep"/> away.</summary>
     private (double From, double To) CompanionRoamTarget(double minStep)
     {
         double from = _companionPos.X, bx = CompanionBase().X, range = CompanionRange();
-        double low = bx - range, high = bx;
+        double low = Math.Min(bx - range, from), high = bx; // carried further left than it goes by itself: it can stay around there
         double to = low + Random.Shared.NextDouble() * (high - low);
         if (Math.Abs(to - from) < minStep) to = from - minStep >= low ? from - minStep : Math.Min(high, from + minStep);
         // Now and then it heads back home to its corner.
@@ -1031,7 +1065,7 @@ public partial class MainWindow
 
     private void CompanionSay(string text)
     {
-        if (_companionBubble == null || _companionBubbleText == null || _companionAsleep || CompanionNapQuiet) return;
+        if (_companionBubble == null || _companionBubbleText == null || _companionAsleep) return;
         var line = new TextBlock();
         line.Inlines.Add(new System.Windows.Documents.Run(CompanionArt.Name + ": ") { FontWeight = FontWeights.Normal });
         line.Inlines.Add(new System.Windows.Documents.Run(text) { FontWeight = FontWeights.Bold });
@@ -1273,7 +1307,6 @@ public partial class MainWindow
             }
         }
         _companionTicks++;
-        if (_companionNap) { CompanionNapTick($"{CompanionArt.SpeciesId}|{CompanionArt.ColorHex}|{Labs.Outfit}"); return; } // 9.0.17
         string mood = Labs.CompanionMood(Playtime, Achievements, _celebratedAt);
         mood = CompanionExtraMood(_companionAction) ?? _companionAction switch
         {

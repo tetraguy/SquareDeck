@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -97,40 +97,52 @@ public sealed class CollectionsScreen : GridScreen
     private async Task OptionsAsync(GameCollection c)
     {
         _focusId = c.Id;
-        var list = Host.Library.Collections;
+        if (!await ManageAsync(Host, c, this)) return;
+        Host.Library.Save();
+        Host.NotifyLibraryChanged();
+        if (ReferenceEquals(Host.TopScreen, this)) Build();
+    }
+
+    /// <summary>
+    /// What can be done with a collection, from its tile on this page or on Home: its name, its games, its picture, its
+    /// place, a copy, or deleting it. False when nothing was chosen. The caller saves and redraws.
+    /// </summary>
+    internal static async Task<bool> ManageAsync(MainWindow host, GameCollection c, CollectionsScreen? page = null)
+    {
+        var list = host.Library.Collections;
         int at = list.IndexOf(c);
         var options = new List<(string Label, string Glyph, Func<Task> Run)>
         {
-            ("Open", "\uE8E5", () => { Host.Push(new CollectionGamesScreen(c)); return Task.CompletedTask; }),
-            ("Add or remove games", "\uE710", () => { Host.Push(new CollectionPickScreen(c)); return Task.CompletedTask; }),
-            ("Play a random game from it", "\uE8B1", () => PlayRandomAsync(Host, c)),
-            ("Rename", "\uE8AC", () => RenameAsync(Host, c)),
-            ("Choose a picture (1:1 image file)", "\uEB9F", () => PictureAsync(c)),
-            ("Use a game's cover from this collection", "\uE7FC", () => CoverAsync(c)),
-            ("Choose an icon", "\uE8F1", () => IconAsync(c)),
+            ("Rename", "\uE8AC", () => RenameAsync(host, c)),
+            ("Add or remove games", "\uE710", () => { host.Push(new CollectionPickScreen(c)); return Task.CompletedTask; }),
+            ("Play a random game from it", "\uE8B1", () => PlayRandomAsync(host, c)),
+            ("Choose a picture (1:1 image file)", "\uEB9F", () => PictureAsync(host, c)),
+            ("Use a game's cover from this collection", "\uE7FC", () => CoverAsync(host, c)),
+            ("Choose an icon", "\uE8F1", () => IconAsync(host, c)),
         };
+        if (page != null) options.Insert(0, ("Open", "\uE8E5", () => { host.Push(new CollectionGamesScreen(c)); return Task.CompletedTask; }));
+        if (!string.IsNullOrEmpty(c.CoverPath))
+            options.Insert(options.Count - 1, ("Use a collage of its games", "\uF0E2", () => { c.CoverPath = null; return Task.CompletedTask; }));
         if (at > 0) options.Add(("Move earlier", "\uE76B", () => { list.RemoveAt(at); list.Insert(at - 1, c); return Task.CompletedTask; }));
         if (at >= 0 && at < list.Count - 1) options.Add(("Move later", "\uE76C", () => { list.RemoveAt(at); list.Insert(at + 1, c); return Task.CompletedTask; }));
         options.Add(("Make a copy", "\uE8C8", () =>
         {
-            var copy = Host.CreateCollection(c.Name + " (2)");
+            var copy = host.CreateCollection(c.Name + " (2)");
             copy.Icon = c.Icon;
             copy.Games.AddRange(c.Games);
-            _focusId = copy.Id;
+            if (page != null) page._focusId = copy.Id;
             return Task.CompletedTask;
         }));
         options.Add(("Delete collection", "\uE74D", async () =>
         {
-            if (await Host.AskAsync("Delete “" + c.Name + "”?", "The games stay in your library; only the collection goes.", "Cancel", "Delete") == 1)
+            if (await host.AskAsync("Delete “" + c.Name + "”?", "The games stay in your library; only the collection goes.", "Cancel", "Delete") == 1)
                 list.Remove(c);
         }));
-        int count = GamesOf(Host, c).Count;
-        int choice = await Host.AskWithIconsAsync(c.Name, count == 1 ? "1 game" : count + " games", options.Select(o => (o.Label, o.Glyph)).ToArray());
-        if (choice < 0) return;
+        int count = GamesOf(host, c).Count;
+        int choice = await host.AskWithIconsAsync(c.Name, count == 1 ? "1 game" : count + " games", options.Select(o => (o.Label, o.Glyph)).ToArray());
+        if (choice < 0) return false;
         await options[choice].Run();
-        Host.Library.Save();
-        Host.NotifyLibraryChanged();
-        if (ReferenceEquals(Host.TopScreen, this)) Build();
+        return true;
     }
 
     internal static async Task PlayRandomAsync(MainWindow host, GameCollection c)
@@ -151,9 +163,9 @@ public sealed class CollectionsScreen : GridScreen
         if (!string.IsNullOrWhiteSpace(name)) c.Name = name.Trim();
     }
 
-    private async Task PictureAsync(GameCollection c)
+    private static async Task PictureAsync(MainWindow host, GameCollection c)
     {
-        var file = await Host.PickFileAsync("Choose a square picture", new[] { ".png", ".jpg", ".jpeg", ".bmp" });
+        var file = await host.PickFileAsync("Choose a square picture", new[] { ".png", ".jpg", ".jpeg", ".bmp" });
         if (file == null) return;
         try
         {
@@ -165,11 +177,11 @@ public sealed class CollectionsScreen : GridScreen
         catch (Exception) { c.CoverPath = file; }
     }
 
-    private async Task CoverAsync(GameCollection c)
+    private static async Task CoverAsync(MainWindow host, GameCollection c)
     {
-        var games = GamesOf(Host, c).Where(g => g.Cover is System.Windows.Media.Imaging.BitmapSource).Take(30).ToList();
-        if (games.Count == 0) { await Host.AskAsync("No covers to use yet", "Add a game with a cover to this collection first.", "OK"); return; }
-        int game = await Host.AskAsync("Use which game's cover?", null, games.Select(g => g.Name).ToArray());
+        var games = GamesOf(host, c).Where(g => g.Cover is System.Windows.Media.Imaging.BitmapSource).Take(30).ToList();
+        if (games.Count == 0) { await host.AskAsync("No covers to use yet", "Add a game with a cover to this collection first.", "OK"); return; }
+        int game = await host.AskAsync("Use which game's cover?", null, games.Select(g => g.Name).ToArray());
         if (game < 0) return;
         try
         {
@@ -180,13 +192,13 @@ public sealed class CollectionsScreen : GridScreen
             using (var stream = File.Create(copy)) encoder.Save(stream);
             c.CoverPath = copy;
         }
-        catch (Exception) { await Host.AskAsync("Couldn't use that cover", "The picture could not be saved.", "OK"); }
+        catch (Exception) { await host.AskAsync("Couldn't use that cover", "The picture could not be saved.", "OK"); }
     }
 
-    private async Task IconAsync(GameCollection c)
+    private static async Task IconAsync(MainWindow host, GameCollection c)
     {
         var icons = LibraryScreen.CollectionIcons;
-        int icon = await Host.AskWithIconsAsync("Icon for " + c.Name, null, icons.Select(i => (i.Name, i.Glyph)).ToArray());
+        int icon = await host.AskWithIconsAsync("Icon for " + c.Name, null, icons.Select(i => (i.Name, i.Glyph)).ToArray());
         if (icon < 0) return;
         c.Icon = icons[icon].Glyph;
         c.CoverPath = null; // the icon (or the games' covers) instead of a picture
@@ -258,44 +270,5 @@ public sealed class CollectionGamesScreen : GridScreen
         Host.Library.Save();
         Host.NotifyLibraryChanged();
         if (ReferenceEquals(Host.TopScreen, this)) Build();
-    }
-}
-
-/// <summary>Every game as a row: A puts it in the collection or takes it out. The ones already in it come first.</summary>
-public sealed class CollectionPickScreen : ListScreen
-{
-    private readonly GameCollection _c;
-    private readonly HashSet<string> _first;
-
-    public CollectionPickScreen(GameCollection c) : base("Games in " + c.Name, "{Select}  Add or remove      {Back}  Done")
-    {
-        _c = c;
-        _first = new HashSet<string>(c.Games); // the order stays put while you tick
-    }
-
-    protected override void Build()
-    {
-        var games = Host.AllGames.Concat(Host.NotInstalledGames).Where(g => g.IsGame).GroupBy(g => g.Key).Select(g => g.First())
-            .OrderBy(g => _first.Contains(g.Key) ? 0 : 1).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        if (games.Count == 0) { AddNote("There are no games in your library yet."); return; }
-        int count = games.Count(g => _c.Games.Contains(g.Key));
-        AddNote(count == 1 ? "1 game in this collection." : count + " games in this collection.");
-        foreach (var game in games)
-        {
-            var g = game;
-            bool inside = _c.Games.Contains(g.Key);
-            AddRow(g.Name, inside ? "In the collection  ✓" : null, inside ? "\uE73E" : "\uE710", click: () =>
-            {
-                if (!_c.Games.Remove(g.Key)) _c.Games.Add(g.Key);
-                Host.Library.Save();
-                Rebuild();
-            }, subtitle: g.IsInstalled ? g.SourceName : "Not installed");
-        }
-    }
-
-    public override void OnClosed()
-    {
-        Host.NotifyLibraryChanged();
-        base.OnClosed();
     }
 }

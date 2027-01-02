@@ -124,9 +124,9 @@ public sealed partial class GameProfileScreen
         var watts = Ui.Text(preset.Watts + " W", 24, "FgBrush", bold: true);
         watts.Margin = new Thickness(0, 1, 0, 0);
 
-        // Five bars, filled up to this preset's place among them.
-        var meter = new UniformGrid { Rows = 1, Columns = 5, Height = 5, Margin = new Thickness(-2, 8, -2, 0) };
-        for (int i = 1; i <= 5; i++)
+        // A bar for each preset, filled up to this preset's place among them.
+        var meter = new UniformGrid { Rows = 1, Columns = preset.Levels, Height = 5, Margin = new Thickness(-2, 8, -2, 0) };
+        for (int i = 1; i <= preset.Levels; i++)
         {
             var bar = new Rectangle { RadiusX = 2.5, RadiusY = 2.5, Margin = new Thickness(2, 0, 2, 0) };
             if (i <= preset.Level) bar.Fill = own;

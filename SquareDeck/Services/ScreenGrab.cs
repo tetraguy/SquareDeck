@@ -36,19 +36,26 @@ public static class ScreenGrab
     /// <summary>Saves a picture as "Game 2026-12-29 22-18-30.png" in the folder. Returns its path.</summary>
     public static string Save(BitmapSource picture, string folder, string game, DateTime when)
     {
-        var bad = Path.GetInvalidFileNameChars();
-        string name = string.Join(" ", new string(game.Select(c => bad.Contains(c) || char.IsControl(c) ? ' ' : c).ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries)).TrimEnd('.');
-        if (name.Length > 80) name = name[..80].Trim();
-        if (name.Length == 0) name = "Screenshot";
         Directory.CreateDirectory(folder);
-        string stem = Path.Combine(folder, $"{name} {when:yyyy-MM-dd HH-mm-ss}"), file = stem + ".png";
-        for (int n = 2; File.Exists(file); n++) file = $"{stem} ({n}).png";
+        string file = FileFor(folder, game, when, ".png");
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(picture));
         // Written under another name first, so a page that's open never shows half a picture.
         string part = file + ".part";
         using (var output = File.Create(part)) encoder.Save(output);
         File.Move(part, file);
+        return file;
+    }
+
+    /// <summary>The path for a capture of a game: named after it and the time, and not taken yet.</summary>
+    public static string FileFor(string folder, string game, DateTime when, string extension)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        string name = string.Join(" ", new string(game.Select(c => bad.Contains(c) || char.IsControl(c) ? ' ' : c).ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries)).TrimEnd('.');
+        if (name.Length > 80) name = name[..80].Trim();
+        if (name.Length == 0) name = extension == ".png" ? "Screenshot" : "Recording";
+        string stem = Path.Combine(folder, $"{name} {when:yyyy-MM-dd HH-mm-ss}"), file = stem + extension;
+        for (int n = 2; File.Exists(file); n++) file = $"{stem} ({n}){extension}";
         return file;
     }
 

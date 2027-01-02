@@ -37,7 +37,7 @@ public sealed partial class OnboardingScreen
         "library" => new[] { "home", "widget", "taskswitcher", "gamebar", "desktop" },
         "ac" when !AllyButtons.IsXboxAlly => new[] { "home", "widget", "gamebar", "taskswitcher", "armourycrate" },
         "ac" or "cc" => new[] { "widget", "home", "gamebar", "commandcenter", "asusmode", "screenshot" },
-        "achold" => new[] { "taskswitcher", "taskmanager", "desktop", "home", "record" },
+        "achold" => new[] { "taskswitcher", "taskmanager", "desktop", "home", "record", "perf" },
         "m1" or "m2" => new[] { "screenshot", "keyboard", "padmouse", "record", "mic", "taskswitcher" },
         _ => new[] { "screenshot", "record", "keyboard", "taskswitcher", "asusmode", "fan", "lights", "padmouse", "mic", "nightlight" } // Mode +
     };
@@ -49,10 +49,11 @@ public sealed partial class OnboardingScreen
             : new() { ["ac"] = "home", ["cc"] = "widget", ["achold"] = "taskswitcher", ["mode-cc"] = "screenshot", ["mode-ac"] = "keyboard", ["mode-achold"] = "desktop" };
 
     private static string FunctionName(string? id) => string.IsNullOrEmpty(id) ? "Nothing"
-        : id == "widget" ? "In-game menu" : AllyButtons.Actions.FirstOrDefault(a => a.Id == id).Name ?? "Nothing";
+        : id == "widget" ? "In-game menu" : AllyButtons.ActionName(id);
 
-    private static string FunctionGlyph(string? id) => id switch
+    private static string FunctionGlyph(string? id) => OpenProgram.Is(id) ? "\uE8A7" : id switch
     {
+        "perf" => "\uE9D9", "program" => "\uE8A7",
         "home" => "\uE80F", "widget" => "\uE8A9", "taskswitcher" or "taskview" => "\uE7C4", "gamebar" or "commandcenter" => "\uE7FC", "armourycrate" => "\uE7F8",
         "keyboard" => "\uE765", "screenshot" => "\uE722", "record" => "\uE714", "mic" => "\uE720", "taskmanager" => "\uE9D9", "nightlight" => "\uE708",
         "desktop" => "\uE7F4", "lights" => "\uE781", "asusmode" => "\uE945", "fan" => "\uE9CA", "padmouse" => "\uE962", "amdoverlay" or "amdmetrics" => "\uE9D9",
@@ -161,6 +162,8 @@ public sealed partial class OnboardingScreen
                 if (pick < 0) return;
                 function = rest[pick];
             }
+            if (await ProgramPickerScreen.FinishAsync(Host, function) is not { } finished) return;
+            function = finished;
             if (id is "m1" or "m2" && function.Length > 0 && !Host.Settings.AllyBackKeys)
             {
                 if (await Host.AskAsync("Use the back buttons?",

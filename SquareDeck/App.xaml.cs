@@ -183,6 +183,7 @@ public partial class App : Application
             RunWidgetUpdate(widgetAt + 1 < e.Args.Length ? e.Args[widgetAt + 1] : null);
             return;
         }
+        SquareDeck.Services.ProcessSpeed.Full(first: true);
         StartRequest = ReadRequest(e.Args);
         // Only one SquareDeck at a time (per Windows user).
         _single = new Mutex(true, @"Local\SquareDeck.SingleInstance", out bool created);
@@ -255,6 +256,7 @@ public partial class App : Application
         MainWindow = window;
         BootShow.Note("launcher made");
         window.Show();
+        BootShow.Note("launcher shown");
         // Minimized straight after showing (WPF refuses to show a maximized window without activating it).
         if (background)
             window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => window.WindowState = WindowState.Minimized));

@@ -226,8 +226,17 @@ public sealed class AvatarScreen : GridScreen
 {
     public AvatarScreen() : base("Profile picture")
     {
-        // Your own first: a picture from this PC, or your Steam avatar.
+        // Your own first: a picture from this PC, your Windows account's (when it has one), or your Steam avatar.
         AddTile(GlyphBox(104, 104, "\uE8B9"), "Choose image…", 104, Browse);
+        if (WindowsPicture.Find() is string windows && ImageLoader.FromFile(windows, 240) is { } account)
+        {
+            var face = new System.Windows.Shapes.Ellipse
+            {
+                Width = 104, Height = 104,
+                Fill = new System.Windows.Media.ImageBrush(account) { Stretch = System.Windows.Media.Stretch.UniformToFill }
+            };
+            AddTile(face, "Windows picture", 104, () => Import(windows));
+        }
         if (MainWindow.FindSteamAvatarFile() is string steam && ImageLoader.FromFile(steam, 240) is { } picture)
         {
             var face = new System.Windows.Shapes.Ellipse

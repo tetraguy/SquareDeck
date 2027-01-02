@@ -28,7 +28,15 @@ public partial class MainWindow
         var now = DateTime.UtcNow;
         var gap = now - _lastBeat;
         _lastBeat = now;
-        if (gap > TimeSpan.FromSeconds(25)) OnWoke();
+        if (gap <= TimeSpan.FromSeconds(25)) return;
+        // Starting up with the device still busy can take that long by itself. Nobody slept then.
+        try
+        {
+            using var me = System.Diagnostics.Process.GetCurrentProcess();
+            if (_boot != null || !IsLoaded || DateTime.Now - me.StartTime < TimeSpan.FromSeconds(90)) return;
+        }
+        catch (Exception) { }
+        OnWoke();
     }
 
     private bool WokeWithin(double seconds)

@@ -94,6 +94,8 @@ public static class ProfileShare
         p.CpuCores = Between(p.CpuCores, 25, 100);
         if (p.LightPercent is int light) p.LightPercent = Math.Clamp(light, 0, 100);
         if (p.Vibration is int shake) p.Vibration = Math.Clamp(shake, 0, 100);
+        if (p.StartWith is not (null or "steam" or "exe")) p.StartWith = null;
+        if (p.SpotifyUri is { } music && music != "squaredeck:liked" && !music.StartsWith("spotify:", StringComparison.Ordinal)) p.SpotifyUri = p.SpotifyName = null;
         if (p.FrameGenMode != null && FrameGen.Modes.All(m => m.Id != p.FrameGenMode)) p.FrameGenMode = null;
 
         if (p.PowerPlanId != null)

@@ -801,8 +801,11 @@ public sealed partial class SettingsScreen
             "\uE823", click: ClockOptions);
         AddRow("Show battery percentage", OnOff(s.ShowBatteryPercent), "\uE83F", click: () =>
             Toggle(() => s.ShowBatteryPercent = !s.ShowBatteryPercent));
+        AddRow("Battery icon", BatteryFace.Styles.FirstOrDefault(b => b.Id == s.BatteryIcon).Name ?? "Classic", "\uEBA7",
+            click: () => Preview("Battery icon", "How the battery looks in the top bar. Each is shown at 80%, at 15% and while charging.", BatteryFace.Styles, () => s.BatteryIcon, BatteryFace.Sample, id => s.BatteryIcon = id),
+            subtitle: "Shown on devices with a battery");
         AddRow("Headphone battery", OnOff(s.ShowHeadphoneBattery), "\uE7F6", click: () =>
-            Toggle(() => s.ShowHeadphoneBattery = !s.ShowHeadphoneBattery), subtitle: "Beside the Bluetooth icon, when Bluetooth headphones are connected");
+            Toggle(() => s.ShowHeadphoneBattery = !s.ShowHeadphoneBattery), subtitle: "Beside the device's own battery, here and in the in-game menu, when Bluetooth headphones or earbuds are connected");
 
         AddHeader("Display");
         var displays = Monitors.List();
@@ -880,7 +883,7 @@ public sealed partial class SettingsScreen
             subtitle: "Square, tall grid, or rectangle (header capsule)");
         AddRow("Game art size", s.TileSize == "custom" ? $"Custom ({Math.Clamp(s.TileSizeCustom, 60, 150)}%)" : UiStyles.TileSizes.FirstOrDefault(x => x.Id == s.TileSize).Name ?? "Default", "\uE740",
             click: () => Preview("Game art size", "How big the game art is on Home, in every Home UI layout. Choose one to use it; Custom lets you set your own with a slider.", UiStyles.TileSizes,
-                () => s.TileSize, id => PreviewPickerScreen.Art(s.TileArt == "style" ? "square" : s.TileArt, id), id =>
+                () => s.TileSize, id => PreviewPickerScreen.Art(ArtSamples.ShapeNow, id, s.TileSizeCustom), id =>
                 {
                     s.TileSize = id;
                     if (id == "custom") Dispatcher.BeginInvoke(new Action(ChooseCustomArtSize)); // 9.1.1: once the choice is in use

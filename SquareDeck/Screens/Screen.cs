@@ -587,6 +587,40 @@ public abstract class Screen : UserControl
         }
     }
 
+    /// <summary>
+    /// A game's logo in the title bar, in place of its name and icon. They're held back for a moment while it's looked
+    /// for, so they don't flash up first; without a logo (or if it takes long) they show as usual.
+    /// </summary>
+    protected async Task ShowTitleLogoAsync(Task<System.Windows.Media.ImageSource?> finding, string name)
+    {
+        if (_header is not { Children.Count: > 0 } header || header.Children[^1] is not FrameworkElement words) return;
+        words.Opacity = 0;
+        System.Windows.Media.ImageSource? logo = null;
+        try
+        {
+            if (await Task.WhenAny(finding, Task.Delay(900)) != finding) words.Opacity = 1;
+            logo = await finding;
+        }
+        catch (Exception) { }
+        words.Opacity = 1;
+        if (logo == null || _header != header || !header.Children.Contains(words)) return;
+        var picture = new Image
+        {
+            Source = logo, MaxHeight = 72, MaxWidth = 460, Stretch = System.Windows.Media.Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+            // Logos are mostly drawn for dark backgrounds: a tighter, darker edge holds them off a light one.
+            Effect = Theme.CurrentIsDark
+                ? new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 12, ShadowDepth = 0, Opacity = 0.6 }
+                : new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 0, Opacity = 0.95, Color = System.Windows.Media.Color.FromRgb(0x14, 0x14, 0x18) }
+        };
+        System.Windows.Media.RenderOptions.SetBitmapScalingMode(picture, System.Windows.Media.BitmapScalingMode.HighQuality);
+        System.Windows.Automation.AutomationProperties.SetName(picture, name);
+        words.Visibility = Visibility.Collapsed;
+        header.Children.Add(picture);
+        var m = header.Margin;
+        header.Margin = new Thickness(m.Left, 16, m.Right, m.Bottom); // the title bar is 104 high: the logo sits in the middle of it
+    }
+
     /// <summary>"Settings" as "S E T T I N G S": the thin, widely spaced capitals some looks title their pages with.</summary>
     private static string Spaced(string title) => string.Join("\u2009", title.ToUpperInvariant().ToCharArray());
 

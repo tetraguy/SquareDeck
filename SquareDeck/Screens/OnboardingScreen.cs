@@ -775,11 +775,39 @@ public sealed partial class OnboardingScreen : Screen
                 Labs.Set(StyleLights.Lab, id == "style");
                 if (id != "style") s.AllyLights = id;
                 else if (s.AllyLights.Length == 0) s.AllyLights = "accent";
+                if (id != "off") AllyControl.WakeLights(s);
                 AllyControl.ApplyLights(force: true);
             }, "lights"));
             body.Children.Add(Note(AllyHid.ZoneCount == 8
                 ? "“Match the UI style” plays an effect chosen for each style, in its colors, drawn LED by LED for this Ally's eight light zones. More than 150 effects are in Settings."
                 : "“Match the UI style” plays an effect chosen for each style, in its colors, made for this Ally's four light zones. More than 150 effects are in Settings."));
+
+            // Optional: any effect from the full list (shown on the lights as you choose), and how bright.
+            string effect = StyleLights.On ? "Match the UI style" : AllyControl.LightModes.FirstOrDefault(m => m.Id == s.AllyLights).Name ?? "Choose";
+            var pickers = Wrap();
+            pickers.Children.Add(Action("\uE790", "Pick an effect", "Optional. Ambilight, breathing, rainbow and many more: each one plays on the lights as you choose it.", effect, lights == "other", PickLightEffectAsync));
+            body.Children.Add(pickers);
+            if (s.AllyLights != "off" || StyleLights.On)
+            {
+                body.Children.Add(Section("How bright the lights are"));
+                var levels = AllyControl.Brightness.Select(b => (b.ToString(), b + "%")).Append(("screen", "Same as the screen")).ToArray();
+                body.Children.Add(Choices(levels, s.AllyLightSyncScreen ? "screen" : AllyControl.BrightnessPercent(s).ToString(), id =>
+                {
+                    s.AllyLightSyncScreen = id == "screen";
+                    if (id == "screen") Brightness.Prefetch(); else s.AllyLightPercent = int.Parse(id);
+                    AllyControl.ApplyLights(force: true);
+                }, "lightlevel"));
+            }
+            if (AllyControl.HasXboxLight)
+            {
+                body.Children.Add(Section("The light in the Xbox button"));
+                body.Children.Add(Choices(new[] { ("on", "On"), ("off", "Off"), ("", "Leave as it is") }, s.AllyXboxLight, id =>
+                {
+                    s.AllyXboxLight = id;
+                    if (id == "on") AllyControl.WakeLights(s);
+                    AllyControl.ApplyXboxLight(force: true);
+                }, "xboxlight"));
+            }
         }
 
         var cards = Wrap();
@@ -792,6 +820,23 @@ public sealed partial class OnboardingScreen : Screen
             }));
         body.Children.Add(cards);
         return page;
+    }
+
+    /// <summary>The full list of light effects; each choice is saved and shown on the lights straight away, B closes it.</summary>
+    private async Task PickLightEffectAsync()
+    {
+        var s = Host.Settings;
+        var modes = AllyControl.LightModes;
+        await LightEffectPicker.AskAsync(this, "Light effect", null, LightEffectPicker.AllEffects(), Array.FindIndex(modes, m => m.Id == s.AllyLights), AllyControl.FxInputs(s), async choice =>
+        {
+            if (choice < 0 || choice >= modes.Length) return;
+            Labs.Set(StyleLights.Lab, false); // an effect of your own, not the UI style's
+            s.AllyLights = modes[choice].Id;
+            if (s.AllyLights is not ("" or "off")) AllyControl.WakeLights(s);
+            s.Save();
+            if (!await AllyControl.ApplyLightsAsync(force: true))
+                Host.ShowToast("ROG ALLY", "Couldn't reach the lights", "SquareDeck will keep trying. Armoury Crate SE may be holding them.", "\uE781", "info");
+        });
     }
 
     // ================================================================ you

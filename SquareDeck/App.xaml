@@ -284,9 +284,9 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid>
-                            <sd:NineSlice Source="{DynamicResource SkinButton}" Slice="{DynamicResource SkinButtonSlice}"
+                            <sd:NineSlice x:Name="Face" Plain="22" Source="{DynamicResource SkinButton}" Slice="{DynamicResource SkinButtonSlice}"
                                           Scale="{DynamicResource SkinScale}" Pixel="{DynamicResource SkinPixel}"/>
-                            <Border x:Name="B" Background="{DynamicResource SkinButtonFill}" CornerRadius="22"
+                            <Border x:Name="B" Background="{DynamicResource SkinButtonFill}" CornerRadius="{Binding Corner, ElementName=Face}"
                                     BorderThickness="3" BorderBrush="Transparent" Padding="24,8">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
@@ -344,11 +344,11 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Ring" CornerRadius="20" BorderThickness="2" BorderBrush="Transparent" Padding="1">
+                        <Border x:Name="Ring" CornerRadius="{Binding Outer, ElementName=Face}" BorderThickness="2" BorderBrush="Transparent" Padding="1">
                             <Grid>
-                                <sd:NineSlice Source="{DynamicResource SkinButton}" Slice="{DynamicResource SkinButtonSlice}"
+                                <sd:NineSlice x:Name="Face" Plain="17" Source="{DynamicResource SkinButton}" Slice="{DynamicResource SkinButtonSlice}"
                                               Scale="{DynamicResource SkinScale}" Pixel="{DynamicResource SkinPixel}"/>
-                                <Border x:Name="B" Background="{DynamicResource SkinButtonFill}" CornerRadius="17" Padding="{TemplateBinding Padding}"
+                                <Border x:Name="B" Background="{DynamicResource SkinButtonFill}" CornerRadius="{Binding Corner, ElementName=Face}" Padding="{TemplateBinding Padding}"
                                         BorderBrush="{DynamicResource PanelStroke}" BorderThickness="{DynamicResource PanelStrokeThickness}">
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
@@ -391,9 +391,9 @@
                     <ControlTemplate TargetType="Button">
                         <!-- Padding comes from the button, so round icon buttons (Padding 0) have room for their icon -->
                         <Grid>
-                            <sd:NineSlice Source="{DynamicResource SkinButton}" Slice="{DynamicResource SkinButtonSlice}"
+                            <sd:NineSlice x:Name="Face" Plain="24" Source="{DynamicResource SkinButton}" Slice="{DynamicResource SkinButtonSlice}"
                                           Scale="{DynamicResource SkinScale}" Pixel="{DynamicResource SkinPixel}"/>
-                            <Border x:Name="B" Background="{DynamicResource SkinButtonFill}" CornerRadius="24" BorderThickness="3"
+                            <Border x:Name="B" Background="{DynamicResource SkinButtonFill}" CornerRadius="{Binding Corner, ElementName=Face}" BorderThickness="3"
                                     BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
@@ -430,9 +430,9 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid>
-                            <sd:NineSlice Source="{DynamicResource SkinPanel}" Slice="{DynamicResource SkinPanelSlice}"
+                            <sd:NineSlice x:Name="Face" Plain="{DynamicResource RowCorner}" Source="{DynamicResource SkinPanel}" Slice="{DynamicResource SkinPanelSlice}"
                                           Scale="{DynamicResource SkinScale}" Pixel="{DynamicResource SkinPixel}"/>
-                            <Border x:Name="B" Background="{DynamicResource SkinRowFill}" CornerRadius="{DynamicResource RowCorner}"
+                            <Border x:Name="B" Background="{DynamicResource SkinRowFill}" CornerRadius="{Binding Corner, ElementName=Face}"
                                     BorderThickness="3" BorderBrush="{DynamicResource PanelStroke}" Padding="16,11">
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                   VerticalAlignment="Center"/>

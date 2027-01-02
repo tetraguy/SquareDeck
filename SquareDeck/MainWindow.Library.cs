@@ -374,6 +374,7 @@ public partial class MainWindow
             {
                 _continueTile.Cover = target.Cover;
                 _continueTile.ContinueHasHero = false;
+                _continueTile.ContinueHasCapsule = false;
                 _continueTile.ContinueHeroTried = false;
             }
             if (!_continueTile.ContinueHasHero && !_continueTile.ContinueHeroTried && !_continueTile.Parked && !_lean) _ = LoadContinueArtAsync(_continueTile);
@@ -442,13 +443,23 @@ public partial class MainWindow
         tile.ContinueArtLoading = true;
         try
         {
-            var art = await Task.Run(async () =>
+            // The game's header capsule, which has its logo in it; the hero art (with the logo over it) when there's none.
+            var (art, capsule) = await Task.Run(async () =>
             {
                 using var client = new SteamGridDbClient(Settings.SteamGridDbApiKey);
+                string? header = null;
+                try { header = await client.GetHeaderAsync(target, CancellationToken.None); } catch (Exception) { }
+                if (header != null && ImageLoader.FromFile(header, 920) is { } picture) return (picture, true);
                 var path = await client.GetHeroAsync(target, CancellationToken.None);
-                return path == null ? null : ImageLoader.FromFile(path, 1280);
+                return (path == null ? null : ImageLoader.FromFile(path, 1280), false);
             });
-            if (art != null) { tile.Cover = art; tile.ContinueHasHero = true; }
+            if (art != null)
+            {
+                tile.Cover = art;
+                tile.ContinueHasHero = true;
+                tile.ContinueHasCapsule = capsule;
+                if (capsule) tile.ContinueLogo = null;
+            }
             else if (tile.Cover == null) tile.Cover = target.Cover;
         }
         catch (Exception)

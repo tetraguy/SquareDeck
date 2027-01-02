@@ -799,6 +799,11 @@ public sealed class LeaderboardScreen : ListScreen
 
     public override void OnClosed() => _cts.Cancel();
 
+    private static async Task PhotoAsync(Image view, string address)
+    {
+        try { view.Source = await Task.Run(() => ImageLoader.FromUrlAsync(address, 96)); } catch (Exception) { }
+    }
+
     private async Task LoadAsync()
     {
         (_players, _error) = await Labs.LeaderboardAsync(Host.Settings.SteamWebApiKey, _cts.Token);
@@ -816,7 +821,9 @@ public sealed class LeaderboardScreen : ListScreen
         {
             var shared = p.IsYou ? new List<string>() : p.Games.Select(g => g.Game).Where(mine.Contains).ToList();
             string top = p.Games.Count > 0 ? "Mostly " + p.Games[0].Game : "Nothing lately";
-            var row = AddRow($"{rank++}.  {p.Name}{(p.IsYou ? "  (you)" : "")}", Labs.Hours(p.Hours), p.IsYou ? "\uE77B" : "\uE716",
+            Image? photo = p.Picture.Length > 0 ? new Image() : null;
+            if (photo != null) _ = PhotoAsync(photo, p.Picture);
+            var row = AddRow($"{rank++}.  {p.Name}{(p.IsYou ? "  (you)" : "")}", Labs.Hours(p.Hours), photo != null ? null : p.IsYou ? "\uE77B" : "\uE716", photo,
                 subtitle: shared.Count > 0 ? top + "  ·  Both playing " + string.Join(", ", shared.Take(3)) : top);
             if (p.IsYou) row.FontWeight = FontWeights.Bold;
         }
@@ -1632,7 +1639,7 @@ public sealed class CoverLabsScreen : ListScreen
                 AddRow("Duotone colors", CoverEffects.DuotonePalettes.FirstOrDefault(x => x.Id == palette).Name ?? "Highlight color", "\uE790",
                     click: () => Pick("covereffect.duotone", CoverEffects.DuotonePalettes.Select(x => (x.Id, x.Name)).ToArray()));
             }
-            AddNote("Applies to the covers on Home. Covers change over a moment as each one is redrawn. Turn it off in Settings > Home screen to go back to sharp covers.");
+            AddNote("Applies to the covers on Home and in the game library. Covers change over a moment as each one is redrawn. Turn it off in Settings > Home screen to go back to sharp covers.");
             return;
         }
         string dark = Labs.Get("coverdim.dark", "40"), soft = Labs.Get("coverdim.soft", "0");
@@ -1642,7 +1649,7 @@ public sealed class CoverLabsScreen : ListScreen
         AddRow("Contrast", soft switch { "0" => "Unchanged", "15" => "A little softer", "30" => "Softer", "45" => "Much softer", _ => soft + "%" }, "\uE793",
             click: () => Pick("coverdim.soft", new[] { ("0", "Unchanged"), ("15", "A little softer"), ("30", "Softer"), ("45", "Much softer") }),
             subtitle: "Lower contrast makes the other covers recede further");
-        AddNote("The highlighted cover is always shown as it is.");
+        AddNote("Only for the covers on Home, in Favorites and in Apps. The highlighted cover is always shown as it is.");
     }
 
     /// <summary>A cover from the library, before and after, so the effect can be seen without leaving the page.</summary>

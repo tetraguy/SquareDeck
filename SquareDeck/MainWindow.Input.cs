@@ -73,8 +73,23 @@ public partial class MainWindow
         Handle(action.Value);
     }
 
+    /// <summary>When SquareDeck itself last heard the controller do something (a web page's own reading is only used when it doesn't).</summary>
+    public DateTime PadHeardAt { get; private set; }
+
+    /// <summary>SquareDeck, or a web page inside it, is what's in front (never while a game or the in-game menu is).</summary>
+    public bool PageMayDrive => _quickMenu is not { IsOpen: true } && (IsActive || WindowActivator.IsInFront(this) || WindowActivator.PageInFront());
+
+    /// <summary>A button a web page heard, which SquareDeck didn't: handled as if it had.</summary>
+    public void HandlePagePress(NavAction action)
+    {
+        if (!PageMayDrive) return;
+        Hints.SetKeyboard(false);
+        Handle(action);
+    }
+
     private void PollGamepad()
     {
+        PollRecordCombo(inFront: IsActive || WindowActivator.IsInFront(this));
         if (PollQuickMenu()) return; // 9.0.21: the in-game quick menu has the controller while it's open
         // A cloud game is in front: the controller belongs to the page, except the hold-to-exit combo.
         // A web page (streaming, browser, cloud) is its own window inside ours: while it has the keyboard focus WPF can
@@ -117,7 +132,9 @@ public partial class MainWindow
             _gamepad.Reset();
             return;
         }
-        foreach (var action in _gamepad.Poll())
+        var pressed = _gamepad.Poll();
+        if (pressed.Any() || _gamepad.RightStickX != 0 || _gamepad.RightStickY != 0 || _gamepad.RightStickPressed || _gamepad.GetRaw().Buttons != 0) PadHeardAt = DateTime.UtcNow;
+        foreach (var action in pressed)
         {
             Hints.SetKeyboard(false); // back to controller buttons in the hints
             Handle(action);
@@ -128,6 +145,7 @@ public partial class MainWindow
 
     private void Handle(NavAction action)
     {
+        if (_exiting || _exitShowing) return; // a closing animation is playing
         if (_powerLeaving)
         {
             // Restarting, shutting down or locking. A button pressed with SquareDeck in front after a lock: it's unlocked.
@@ -606,7 +624,8 @@ public partial class MainWindow
                 if (selected != null) _ = ActivateAsync(selected);
                 break;
             case NavAction.X:
-                if (selected?.Actual is { IsGame: true } game) Push(new DetailsScreen(game));
+                if (selected is { IsCollectionTile: true, LaunchId.Length: > 0 }) _ = ManageCollectionTileAsync(selected);
+                else if (selected?.Actual is { IsGame: true } game) Push(new DetailsScreen(game));
                 break;
             case NavAction.Y:
                 if (selected != null) _ = OpenOptionsAsync(selected);
@@ -977,7 +996,11 @@ public partial class MainWindow
         // If we are standing in for the desktop, bring the real one up before leaving.
         if (Startup.ReplacesDesktop && !Startup.DesktopIsRunning) await Startup.StartDesktopAsync();
 
-        if (Settings.ExitAnimation && !Theme.ReduceMotion) await PlayExitAnimationAsync();
+        if (Settings.ExitAnimation && !Theme.ReduceMotion)
+        {
+            // Whatever goes wrong with the picture, SquareDeck still closes.
+            try { await PlayExitAnimationAsync(); } catch (Exception ex) { CrashLog.Write("Closing animation", ex); }
+        }
         Close();
     }
 

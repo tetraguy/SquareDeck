@@ -4434,7 +4434,7 @@ public sealed partial class LibraryScreen : Screen
             {
                 if (!t.Bound)
                 {
-                    t.Cover.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding(nameof(Game.Cover)) { Source = t.Game });
+                    t.Cover.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding(nameof(Game.ShownCover)) { Source = t.Game, Mode = System.Windows.Data.BindingMode.OneWay });
                     t.Bound = true;
                 }
                 if (t.Game.Cover == null && t.Game.IsSteam) missing.Add(t.Game);
@@ -4486,7 +4486,9 @@ public sealed partial class LibraryScreen : Screen
             }
             if (known != null && !cts.IsCancellationRequested)
             {
-                job.Picture.Source = known;
+                if (!header && Game.CoverEffect != null)
+                    job.Picture.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding(nameof(Game.ShownPortrait)) { Source = actual, Mode = System.Windows.Data.BindingMode.OneWay });
+                else job.Picture.Source = known;
                 job.Shown();
             }
         });

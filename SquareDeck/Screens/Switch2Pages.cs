@@ -190,6 +190,7 @@ public static class Switch2Pages
 
         var grid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
         ShellPages.AddOrUpdate(left, page);
+        MakeRoomForHighlight(page);
         switch (place)
         {
             case "top" or "bottom" when across:
@@ -235,6 +236,23 @@ public static class Switch2Pages
         }
         UiLayoutPages.Dress(grid, left, divider, page);
         return grid;
+    }
+
+    /// <summary>
+    /// A scrolling page cuts off what reaches past its edge, and a highlighted row's rim and glow reach past the row's
+    /// left end. The scrolling area starts a little further left and what's in it moves right by as much, so everything
+    /// stays where it was with room for the highlight.
+    /// </summary>
+    private static void MakeRoomForHighlight(UIElement page)
+    {
+        const double room = 16; // the divider beside the page leaves 18
+        if (page is not ScrollViewer { Content: FrameworkElement inside } scroll) return;
+        double more = room - inside.Margin.Left;
+        if (more <= 0) return;
+        var m = inside.Margin;
+        inside.Margin = new Thickness(m.Left + more, m.Top, m.Right, m.Bottom);
+        var s = scroll.Margin;
+        scroll.Margin = new Thickness(s.Left - more, s.Top, s.Right, s.Bottom);
     }
 
     /// <summary>Marks a page's sections (Shell) for the controller handling in MainWindow (9.1.3).</summary>

@@ -94,13 +94,13 @@ public sealed partial class LayoutLibraryScreen
             if (item.UsesIcon)
             {
                 var icon = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(7) };
-                icon.SetBinding(Image.SourceProperty, From(nameof(Game.Cover)));
+                icon.SetBinding(Image.SourceProperty, From(nameof(Game.ShownCover)));
                 picture.Children.Add(icon);
             }
             else
             {
                 var cover = new ImageBrush { Stretch = Stretch.UniformToFill };
-                BindingOperations.SetBinding(cover, ImageBrush.ImageSourceProperty, From(nameof(Game.Cover)));
+                BindingOperations.SetBinding(cover, ImageBrush.ImageSourceProperty, From(nameof(Game.ShownCover)));
                 picture.Children.Add(new Border { CornerRadius = new CornerRadius(4), Background = cover });
             }
             DockPanel.SetDock(picture, Dock.Left);

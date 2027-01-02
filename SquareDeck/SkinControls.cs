@@ -14,11 +14,11 @@ namespace SquareDeck;
 public sealed class NineSlice : FrameworkElement
 {
     public static readonly DependencyProperty SourceProperty = DependencyProperty.Register(nameof(Source), typeof(ImageSource), typeof(NineSlice),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => ((NineSlice)d).UpdateVisibility()));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => { ((NineSlice)d).UpdateVisibility(); ((NineSlice)d).UpdateCorner(); }));
     public static readonly DependencyProperty SliceProperty = DependencyProperty.Register(nameof(Slice), typeof(Thickness), typeof(NineSlice),
-        new FrameworkPropertyMetadata(new Thickness(0), FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(new Thickness(0), FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => ((NineSlice)d).UpdateCorner()));
     public static readonly DependencyProperty ScaleProperty = DependencyProperty.Register(nameof(Scale), typeof(double), typeof(NineSlice),
-        new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => ((NineSlice)d).UpdateCorner()));
     public static readonly DependencyProperty PixelProperty = DependencyProperty.Register(nameof(Pixel), typeof(bool), typeof(NineSlice),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender,
             (d, e) => RenderOptions.SetBitmapScalingMode(d, (bool)e.NewValue ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality)));
@@ -27,6 +27,88 @@ public sealed class NineSlice : FrameworkElement
     public Thickness Slice { get => (Thickness)GetValue(SliceProperty); set => SetValue(SliceProperty, value); }
     public double Scale { get => (double)GetValue(ScaleProperty); set => SetValue(ScaleProperty, value); }
     public bool Pixel { get => (bool)GetValue(PixelProperty); set => SetValue(PixelProperty, value); }
+
+    /// <summary>The corners a button has in styles without a picture for it.</summary>
+    public static readonly DependencyProperty PlainProperty = DependencyProperty.Register(nameof(Plain), typeof(CornerRadius), typeof(NineSlice),
+        new FrameworkPropertyMetadata(new CornerRadius(0), (d, _) => ((NineSlice)d).UpdateCorner()));
+    private static readonly DependencyPropertyKey CornerKey = DependencyProperty.RegisterReadOnly(nameof(Corner), typeof(CornerRadius), typeof(NineSlice),
+        new FrameworkPropertyMetadata(new CornerRadius(0)));
+    private static readonly DependencyPropertyKey OuterKey = DependencyProperty.RegisterReadOnly(nameof(Outer), typeof(CornerRadius), typeof(NineSlice),
+        new FrameworkPropertyMetadata(new CornerRadius(3)));
+    public static readonly DependencyProperty CornerProperty = CornerKey.DependencyProperty;
+    public static readonly DependencyProperty OuterProperty = OuterKey.DependencyProperty;
+
+    public CornerRadius Plain { get => (CornerRadius)GetValue(PlainProperty); set => SetValue(PlainProperty, value); }
+    /// <summary>The corners for a highlight drawn along the button's edge: as rounded as its picture, or Plain without one.</summary>
+    public CornerRadius Corner => (CornerRadius)GetValue(CornerProperty);
+    /// <summary>The same for a highlight that runs 3 outside the button.</summary>
+    public CornerRadius Outer => (CornerRadius)GetValue(OuterProperty);
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        UpdateCorner();
+    }
+
+    private void UpdateCorner()
+    {
+        CornerRadius corner = Plain, outer = new(corner.TopLeft + 3, corner.TopRight + 3, corner.BottomRight + 3, corner.BottomLeft + 3);
+        if (Source is BitmapSource picture && ActualWidth > 0 && ActualHeight > 0)
+        {
+            // As Draw sizes them: the picture's corners at its scale, smaller when the button is too small for its border.
+            var s = Slice;
+            double k = Math.Max(0.01, Scale);
+            double fit = Math.Min(1, Math.Min(ActualWidth / Math.Max(1, (s.Left + s.Right) * k), ActualHeight / Math.Max(1, (s.Top + s.Bottom) * k)));
+            double r = Math.Min(RoundnessOf(picture) * k * fit, Math.Min(ActualWidth, ActualHeight) / 2);
+            // A border's corner is measured along the middle of its line.
+            corner = new CornerRadius(r < 1 ? 0 : Math.Max(0, r - 1.5));
+            outer = new CornerRadius(r < 1 ? 0 : r + 2);
+        }
+        if (Corner != corner) SetValue(CornerKey, corner);
+        if (Outer != outer) SetValue(OuterKey, outer);
+    }
+
+    private static readonly ConditionalWeakTable<BitmapSource, object> Roundness = new();
+
+    /// <summary>
+    /// How rounded a picture's corners are, in its own pixels: measured from what's missing of its top left corner (a
+    /// rounded corner leaves out a little over a fifth of the square it sits in).
+    /// </summary>
+    private static double RoundnessOf(BitmapSource picture) => (double)Roundness.GetValue(picture, p => Measure(p));
+
+    private static object Measure(BitmapSource picture)
+    {
+        try
+        {
+            var bmp = picture.Format == PixelFormats.Bgra32 ? picture : new FormatConvertedBitmap(picture, PixelFormats.Bgra32, null, 0);
+            int w = bmp.PixelWidth, h = bmp.PixelHeight, mx = w / 2, my = h / 2;
+            if (mx < 1 || my < 1) return 0.0;
+            var px = new byte[w * h * 4];
+            bmp.CopyPixels(px, w * 4, 0);
+            double A(int x, int y) => px[(y * w + x) * 4 + 3];
+            // What counts as solid here: the strongest part of the middle line's left half (a button can be see-through).
+            double solid = 0;
+            for (int x = 0; x < mx; x++) solid = Math.Max(solid, A(x, my));
+            if (solid < 8) return 0.0;
+            // How much is empty before the button starts, along a line; the edge's own pixel counts for the part it lacks.
+            double Lead(Func<int, double> at, int length)
+            {
+                double before = 0;
+                for (int i = 0; i < length; i++)
+                {
+                    double a = Math.Min(1, at(i) / solid);
+                    before += 1 - a;
+                    if (a >= 0.5) break;
+                }
+                return before;
+            }
+            double left = Lead(x => A(x, my), mx), top = Lead(y => A(mx, y), my), missing = 0;
+            for (int y = (int)Math.Round(top); y < my; y++) missing += Math.Max(0, Lead(x => A(x, y), mx) - left);
+            double r = Math.Min(Math.Sqrt(missing / (1 - Math.PI / 4)), Math.Min(mx, my));
+            return r < 0.75 ? 0.0 : r + Math.Min(left, top); // round the whole box, when the picture has a margin
+        }
+        catch (Exception) { return 0.0; }
+    }
 
     public NineSlice()
     {

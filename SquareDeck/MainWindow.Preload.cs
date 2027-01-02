@@ -53,6 +53,13 @@ public partial class MainWindow
         _hltbTimer.Start();
     }
 
+    /// <summary>Looks up the installed games' times now, if it isn't already (Backlog Boss is made of them).</summary>
+    public void WarmHltbNow()
+    {
+        HowLongToBeat.TryAgain();
+        _ = WarmHltbAsync();
+    }
+
     private async Task WarmHltbAsync()
     {
         if (_hltbBusy || !Settings.ShowHowLongToBeat) return;

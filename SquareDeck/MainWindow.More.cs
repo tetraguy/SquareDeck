@@ -596,7 +596,7 @@ public partial class MainWindow
         string template;
         if (HomeHintFor() is string action)
             // 9.3.0: on an icon or a button (not a game) there's nothing to see details of or options for: just what A does.
-            template = (running ? "{Back}  Back to game      " : "") + FavoritesHint() + "{Select}  " + action;
+            template = (running ? "{Back}  Back to game      " : "") + FavoritesHint() + (CollectionPicked ? "{Details}  Manage collection      " : "") + "{Select}  " + action;
         else
             // 10.6.2: on the running (or a suspended) game's tile, B quits or suspends it; elsewhere it goes back to the game.
             template = (onRunning && CanSuspendSelected() ? "{Back}  Quit / Suspend      " : onRunning || onSuspended ? "{Back}  Quit game      " : _openCollection != null ? "{Back}  Collections      " : running ? "{Back}  Back to game      " : "") + FavoritesHint() +
@@ -610,6 +610,9 @@ public partial class MainWindow
         else HomeHints.Content = new HintBar(template);
         QueueFitFooter();
     }
+
+    /// <summary>One of your collections is highlighted in the row (not a button, nor the tile that opens the Collections page).</summary>
+    private bool CollectionPicked => _topIndex < 0 && _buttonIndex < 0 && _footerIndex < 0 && GameList.SelectedItem is Game { IsCollectionTile: true, LaunchId.Length: > 0 };
 
     /// <summary>
     /// 9.3.0: what A does on the highlighted top-bar icon or home button ("Wi-Fi options", "Open quick settings"…), or
@@ -1008,7 +1011,11 @@ public partial class MainWindow
     public static readonly (string Id, string Name)[] ExitStyles =
     {
         ("logo", "Logo goodbye"), ("fade", "Fade to black"), ("shrink", "Shrink away"),
-        ("curtain", "Curtain"), ("tv", "Old TV switch-off"), ("random", "Surprise me")
+        ("curtain", "Curtain"), ("tv", "Old TV switch-off"),
+        ("pack", "Packed away"), ("flip", "Card flip"), ("disc", "Eject the disc"), ("fall", "Falling apart"), ("strips", "Sliding strips"),
+        ("vortex", "Down the drain"), ("pixels", "Big pixels"), ("squares", "Square by square"), ("warp", "Light speed"),
+        ("doors", "Sliding doors"), ("iris", "Closing circle"), ("sunset", "Sunset"), // MainWindow.ExitShow.cs
+        ("random", "Surprise me")
     };
 
     /// <summary>
@@ -1016,14 +1023,31 @@ public partial class MainWindow
     /// </summary>
     public async Task PreviewExitAsync(string style)
     {
-        var background = Background;
-        try { await PlayExitAnimationAsync(style); } catch (Exception) { }
-        await Task.Delay(350);
-        IntroLayer.Children.Clear();
-        RootGrid.BeginAnimation(OpacityProperty, null);
-        RootGrid.Opacity = 1;
-        RootGrid.RenderTransform = null;
-        Background = background;
+        if (_exitShowing || _exiting || _sleepCover != null || _powerLeaving) return;
+        _exitShowing = true;
+        object? background = ReadLocalValue(BackgroundProperty); // follows the theme: put back as it was, not as a fixed color
+        try
+        {
+            try { await PlayExitAnimationAsync(Theme.ReduceMotion ? "fade" : style); } catch (Exception ex) { CrashLog.Write("Closing animation", ex); }
+            await Task.Delay(350);
+        }
+        finally
+        {
+            // Back to where you were, out of the black.
+            IntroLayer.Children.Clear();
+            var black = new Grid { Background = Brushes.Black };
+            IntroLayer.Children.Add(black);
+            RootGrid.BeginAnimation(OpacityProperty, null);
+            RootGrid.Opacity = 1;
+            RootGrid.RenderTransform = null;
+            if (background is System.Windows.Expression) SetResourceReference(BackgroundProperty, "BgBrush");
+            else if (background is Brush brush) Background = brush;
+            else ClearValue(BackgroundProperty);
+            black.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(300)));
+            await Task.Delay(330);
+            IntroLayer.Children.Remove(black);
+            _exitShowing = false;
+        }
         UiSound.Select();
     }
 
@@ -1039,6 +1063,7 @@ public partial class MainWindow
         var quick = TimeSpan.FromMilliseconds(320);
         var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
         UiSound.Back();
+        if (await PlayExitShowAsync(style)) return;
 
         var black = new Grid { Background = Brushes.Black, Opacity = 0 };
         switch (style)
@@ -1353,10 +1378,12 @@ public partial class MainWindow
             ("Reset settings only", "\uE713"), ("Reset everything", "\uE74D"), ("Cancel", "\uE711"));
         if (choice is not (0 or 1)) return;
         bool everything = choice == 1;
-        if (await AskAsync(everything ? "Erase all launcher data?" : "Reset all settings?",
+        int sure = await AskAsync(everything ? "Erase all launcher data?" : "Reset all settings?",
                 "The launcher restarts and first-time setup runs again. This can't be undone" +
-                (everything ? "" : " (a backup from Settings > Your data can be restored later)") + ".",
-                "Cancel", everything ? "Erase and restart" : "Reset and restart") != 1) return;
+                (everything ? "" : " (a backup can be restored later)") + ".",
+                "Cancel", everything ? "Erase and restart" : "Reset and restart", "Back up first");
+        if (sure == 2) { Push(new BackupScreen()); return; }
+        if (sure != 1) return;
 
         // Undo the things that live outside the launcher's own folder.
         try { if (Startup.ReplacesDesktop) Startup.ReplacesDesktop = false; } catch (Exception) { }

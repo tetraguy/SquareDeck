@@ -246,7 +246,11 @@ public partial class MainWindow
         if (rowChanges) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(ApplyView));
         SpreadSelectedTile(); // DeckStation's larger cover; undone for the others
         PlaceSearchBar(id); // 9.3.0
-        if (id == "classic") return;
+        if (id == "classic")
+        {
+            Application.Current.Resources["TileTitleOpacity"] = UiStyles.TitleOverTile(UiStyles.Current); // the names over the tiles are back
+            return;
+        }
 
         // ---- Shared by every other layout: the game's name in the details panel, not over the tile.
         UiRes("TileTitleOpacity", 0.0);
@@ -1113,6 +1117,7 @@ public partial class MainWindow
         ImageSource? fallback = game.HeaderCover ?? item.Cover;
         // 10.6.0: "Game library" and the other page tiles have no artwork of their own: a wall of your games' covers.
         if (item.IsActionTile || game.IsActionTile) return LibraryArt() ?? fallback;
+        if (game.IsApp) return await AppWashAsync(game) ?? fallback; // a gradient in its icon's colors, not the icon itself
         if (!game.IsGame) return fallback;
         if (_uiArtCache.TryGetValue(game.Key, out var known)) return known ?? fallback;
         ImageSource? picture = null;

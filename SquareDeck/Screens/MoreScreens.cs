@@ -347,7 +347,8 @@ public sealed class BrowserScreen : Screen
             _address.Text = _current?.Web.Source?.ToString() ?? "";
             _address.SelectAll();
         };
-        _address.LostKeyboardFocus += (_, _) => { pill.SetResourceReference(Border.BorderBrushProperty, "PanelStroke"); ShowAddress(); };
+        _address.PreviewMouseDown += (_, _) => _typingAddress = true;
+        _address.LostKeyboardFocus += (_, _) => { _typingAddress = false; pill.SetResourceReference(Border.BorderBrushProperty, "PanelStroke"); ShowAddress(); };
         _address.KeyDown += (_, e) =>
         {
             if (e.Key == System.Windows.Input.Key.Enter) { Navigate(_address.Text); _current?.Web.Focus(); e.Handled = true; }
@@ -419,7 +420,7 @@ public sealed class BrowserScreen : Screen
         }
     }
 
-    public override void FocusDefault() { }
+    public override void FocusDefault() { if (_address.IsKeyboardFocused && !_typingAddress) FocusPage(); else EnsurePageFocus(); }
 
     /// <summary>Starter favorites: sites a gamer is likely to want, added once (they can be removed or renamed).</summary>
     public static readonly (string Title, string Url)[] StarterFavorites =
@@ -586,6 +587,14 @@ public sealed class BrowserScreen : Screen
                 _chrome.Visibility = _footer.Visibility = core.ContainsFullScreenElement ? Visibility.Collapsed : Visibility.Visible;
             tab.Web.NavigationStarting += (_, _) => { tab.Loading = true; if (tab == _current) ShowLoading(true); };
             await core.AddScriptToExecuteOnDocumentCreatedAsync(HelperScript);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserPad.Script);
+            core.WebMessageReceived += (_, e) =>
+            {
+                if (tab != _current) return;
+                string message;
+                try { message = e.TryGetWebMessageAsString(); } catch (Exception) { return; }
+                if (message?.StartsWith(BrowserPad.Prefix, StringComparison.Ordinal) == true) OnPagePad(message[BrowserPad.Prefix.Length..]);
+            };
             tab.Web.NavigationCompleted += (_, _) =>
             {
                 tab.Loading = false;
@@ -819,6 +828,7 @@ public sealed class BrowserScreen : Screen
     {
         if (TouchKeyboard.UseWindows)
         {
+            _typingAddress = true;
             _address.Focus();
             await TouchKeyboard.ShowAsync();
             return;
@@ -994,9 +1004,45 @@ public sealed class BrowserScreen : Screen
     /// <summary>True for a few seconds after the pointer was moved with the right stick: A then clicks at the pointer.</summary>
     private bool PointerActive => DateTime.UtcNow - _pointerMovedAt < TimeSpan.FromSeconds(4);
 
+    /// <summary>
+    /// The controller as the page heard it. Used only when SquareDeck didn't hear the same press itself: given a moment to,
+    /// since either can be first.
+    /// </summary>
+    private async void OnPagePad(string message)
+    {
+        if (Host == null || !Host.IsTop(this)) return;
+        var parts = message.Split('|');
+        if (parts[0] == "b" && parts.Length == 2 && Enum.TryParse<NavAction>(parts[1], out var action))
+        {
+            await Task.Delay(70);
+            if (Host == null || !Host.IsTop(this) || DateTime.UtcNow - Host.PadHeardAt < TimeSpan.FromMilliseconds(400)) return;
+            Host.HandlePagePress(action);
+        }
+        else if (parts[0] == "s" && parts.Length == 4)
+        {
+            if (DateTime.UtcNow - Host.PadHeardAt < TimeSpan.FromMilliseconds(400) || !Host.PageMayDrive) return;
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            if (double.TryParse(parts[1], System.Globalization.NumberStyles.Float, c, out double x) && double.TryParse(parts[2], System.Globalization.NumberStyles.Float, c, out double y))
+                OnRightStick(x, y, parts[3] == "1");
+        }
+    }
+
     public override bool OnAction(NavAction action)
     {
-        if (_address.IsKeyboardFocused) return action is not NavAction.Back ? false : FocusPage();
+        // In the address bar, only while an address is being typed: it used to get the focus by itself as the page
+        // opened (it's the one thing here that takes it), and then no button did anything.
+        if (_address.IsKeyboardFocused && !_typingAddress) FocusPage();
+        else if (_address.IsKeyboardFocused)
+        {
+            switch (action)
+            {
+                case NavAction.Accept: case NavAction.Start: Navigate(_address.Text); return FocusPage();
+                case NavAction.Back: case NavAction.Down: return FocusPage();
+                case NavAction.X: _address.Clear(); return true;
+                case NavAction.Left: case NavAction.Right: return true;
+                default: FocusPage(); break;
+            }
+        }
         if (action is NavAction.Up or NavAction.Down or NavAction.Left or NavAction.Right or NavAction.Accept) EnsurePageFocus();
         switch (action)
         {
@@ -1022,8 +1068,11 @@ public sealed class BrowserScreen : Screen
         return false;
     }
 
+    private bool _typingAddress;
+
     private bool FocusPage()
     {
+        _typingAddress = false;
         _current?.Web.Focus();
         return true;
     }
@@ -1664,6 +1713,7 @@ public sealed partial class LaunchSplashScreen : Screen
         ("countdown", "Countdown", "3, 2, 1, GO! Then the cover bursts in"),
         ("aurora", "Northern lights", "Bands of green, blue and violet drift across the screen"),
         ("bubbles", "Bubbles", "Underwater: bubbles rise all around and the cover bobs"),
+        ("disc", "Game disc", "A disc with the game's cover printed on it drops in and spins up, light running round it"),
     };
 
     /// <summary>Experimental "Switch-style game boot": every game starts with the Switch boot animation.</summary>

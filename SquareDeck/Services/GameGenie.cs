@@ -12,7 +12,7 @@ namespace SquareDeck.Services;
 /// already knows about it (the Steam store page and Wikipedia's summary), plus answers to your own questions.
 /// A game's sheet is kept on disk, so opening it again costs nothing; "More questions" and your own questions add to it.
 /// </summary>
-public static class GameGenie
+public static partial class GameGenie
 {
     public sealed class Fact
     {
@@ -59,16 +59,6 @@ public static class GameGenie
         return text.StartsWith("AIza", StringComparison.Ordinal) || text.StartsWith("AQ.", StringComparison.Ordinal);
     }
 
-    /// <summary>Saves your own key for the Genie ("" goes back to the built-in one). The built-in key typed in isn't stored as yours.</summary>
-    public static void UseOwnKey(string key)
-    {
-        if (_settings == null) return;
-        key = key.Trim();
-        _settings.GeminiApiKey = key == ApiKeys.Gemini ? "" : key;
-        _settings.Save();
-        _working = null; // the route that worked belonged to the other key
-    }
-
     /// <summary>The order the categories show in.</summary>
     public static readonly string[] Categories = { "Getting started", "Tips", "Story", "Secrets", "Completion", "Technical", "Your questions" };
 
@@ -88,7 +78,7 @@ public static class GameGenie
 
     /// <summary>Your own key from Settings if you set one, otherwise the one built into this copy (ApiKeys.Local.cs).</summary>
     public static string Key => _settings?.GeminiApiKey is { Length: > 0 } own ? own.Trim() : ApiKeys.Gemini;
-    public static bool HasKey => Key.Length > 0;
+    public static bool HasKey => Current.Id != "gemini" || Key.Length > 0;
     public static bool UsingOwnKey => _settings?.GeminiApiKey is { Length: > 0 } own && own.Trim() != ApiKeys.Gemini;
 
     private static string CacheDir => Path.Combine(Settings.DataDir, "GameGenie");
@@ -314,6 +304,7 @@ public static class GameGenie
     /// </summary>
     private static async Task<string> GenerateAsync(string prompt, CancellationToken ct, Action<string>? partial = null)
     {
+        if (Current is { Id: not "gemini" } other) return await GenerateElsewhereAsync(other, prompt, ct, partial);
         string key = Key;
         if (key.Length == 0) throw new GenieException("Game Genie needs a Google Gemini API key. Add your own in Settings > Library and stores > Service keys.", keyProblem: true);
         // Speed: these are look-up answers, not puzzles, so the model's "thinking" (which can take longer than the answer
@@ -464,15 +455,16 @@ public static class GameGenie
     /// Reads a streamed answer (server-sent events, one JSON chunk per "data:" line), telling <paramref name="partial"/>
     /// the text so far after each chunk.
     /// </summary>
-    private static async Task<string> ReadStreamAsync(HttpResponseMessage response, Action<string> partial, CancellationToken ct)
+    private static async Task<string> ReadStreamAsync(HttpResponseMessage response, Action<string> partial, CancellationToken ct, Func<string, string>? read = null)
     {
+        read ??= ReadText;
         var all = new StringBuilder();
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream, Encoding.UTF8);
         while (await reader.ReadLineAsync(ct) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
-            string chunk = ReadText(line[5..].Trim());
+            string chunk = read(line[5..].Trim());
             if (chunk.Length == 0) continue;
             all.Append(chunk);
             try { partial(all.ToString()); } catch (Exception) { }

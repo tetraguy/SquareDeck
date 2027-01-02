@@ -140,8 +140,19 @@ public partial class MainWindow
         double from = item.TileWidth * BigGrowFrom(grow).X;
         x += (from + (inner - from) * grow) * k;
         x = Math.Max(16, Math.Round(x));
-        double room = Math.Max(120, RootGrid.ActualWidth - x - 24);
-        _bigName!.MaxWidth = Math.Min(room, 620);
+        const double Longest = 620, Edge = 24;
+        _bigName!.MaxWidth = Longest;
+        _bigCaption.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double need = Math.Ceiling(_bigCaption.DesiredSize.Width);
+        // No room for the whole name to the right of here (a cover near the screen's edge): it ends where the cover ends
+        // and runs out to the left instead, so it isn't cut short.
+        bool leftward = x + need > RootGrid.ActualWidth - Edge;
+        if (leftward)
+        {
+            double right = Math.Min(RootGrid.ActualWidth - Edge, x + (item.TileWidth - inner * 2) * grow * k);
+            x = Math.Max(16, Math.Round(right - need));
+        }
+        _bigName.HorizontalAlignment = _bigPlayLine!.HorizontalAlignment = leftward ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         _bigMove.X = x;
     }
 }

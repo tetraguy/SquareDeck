@@ -156,6 +156,19 @@ public static class WindowActivator
         catch (Exception) { }
     }
 
+    /// <summary>True when what's in front belongs to a web page shown by an app (Edge's own process).</summary>
+    public static bool PageInFront()
+    {
+        try
+        {
+            GetWindowThreadProcessId(GetForegroundWindow(), out uint pid);
+            if (pid == 0) return false;
+            using var process = Process.GetProcessById((int)pid);
+            return process.ProcessName.Equals("msedgewebview2", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception) { return false; }
+    }
+
     /// <summary>True when the window in front is this one.</summary>
     public static bool IsInFront(Window window)
     {
@@ -542,6 +555,41 @@ public static class Audio
         if (ep == null) return;
         var context = Guid.Empty;
         ep.SetMasterVolumeLevelScalar(Math.Clamp(percent, 0, 100) / 100f, ref context);
+    }
+
+    /// <summary>The output in use, when it's the device's own speakers (not headphones, a TV or a Bluetooth device); null otherwise.</summary>
+    public static string? SpeakersInUse()
+    {
+        var enumerator = (IMMDeviceEnumerator)new DeviceEnumerator();
+        const int Render = 0, Multimedia = 1, Read = 0, Speakers = 1;
+        if (enumerator.GetDefaultAudioEndpoint(Render, Multimedia, out var device) != 0) return null;
+        // PKEY_AudioEndpoint_FormFactor: a number, in the variant's first four bytes.
+        var key = new PropertyKey { FormatId = new Guid("1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E"), PropertyId = 0 };
+        if (device.OpenPropertyStore(Read, out var store) != 0 || store.GetValue(ref key, out var value) != 0) return null;
+        const ushort Number = 19;
+        bool speakers = value.Type == Number && (int)(value.Pointer.ToInt64() & 0xFFFFFFFF) == Speakers;
+        PropVariantClear(ref value);
+        return speakers && device.GetId(out var id) == 0 && !string.IsNullOrEmpty(id) ? id : null;
+    }
+
+    /// <summary>Mutes or unmutes one output, in use or not. Returns whether it was muted before, or null when it can't be reached.</summary>
+    public static bool? SetMute(string id, bool mute)
+    {
+        var enumerator = (IMMDeviceEnumerator)new DeviceEnumerator();
+        const int Render = 0, ActiveOnly = 1, ClsCtxAll = 23;
+        if (enumerator.EnumAudioEndpoints(Render, ActiveOnly, out var devices) != 0) return null;
+        devices.GetCount(out var count);
+        for (uint i = 0; i < count; i++)
+        {
+            if (devices.Item(i, out var device) != 0 || device.GetId(out var found) != 0 || found != id) continue;
+            var iid = typeof(IAudioEndpointVolume).GUID;
+            if (device.Activate(ref iid, ClsCtxAll, IntPtr.Zero, out var instance) != 0) return null;
+            var volume = (IAudioEndpointVolume)instance;
+            if (volume.GetMute(out var before) != 0) return null;
+            var context = Guid.Empty;
+            return before == mute || volume.SetMute(mute, ref context) >= 0 ? before : null;
+        }
+        return null;
     }
 
     public static bool GetMute()

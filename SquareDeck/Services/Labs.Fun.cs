@@ -48,7 +48,10 @@ public static partial class Labs
 
     // ================================================================ friends leaderboard
 
-    public sealed record PlayerWeek(string Name, bool IsYou, double Hours, List<(string Game, double Hours)> Games);
+    public sealed record PlayerWeek(string Name, bool IsYou, double Hours, List<(string Game, double Hours)> Games, string Picture = "");
+
+    /// <summary>Steam's own small icon of each game seen on the leaderboard, by the game's name (an address).</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> GameIcons = new();
 
     /// <summary>
     /// Hours played over the last two weeks by you and your Steam friends (Steam reports two weeks, not one),
@@ -60,8 +63,8 @@ public static partial class Labs
         var (friends, error) = await SteamFriends.GetAsync(apiKey, ct);
         if (friends == null) return (null, error ?? "Your Steam friends couldn't be loaded.");
         var me = SteamLibrary.GetSteamId64();
-        var people = friends.Take(40).Select(f => (f.Id, f.Name, false)).ToList();
-        if (me != null) people.Insert(0, (me.Value.ToString(), SteamLibrary.GetSteamNames().Persona ?? "You", true));
+        var people = friends.Take(40).Select(f => (f.Id, f.Name, false, f.AvatarFull.Length > 0 ? f.AvatarFull : f.Avatar)).ToList();
+        if (me != null) people.Insert(0, (me.Value.ToString(), SteamLibrary.GetSteamNames().Persona ?? "You", true, await SteamFriends.PictureOfAsync(apiKey, me.Value.ToString(), ct)));
         var results = new List<PlayerWeek>();
         using var gate = new SemaphoreSlim(4);
         await Task.WhenAll(people.Select(async p =>
@@ -76,10 +79,13 @@ public static partial class Labs
                     foreach (var g in arr.EnumerateArray())
                     {
                         double h = (g.TryGetProperty("playtime_2weeks", out var t) ? t.GetDouble() : 0) / 60;
-                        if (h > 0) games.Add((g.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "", h));
+                        string title = g.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                        if (h > 0) games.Add((title, h));
+                        if (title.Length > 0 && g.TryGetProperty("appid", out var app) && g.TryGetProperty("img_icon_url", out var icon) && icon.GetString() is { Length: > 0 } hash)
+                            GameIcons[title] = $"https://media.steampowered.com/steamcommunity/public/images/apps/{app}/{hash}.jpg";
                     }
                 if (games.Count > 0 || p.Item3)
-                    lock (results) results.Add(new PlayerWeek(p.Item2, p.Item3, games.Sum(x => x.Item2), games.OrderByDescending(x => x.Item2).ToList()));
+                    lock (results) results.Add(new PlayerWeek(p.Item2, p.Item3, games.Sum(x => x.Item2), games.OrderByDescending(x => x.Item2).ToList(), p.Item4));
             }
             catch (Exception) { }
             finally { gate.Release(); }
@@ -316,7 +322,8 @@ public static partial class Labs
     // ================================================================ backlog boss
 
     /// <summary>One unfinished game in the boss: How Long To Beat's main story time, and how much of it is left.</summary>
-    public sealed record Minion(Game Game, double Main, double Played, double Left);
+    /// <param name="Estimated">How Long To Beat's time isn't known (yet): a usual length stands in for it.</param>
+    public sealed record Minion(Game Game, double Main, double Played, double Left, bool Estimated = false);
 
     public sealed record Boss(double HoursLeft, double MaxHours, int Games, List<string> RecentlyFinished, List<Minion> Minions, List<Game> Finished);
 
@@ -324,18 +331,31 @@ public static partial class Labs
     public static Boss BacklogBoss(IEnumerable<Game> library, PlaytimeStore playtime, LibraryStore notes)
     {
         var minions = new List<Minion>();
+        // A game whose time isn't known still belongs to the backlog: it counts as long as your others usually are.
+        var known = library.Where(g => g.IsGame && g.IsInstalled).Select(g => HowLongToBeat.Cached(g).Times?.Main ?? 0).Where(h => h > 0).OrderBy(h => h).ToList();
+        double usual = known.Count >= 3 ? Math.Clamp(known[known.Count / 2], 4, 40) : 12;
         foreach (var g in library.Where(g => g.IsGame && g.IsInstalled))
         {
             var status = notes.Find(g.Key)?.Status;
             if (status is "Finished" or "Dropped") continue;
-            if (HowLongToBeat.Cached(g).Times is not { Main: > 0 } t) continue;
+            bool sure = HowLongToBeat.Cached(g).Times is { Main: > 0 };
+            double main = sure ? HowLongToBeat.Cached(g).Times!.Main : usual;
             double played = Math.Max(playtime.TotalSeconds(g.Key) / 3600, (g.IsSteam ? SteamLibrary.GetPlaytimeMinutes(g.AppId) ?? 0 : 0) / 60.0);
-            double rest = Math.Max(0, t.Main - played);
+            double rest = Math.Max(0, main - played);
             if (rest <= 0) continue;
-            minions.Add(new Minion(g, t.Main, played, rest));
+            minions.Add(new Minion(g, main, played, rest, !sure));
         }
         double left = minions.Sum(m => m.Left);
         double max = double.TryParse(Get("boss.max"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mx) ? mx : 0;
+        // A real time taking an estimate's place isn't damage you dealt: the boss keeps the share of health it had.
+        string guessed = minions.Count(m => m.Estimated) + "|" + usual.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+        if (Get("boss.guessed") != guessed)
+        {
+            double was = double.TryParse(Get("boss.seen"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var before) ? before : 0;
+            if (was > 0 && max > 0) { max = left * Math.Max(1, max / was); Put("boss.max", max.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+            Put("boss.seen", left.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Put("boss.guessed", guessed);
+        }
         if (left > max || max <= 0) { max = left; Put("boss.max", max.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
         var finished = library.Where(g => g.IsGame && notes.Find(g.Key)?.Status == "Finished").ToList();
         return new Boss(left, max, minions.Count, finished.Select(g => g.Name).Take(5).ToList(), minions.OrderBy(m => m.Left).ToList(), finished);

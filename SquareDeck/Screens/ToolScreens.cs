@@ -429,6 +429,19 @@ public sealed partial class GameProfileScreen : ListScreen
         // The sound while this game runs: where it plays, and SquareDeck EQ's preset.
         AddHeader("Sound");
         AddRow("Sound output", p.AudioDeviceName ?? "Don't change", "\uE767", click: Output);
+        if (p.SpotifyUri != null || new SpotifyClient(Host.Settings).IsSignedIn)
+        {
+            AddRow("Spotify when it starts", p.SpotifyName ?? "Nothing", "\uE8D6", click: async () =>
+            {
+                void Pick() => Host.Push(new SpotifyPickScreen(_game.Name, Host.Settings, e => { Profile.SpotifyUri = e.Uri; Profile.SpotifyName = e.Name; Saved(); }));
+                if (p.SpotifyUri == null) { Pick(); return; }
+                int choice = await Host.AskAsync("Spotify when " + _game.Name + " starts", p.SpotifyName, "Choose something else", "Play nothing", "Cancel");
+                if (choice == 0) Pick();
+                else if (choice == 1) { Profile.SpotifyUri = Profile.SpotifyName = null; Profile.SpotifyShuffle = false; Saved(); }
+            }, subtitle: "A song, an album or a playlist, played by SquareDeck. It stops when the game closes or is suspended. Needs Spotify Premium");
+            if (p.SpotifyUri != null && !p.SpotifyUri.Contains(":track:"))
+                AddRow("Shuffle it", p.SpotifyShuffle ? "On" : "Off", "\uE8B1", click: () => { Profile.SpotifyShuffle = !p.SpotifyShuffle; Saved(); });
+        }
         if (SquareEq.On)
         {
             AddRow("EQ while playing", SquareEq.NameOf(p.Eq), "\uE9E9", click: EqChoice,
@@ -533,6 +546,29 @@ public sealed partial class GameProfileScreen : ListScreen
             "random" => "Surprise me",
             var id => LaunchSplashScreen.Styles.FirstOrDefault(x => x.Id == id).Name ?? id
         };
+        if (_game.IsSteam)
+        {
+            var entry = Host.Library.For(_game.Key);
+            bool usualDirect = Host.Settings.SteamDirectLaunch || entry.SteamDirect;
+            bool direct = p.StartWith == "exe" || p.StartWith == null && usualDirect;
+            AddRow("Start with", p.StartWith switch { "steam" => "Steam", "exe" => "The game's .exe", _ => "Default (" + (usualDirect ? "the game's .exe" : "Steam") + ")" }, "\uE768", click: async () =>
+            {
+                int choice = await Host.AskWithIconsAsync("Start " + _game.Name + " with", "Steam opens the game's own launcher when it has one. The .exe skips Steam's \"Launching\" window and, in many games, the launcher.",
+                    ("Default (Settings')", "\uE713"), ("Steam", "\uE7FC"), ("The game's .exe", "\uE756"));
+                if (choice < 0) return;
+                Profile.StartWith = choice switch { 1 => "steam", 2 => "exe", _ => null };
+                Saved();
+            }, subtitle: "Choose Steam for a game that has to go through its own launcher");
+            if (direct)
+                AddRow("Program", SteamDirect.Describe(_game, entry), "\uE756", click: async () =>
+                {
+                    int choice = entry.SteamExe == null ? 0 : await Host.AskAsync("The game's program", null, "Choose the .exe", "Let SquareDeck find it", "Cancel");
+                    if (choice == 1) entry.SteamExe = null;
+                    else if (choice == 0 && await Host.PickFileAsync("Choose the game's program", new[] { ".exe" }) is string file) entry.SteamExe = file;
+                    else return;
+                    Saved();
+                }, subtitle: "What starts. Change it if the wrong window opens");
+        }
         AddRow("Performance Boost", p.PerformanceBoost switch { true => "On", false => "Off", _ => "Default (" + (Host.Settings.PerformanceBoost ? "On" : "Off") + ")" }, "\uE945", click: PerformanceBoostChoice,
             subtitle: "Frees memory before this game starts, with the boost animation. Runs once, even when it's also on in Settings");
         AddRow("Startup animation", splashName, "\uE768", click: async () =>
@@ -1847,11 +1883,14 @@ public sealed class BackupScreen : ListScreen
     protected override void Build()
     {
         var s = Host.Settings;
-        AddNote("A backup holds your settings, favorites, categories, ratings, notes, custom games, play time, achievements " +
-                "feed and the covers you chose yourself. Downloaded artwork is left out because it can be fetched again. " +
-                "The file includes your API keys, so keep it private.");
+        AddNote("A backup holds your settings, collections, favorites, game profiles, notes, custom games, play time and achievements, " +
+                "your companion and its playground, Retro Lounge's games list, styles, wallpapers and the covers you chose yourself. Downloaded artwork is left out because it can be fetched again. " +
+                "You sign in to streaming services and stores again yourself. The file includes your API keys, so keep it private.");
         AddRow("Back up now…", glyph: "\uE74E", click: BackupNow);
         AddRow("Restore from a backup…", glyph: "\uE777", click: RestoreNow);
+        if (File.Exists(Backup.UndoFile))
+            AddRow("Undo the last restore", glyph: "\uE7A7", click: () => _ = RestoreAsync(Backup.UndoFile, "Undo the last restore?",
+                "Your settings and library go back to how they were just before it, and the launcher restarts.", "Undo and restart"));
 
         AddHeader("Automatic");
         AddRow("Back up to a folder every time the launcher closes", s.BackupFolder.Length > 0 ? s.BackupFolder : "Off", "\uE8B7", click: ChooseAuto);
@@ -1860,12 +1899,16 @@ public sealed class BackupScreen : ListScreen
 
     private async void BackupNow()
     {
+        int kind = await Host.AskAsync("Back up now", "Your own music, sound packs, moving backgrounds, startup videos and the game save copies SquareDeck keeps can make the file large.",
+            "Without the large files", "With everything", "Cancel");
+        if (kind is not (0 or 1)) return;
         var folder = await Host.PickFolderAsync("Where should the backup go?");
         if (folder == null) return;
         try
         {
             Host.SaveEverything();
-            var path = await Task.Run(() => Backup.Create(folder));
+            string path = "";
+            await Host.RunBusyAsync("Backing up", () => Task.Run(() => path = Backup.Create(folder, large: kind == 1)));
             await Host.AskAsync("Backup saved", path, "OK");
         }
         catch (Exception ex)
@@ -1878,13 +1921,18 @@ public sealed class BackupScreen : ListScreen
     {
         var file = await Host.PickFileAsync("Choose a backup file", new[] { ".zip" });
         if (file == null) return;
-        int choice = await Host.AskAsync("Restore this backup?",
+        await RestoreAsync(file, "Restore this backup?",
             "Your current settings, library changes and play time are replaced by the ones in the backup, " +
-            "and the launcher restarts.", "Cancel", "Restore and restart");
-        if (choice != 1) return;
+            "and the launcher restarts.", "Restore and restart");
+    }
+
+    private async Task RestoreAsync(string file, string title, string about, string yes)
+    {
+        if (await Host.AskAsync(title, about, "Cancel", yes) != 1) return;
         try
         {
-            await Task.Run(() => Backup.Restore(file));
+            Host.SaveEverything();
+            await Host.RunBusyAsync("Restoring", () => Task.Run(() => Backup.Restore(file)));
             Host.RestartWithoutSaving();
         }
         catch (Exception ex)

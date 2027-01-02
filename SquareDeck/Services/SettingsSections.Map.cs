@@ -61,7 +61,7 @@ public static partial class SettingsSections
             ["Colors"] = new[] { "DarkTheme", "GameAccent", "ThemeMode" },
             ["Display"] = new[] { "AspectRatio" },
             ["Font"] = new[] { "UiFont" },
-            ["Top bar"] = new[] { "ShowBatteryPercent", "ShowClock", "ShowHeadphoneBattery" },
+            ["Top bar"] = new[] { "BatteryIcon", "ShowBatteryPercent", "ShowClock", "ShowHeadphoneBattery" },
         },
         ["looks"] = new()
         {
@@ -80,7 +80,7 @@ public static partial class SettingsSections
         ["sound"] = new()
         {
             ["Background music"] = new[] { "MenuMusicPausesForMedia", "MenuMusicVolume", "RecompZoneMusic", "RetroLoungeMusic" },
-            ["Multimedia page"] = new[] { "MusicServices", "SpotifyInLauncher", "StreamingIntro" },
+            ["Multimedia page"] = new[] { "SpotifyInLauncher", "StreamingIntro" },
         },
         ["system"] = new()
         {

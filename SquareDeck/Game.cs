@@ -111,9 +111,17 @@ public sealed class Game : INotifyPropertyChanged
         set { _continueLogo = value; Changed(); Changed(nameof(HasContinueLogo)); }
     }
     private ImageSource? _continueLogo;
-    public bool HasContinueLogo => _continueLogo != null;
+    public bool HasContinueLogo => _continueLogo != null || _continueHasCapsule;
 
-    /// <summary>10.6.3: true while the Continue tile's picture is the game's wide hero art (false: the cover standing in until it's found).</summary>
+    /// <summary>The Continue banner shows the game's header capsule, which has its logo in the picture: neither the logo nor the name is drawn over it.</summary>
+    public bool ContinueHasCapsule
+    {
+        get => _continueHasCapsule;
+        set { if (_continueHasCapsule == value) return; _continueHasCapsule = value; Changed(); Changed(nameof(HasContinueLogo)); }
+    }
+    private bool _continueHasCapsule;
+
+    /// <summary>10.6.3: true while the Continue tile's picture is the game's own wide art (its header capsule, or the hero art without one) (false: the cover standing in until it's found).</summary>
     public bool ContinueHasHero { get; set; }
     /// <summary>10.6.3: the hero art is being looked for now.</summary>
     public bool ContinueArtLoading { get; set; }
@@ -182,7 +190,7 @@ public sealed class Game : INotifyPropertyChanged
     public ImageSource? PortraitCover
     {
         get => _portraitCover;
-        set { _portraitCover = value; Changed(); Changed(nameof(TileImage)); }
+        set { _portraitCover = value; Changed(); Changed(nameof(TileImage)); Changed(nameof(ShownPortrait)); }
     }
 
     private (string Path, int Width)? _parkedCover, _parkedPortrait;
@@ -294,7 +302,8 @@ public sealed class Game : INotifyPropertyChanged
     }
 
     /// <summary>The name over the highlighted tile: empty while the logo stands in for it.</summary>
-    public string TitleName => _titleLogo != null ? "" : _name;
+    /// <remarks>A collection's tile has its name on it, so it isn't repeated over the tile.</remarks>
+    public string TitleName => _titleLogo != null || IsCollectionTile ? "" : _name;
 
     /// <summary>Square cover art. Null until loaded (or if none exists).</summary>
     private ImageSource? _dust;
@@ -309,8 +318,14 @@ public sealed class Game : INotifyPropertyChanged
     public ImageSource? Cover
     {
         get => _cover;
-        set { _cover = value; Changed(); Changed(nameof(TileImage)); }
+        set { _cover = value; Changed(); Changed(nameof(TileImage)); Changed(nameof(ShownCover)); if (IsCollectionTile) Changed(nameof(IsActionTile)); }
     }
+
+    /// <summary>The square cover as the game library shows it: with the "Cover art effect", when that's on.</summary>
+    public ImageSource? ShownCover => CoverEffect != null && _cover != null ? CoverEffect(_cover, () => Changed(nameof(ShownCover))) : _cover;
+
+    /// <summary>The tall cover, the same way.</summary>
+    public ImageSource? ShownPortrait => CoverEffect != null && _portraitCover != null ? CoverEffect(_portraitCover, () => Changed(nameof(ShownPortrait))) : _portraitCover;
 
     public int? ReleaseYear
     {

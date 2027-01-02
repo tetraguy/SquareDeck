@@ -38,6 +38,7 @@ public partial class MainWindow
     public async Task RestartOrShutDownAsync(bool restart)
     {
         if (_sleepStarting || _powerLeaving) return;
+        await StopRecordingAsync(); // the video is saved first
         if (Settings.PowerAnimation != "off" && CanPlayPowerAnimation)
         {
             // Whatever goes wrong with the picture, the action itself still runs.

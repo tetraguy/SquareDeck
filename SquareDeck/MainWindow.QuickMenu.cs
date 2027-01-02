@@ -76,12 +76,55 @@ public partial class MainWindow
         _ = ActivateAsync(game);
     }
 
+    /// <summary>The apps opened most recently, for the row under Recently Played.</summary>
+    public List<(string Key, string Name)> QuickMenuRecentApps() =>
+        _apps.Where(a => a.RecentAt > DateTime.MinValue).OrderByDescending(a => a.RecentAt).Take(4).Select(a => (a.Key, a.Name)).ToList();
+
+    /// <summary>Starts an app over the game. The game keeps running.</summary>
+    public void QuickMenuOpenApp(string key) { if (_apps.FirstOrDefault(a => a.Key == key) is { } app) _ = ActivateAsync(app); }
+
+    /// <summary>A game's suspended-in-the-background state aside, is one running that the menu can go back to?</summary>
+    public bool QuickMenuBringGame()
+    {
+        try
+        {
+            if (QuickMenuRunningGame() is not { } game) return false;
+            QuickMenuUnpause();
+            ResumeGame(); // frozen while SquareDeck was in front ("Pause the game while you're in SquareDeck"): it has to run to answer
+            string? exe = ExactProgram(game);
+            return ProcessUtil.FocusWindow(exe, exe == null && !string.IsNullOrEmpty(game.InstallDir) ? game.InstallDir : null);
+        }
+        catch (Exception) { return false; }
+    }
+
+    private bool _phonesAsking;
+
+    /// <summary>The Bluetooth headphones' battery as last read; asked for again when it's a minute old.</summary>
+    public (string Name, int Percent)? QuickMenuHeadphones()
+    {
+        if (!Settings.ShowHeadphoneBattery) return null;
+        if (!_phonesAsking && DateTime.UtcNow - _phonesCheckedAt > TimeSpan.FromSeconds(55))
+        {
+            _phonesAsking = true;
+            _phonesCheckedAt = DateTime.UtcNow;
+            _ = Ask();
+        }
+        return _phones;
+
+        async Task Ask()
+        {
+            try { _phones = await NetworkService.GetHeadphoneBatteryAsync(); }
+            catch (Exception) { }
+            finally { _phonesAsking = false; }
+        }
+    }
+
     /// <summary>A game's cover for the menu's game card.</summary>
     public ImageSource? QuickMenuCover(string key)
     {
         try
         {
-            if (AllGames.FirstOrDefault(g => g.Key == key) is not { } game) return null;
+            if (AllGames.Concat(_apps).FirstOrDefault(g => g.Key == key) is not { } game) return null;
             if (game.Cover is { } cover) return cover;
             string? file = game.ParkedCoverFile ?? CustomCoverPath(game) ?? (game.IsSteam ? SteamGridDbClient.FindCachedCover(game.AppId) : null);
             return file != null ? ImageLoader.FromFile(file, 256) : null;

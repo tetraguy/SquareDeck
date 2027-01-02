@@ -15,9 +15,9 @@ namespace SquareDeck;
 
 /// <summary>
 /// Making sure the picture really came back after sleep. Asking WPF doesn't say so: it can believe it draws while the
-/// screen shows an old picture. So two dots in the bottom corners change shade and the screen itself is read: if neither
-/// changed there, the picture is standing still. Then, one step at a time: the moving background is stopped and
-/// everything drawn without the graphics card, the window is shown afresh, and as the last way out SquareDeck starts
+/// screen shows an old picture. So two dots in the bottom corners change shade and the screen itself is read, which also
+/// tells how long a change takes to get there. Slow isn't the same as standing still: while the device is busy waking,
+/// it's left alone. If the picture does stand still, the window is shown afresh, and as the last way out SquareDeck starts
 /// again (never over a game, an install or a download, and at most once in ten minutes). Each step is in wake.log.
 /// </summary>
 public partial class MainWindow
@@ -63,34 +63,41 @@ public partial class MainWindow
     // ---------------------------------------------------------------- is what's on the screen current?
 
     /// <summary>
-    /// Changes two small dots and reads them off the screen. Live: at least one followed. Null when it can't be told
-    /// (SquareDeck isn't in front, or something covers both corners). Frames: how often WPF drew meanwhile.
+    /// Changes two small dots and watches for it on the screen. Live: at least one followed, after Ms. Null when it can't be
+    /// told (SquareDeck isn't in front, or something covers both corners). Frames: how many WPF drew, a second.
     /// </summary>
-    private async Task<(bool? Live, int Frames)> PictureIsLiveAsync(int waitMs)
+    private async Task<(bool? Live, int Frames, int Ms)> PictureIsLiveAsync(int longestMs = 3000)
     {
         var handle = new WindowInteropHelper(this).Handle;
-        if (handle == IntPtr.Zero || WindowState == WindowState.Minimized || FrontWindow() != handle) return (null, 0);
+        if (handle == IntPtr.Zero || WindowState == WindowState.Minimized || FrontWindow() != handle) return (null, 0, 0);
         if (_drawDots == null)
         {
             _drawDots = new[] { Dot(HorizontalAlignment.Left), Dot(HorizontalAlignment.Right) };
             foreach (var dot in _drawDots) RootGrid.Children.Add(dot);
         }
         int frames = 0;
+        var time = Stopwatch.StartNew();
         EventHandler drew = (_, _) => frames++;
+        int Rate() => (int)(frames / Math.Max(0.1, time.Elapsed.TotalSeconds));
         CompositionTarget.Rendering += drew;
         try
         {
             Shade(Colors.Black);
-            await Task.Delay(waitMs);
+            await Task.Delay(350);
             var dark = ReadDots(handle);
             Shade(Color.FromRgb(0x90, 0x90, 0x90));
-            await Task.Delay(waitMs);
-            var light = ReadDots(handle);
-            if (FrontWindow() != handle) return (null, frames);
+            long from = time.ElapsedMilliseconds;
             bool? live = null;
-            for (int i = 0; i < 2; i++)
-                if (dark[i] is int a && light[i] is int b) live = live == true || Math.Abs(b - a) > 45;
-            return (live, frames);
+            while (true)
+            {
+                await Task.Delay(40);
+                int ms = (int)(time.ElapsedMilliseconds - from);
+                if (FrontWindow() != handle) return (null, Rate(), ms);
+                var light = ReadDots(handle);
+                for (int i = 0; i < 2; i++)
+                    if (dark[i] is int a && light[i] is int b) live = live == true || Math.Abs(b - a) > 45;
+                if (live == true || live == null || ms >= longestMs) return (live, Rate(), ms);
+            }
         }
         finally
         {
@@ -145,7 +152,12 @@ public partial class MainWindow
             if (_drawChecking || _boot != null || WokeWithin(60)) return;
             later.Stop();
             _drawChecking = true;
-            try { _drawTestWorks = (await PictureIsLiveAsync(300)).Live == true; }
+            try
+            {
+                var seen = await PictureIsLiveAsync();
+                _drawTestWorks = seen.Live == true;
+                if (seen.Live != null) WakeLog($"After starting: {(_drawTestWorks ? $"a change shows after {seen.Ms} ms" : "the test doesn't see a change")}, {seen.Frames} frames a second  {ProcessSpeed.Describe()}");
+            }
             catch (Exception) { }
             finally { _drawChecking = false; }
             if (!_drawTestWorks && ++tries < 6) later.Start();
@@ -155,73 +167,79 @@ public partial class MainWindow
 
     // ---------------------------------------------------------------- after a wake
 
-    /// <summary>Checks the screen once SquareDeck is in front again, and gets the picture moving if it stands still.</summary>
+    /// <summary>A change that takes this long to show, or so few frames, is a freeze to whoever is holding the device.</summary>
+    private static bool TooSlow((bool? Live, int Frames, int Ms) seen) => seen.Live == true && (seen.Ms > 900 || seen.Frames < 8);
+
+    /// <summary>
+    /// Checks the screen once SquareDeck is in front again. A picture that's slow or stands still in the first half minute is
+    /// nearly always the graphics card still waking, and comes back by itself: that's only noted. Starting SquareDeck again is
+    /// for a picture that hasn't moved for a minute and a half (it used to happen after a few seconds, and took longer than waiting).
+    /// </summary>
     private async void CheckPictureAfterWake()
     {
         if (_drawChecking) return;
         _drawChecking = true;
         try
         {
-            await Task.Delay(2500); // the graphics card first
-            (bool? Live, int Frames) seen = (null, 0);
-            for (int i = 0; i < 20; i++) // up to a minute, while it's locked or something else is in front
+            await Task.Delay(1500); // the graphics card first
+            var time = Stopwatch.StartNew();
+            double? stillFrom = null;
+            bool surface = false, afresh = false;
+            int covered = 0, notes = 0;
+            while (time.Elapsed.TotalSeconds < 150)
             {
-                seen = await PictureIsLiveAsync(350);
-                if (seen.Live != null) break;
-                await Task.Delay(2500);
+                var seen = await PictureIsLiveAsync();
+                double at = time.Elapsed.TotalSeconds;
+                if (seen.Live == null)
+                {
+                    // Locked, or something else in front: up to a minute.
+                    stillFrom = null;
+                    if (++covered >= 20) { WakeLog("The picture is covered, not checked"); return; }
+                    await Task.Delay(2500);
+                    continue;
+                }
+                if (seen.Live == true && !TooSlow(seen))
+                {
+                    WakeLog($"The picture is live: a change shows after {seen.Ms} ms, {seen.Frames} frames a second" + (notes > 0 ? $", {at:0} s after the first look" : ""));
+                    if (surface || afresh) BringVideoBackAfterSleep();
+                    return;
+                }
+                if (notes++ < 12)
+                    WakeLog($"The picture is {(seen.Live == true ? $"slow: a change shows after {seen.Ms} ms" : "standing still")}, {seen.Frames} frames a second");
+                if (seen.Live == true) stillFrom = null;
+                else
+                {
+                    stillFrom ??= at;
+                    double still = at - stillFrom.Value;
+                    if (still > 12 && !surface)
+                    {
+                        surface = true;
+                        var took = Stopwatch.StartNew();
+                        PutVideoAwayForSleep();
+                        FreshSurface();
+                        TellWindowsAwake();
+                        WakeLog($"On a fresh surface, made in {took.ElapsedMilliseconds} ms");
+                    }
+                    // The window afresh. Only while WPF still draws at all: hiding a window waits for that.
+                    else if (still > 40 && !afresh && _drawTestWorks && seen.Frames > 20)
+                    {
+                        afresh = true;
+                        var took = Stopwatch.StartNew();
+                        var handle = new WindowInteropHelper(this).Handle;
+                        ShowWindowAs(handle, 0);
+                        ShowWindowAs(handle, 5);
+                        WindowActivator.BringToFront(this);
+                        TellWindowsAwake();
+                        WakeLog($"Window shown afresh in {took.ElapsedMilliseconds} ms");
+                    }
+                    else if (still > 90) { StartAgainAfterWake(); return; }
+                }
+                await Task.Delay(4000);
             }
-            if (seen.Live != false)
-            {
-                WakeLog($"The picture is {(seen.Live == true ? "live" : "covered, not checked")}, {seen.Frames} frames");
-                return;
-            }
-            WakeLog($"The picture stands still, {seen.Frames} frames, test {(_drawTestWorks ? "works" : "not known to work")} here");
-
-            // Without the video and without the graphics card.
-            PutVideoAwayForSleep();
-            _dynamicRetryTimer?.Stop();
-            _videoOffForSleep = true; // it comes back once this is over
-            _wakeDraw++; // DrawAfterWake's own rounds end here
-            SetDrawing(software: true);
-            TellWindowsAwake();
-            await Task.Delay(700);
-            seen = await PictureIsLiveAsync(600);
-            WakeLog($"Drawn without the graphics card: {Said(seen.Live)}, {seen.Frames} frames");
-            if (seen.Live != false) { LaterOnGraphicsCard(); return; }
-
-            // The window afresh. Only while WPF still draws at all: hiding a window waits for that.
-            if (seen.Frames > 2)
-            {
-                var handle = new WindowInteropHelper(this).Handle;
-                ShowWindowAs(handle, 0);
-                ShowWindowAs(handle, 5);
-                WindowActivator.BringToFront(this);
-                TellWindowsAwake();
-                await Task.Delay(700);
-                seen = await PictureIsLiveAsync(600);
-                WakeLog($"Window shown afresh: {Said(seen.Live)}, {seen.Frames} frames");
-                if (seen.Live != false) { LaterOnGraphicsCard(); return; }
-            }
-            StartAgainAfterWake();
+            WakeLog("Still slow after two and a half minutes: left as it is");
         }
         catch (Exception ex) { CrashLog.Write("Picture after sleep", ex); }
         finally { _drawChecking = false; }
-
-        static string Said(bool? live) => live switch { true => "live again", false => "still standing", _ => "covered" };
-    }
-
-    /// <summary>It draws again without the graphics card: back to it in a while, and checked once more.</summary>
-    private async void LaterOnGraphicsCard()
-    {
-        await Task.Delay(TimeSpan.FromSeconds(20));
-        SetDrawing(software: false);
-        TellWindowsAwake();
-        await Task.Delay(1000);
-        if (_drawChecking) return;
-        var seen = await PictureIsLiveAsync(400);
-        WakeLog($"Back on the graphics card: {(seen.Live == false ? "still standing, staying without it" : "fine")}");
-        if (seen.Live == false) { SetDrawing(software: true); TellWindowsAwake(); }
-        else BringVideoBackAfterSleep();
     }
 
     /// <summary>Nothing else brought the picture back: a fresh SquareDeck does.</summary>

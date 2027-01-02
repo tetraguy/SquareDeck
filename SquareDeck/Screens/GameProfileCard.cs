@@ -29,7 +29,22 @@ public sealed partial class GameProfileScreen
         _card ??= BuildCard();
         FillChips(p);
         Rows.Children.Add(_card);
-        if (!_artAsked) { _artAsked = true; _ = LoadArtAsync(); }
+        if (_artAsked) return;
+        _artAsked = true;
+        _ = LoadArtAsync();
+        if (_game.IsGame) _ = ShowTitleLogoAsync(FindLogoAsync(), _game.Name);
+    }
+
+    /// <summary>The game's logo (the one you chose, or SteamGridDB's), or null when it has none.</summary>
+    private Task<ImageSource?> FindLogoAsync()
+    {
+        var key = Host.Settings.SteamGridDbApiKey;
+        return Task.Run(async () =>
+        {
+            using var client = new SteamGridDbClient(key);
+            var path = await client.GetLogoAsync(_game, CancellationToken.None);
+            return path == null ? null : (ImageSource?)ImageLoader.FromFile(path, 920);
+        });
     }
 
     private Border BuildCard()

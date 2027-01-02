@@ -24,7 +24,7 @@ public sealed class HomeButtonOrderScreen : Screen
     private readonly TextBlock _where = Ui.Text("", 16, "SubtleBrush");
     private readonly TextBlock _how = Ui.Text("", 16, "SubtleBrush");
     private readonly HintBar _hints = new("");
-    private const double Size = 92, Gap = 18;
+    private const double Usual = 92, UsualGap = 18, Room = 1280 - 2 * 40 - 2 * 31; // the strip between the page's margins, less its own edges
 
     private static readonly Dictionary<string, string> Names = new()
     {
@@ -206,11 +206,15 @@ public sealed class HomeButtonOrderScreen : Screen
     {
         _row.Children.Clear();
         _row.ColumnDefinitions.Clear();
+        // Every button fits in the strip: with many of them they're drawn a little smaller. (A row wider than the strip was
+        // cut off at both ends, and with it the top of a button that's picked up.)
+        double slot = Math.Floor(Math.Min(Usual + UsualGap, Room / Math.Max(1, _order.Count)));
+        double k = slot / (Usual + UsualGap), Size = Math.Round(Usual * k);
         bool holding = _heldFrom >= 0;
         var accent = (Brush)(TryFindResource("AccentBrush") ?? Brushes.DeepSkyBlue);
         for (int i = 0; i < _order.Count; i++)
         {
-            _row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Size + Gap) });
+            _row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(slot) });
             string id = _order[i];
             var real = Host.HomeButtonFor(id);
             bool shown = Shown(id), here = i == _at, held = holding && here;
@@ -222,8 +226,8 @@ public sealed class HomeButtonOrderScreen : Screen
             cell.Children.Add(circle);
             var icon = new TextBlock
             {
-                Text = real?.Content as string ?? "", FontFamily = Ui.IconFont, FontSize = 36, HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, (Size - 40) / 2, 0, 0),
+                Text = real?.Content as string ?? "", FontFamily = Ui.IconFont, FontSize = Math.Round(36 * k), HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, (Size - 40 * k) / 2, 0, 0),
                 Foreground = real?.Foreground ?? (Brush)(TryFindResource("FgBrush") ?? Brushes.White),
             };
             cell.Children.Add(icon);
@@ -231,8 +235,8 @@ public sealed class HomeButtonOrderScreen : Screen
             {
                 // Hidden from Home: faded, with a small eye-off badge.
                 circle.Opacity = icon.Opacity = 0.35;
-                var badge = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Background = new SolidColorBrush(Switch2Settings.Off) };
-                badge.Child = new TextBlock { Text = "\uED1A", FontFamily = Ui.IconFont, FontSize = 15, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var badge = new Border { Width = 30 * k, Height = 30 * k, CornerRadius = new CornerRadius(15 * k), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Background = new SolidColorBrush(Switch2Settings.Off) };
+                badge.Child = new TextBlock { Text = "\uED1A", FontFamily = Ui.IconFont, FontSize = 15 * k, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 cell.Children.Add(badge);
             }
             var number = Ui.Text((i + 1).ToString(), 14, here ? "FgBrush" : "SubtleBrush");

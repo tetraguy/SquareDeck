@@ -50,10 +50,40 @@ public static class HowLongToBeat
     private static HttpClient MakeClient()
     {
         var http = Net.Client(TimeSpan.FromSeconds(20));
-        // The site turns away requests that don't look like a browser.
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         http.DefaultRequestHeaders.Referrer = new Uri(Base);
         return http;
+    }
+
+    // Who's asking: SquareDeck by its own name (the site's other tools do the same now); the older way when that's turned away.
+    private static readonly string[] Agents =
+    {
+        "SquareDeck/" + Updater.Current + " (+https://github.com/tetraguy/SquareDeck)",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    };
+    private static int _agent;
+
+    /// <summary>One request, the same asker for each step (the token only counts for the one who got it).</summary>
+    private static async Task<string> SendAsync(HttpMethod method, string url, CancellationToken ct, Action<HttpRequestMessage>? more = null)
+    {
+        using var request = new HttpRequestMessage(method, url);
+        request.Headers.TryAddWithoutValidation("User-Agent", Agents[_agent]);
+        more?.Invoke(request);
+        using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"{(int)response.StatusCode} from {new Uri(url).AbsolutePath}", null, response.StatusCode);
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>hltb.log: what the site answered when a lookup fails, the newest at the end.</summary>
+    private static void Log(string line)
+    {
+        try
+        {
+            string file = Path.Combine(Settings.DataDir, "hltb.log");
+            var lines = File.Exists(file) ? File.ReadAllLines(file).TakeLast(80).ToList() : new List<string>();
+            lines.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {line}");
+            File.WriteAllLines(file, lines);
+        }
+        catch (Exception) { }
     }
 
     private static Dictionary<string, Entry> Cache
@@ -117,6 +147,9 @@ public static class HowLongToBeat
             string name = game.OriginalName.Length > 0 ? game.OriginalName : game.Name;
             var found = await FindAsync(name, game.IsSteam ? game.AppId : 0, ct).ConfigureAwait(false);
             // A long name with a subtitle may be listed under its main title ("Title: Subtitle Edition").
+            // So is a special edition, under the game's own name.
+            if (found == null && Regex.Replace(name, @"\s*[:\-\u2013]?\s*\(?(the\s+)?(definitive|deluxe|ultimate|complete|gold|premium|standard|enhanced|special|legendary|anniversary|game of the year|goty|director.?s cut)(\s+edition)?\)?\s*$", "", RegexOptions.IgnoreCase) is { Length: > 2 } plain && plain != name)
+                found = await FindAsync(plain, game.IsSteam ? game.AppId : 0, ct).ConfigureAwait(false);
             if (found == null && Regex.Match(name, @"^(.{3,}?)\s*[:\-–]\s") is { Success: true } m)
                 found = await FindAsync(m.Groups[1].Value, game.IsSteam ? game.AppId : 0, ct).ConfigureAwait(false);
             lock (Lock) Cache[game.Key] = new Entry { Times = found, Checked = DateTime.UtcNow };
@@ -132,15 +165,27 @@ public static class HowLongToBeat
     {
         string terms = Clean(name);
         if (terms.Length == 0) return null;
-        JsonNode? results;
-        try { results = await SearchAsync(terms, ct).ConfigureAwait(false); }
-        catch (HttpRequestException) when (!ct.IsCancellationRequested)
+        JsonArray? data = null;
+        // The page answered last time when plain requests didn't: straight to it.
+        if (_byPage) data = await ByPageAsync(terms, ct).ConfigureAwait(false);
+        for (int attempt = 0; data == null; attempt++)
         {
-            // The address or token may have just changed: read them again once.
-            _searchPath = null;
-            results = await SearchAsync(terms, ct).ConfigureAwait(false);
+            try
+            {
+                data = (await SearchAsync(terms, ct).ConfigureAwait(false))?["data"] as JsonArray ?? throw new HttpRequestException("an answer with no results in it");
+                _awayUntil = default;
+            }
+            catch (HttpRequestException ex) when (!ct.IsCancellationRequested)
+            {
+                Log($"\"{terms}\", as {Agents[_agent].Split(' ')[0]}: {ex.Message}");
+                // The address or token may have just changed: read them again, and then ask the other way.
+                _searchPath = null;
+                if (attempt % 2 == 1) _agent = (_agent + 1) % Agents.Length;
+                if (attempt == 1 && !_byPage && (data = await ByPageAsync(terms, ct).ConfigureAwait(false)) != null) { _byPage = true; _awayUntil = default; break; }
+                if (attempt >= Agents.Length * 2 - 1) { _byPage = false; _awayUntil = DateTime.UtcNow.AddMinutes(5); throw; }
+                await Task.Delay(400, ct).ConfigureAwait(false);
+            }
         }
-        if (results?["data"] is not JsonArray data) return null;
 
         HltbTimes? best = null;
         double bestScore = 0;
@@ -168,25 +213,43 @@ public static class HowLongToBeat
         return bestScore >= 0.62 && best is { Any: true } ? best : null;
     }
 
+    private static bool _byPage;
+
+    /// <summary>The search made by the site's own page (HltbPage), or null.</summary>
+    private static async Task<JsonArray?> ByPageAsync(string terms, CancellationToken ct)
+    {
+        try
+        {
+            string? text = await HltbPage.SearchAsync(terms, ct).ConfigureAwait(false);
+            if (text != null && JsonNode.Parse(text)?["data"] is JsonArray found) return found;
+            Log($"\"{terms}\", through its page: {(text == null ? "no answer" : "an answer with no results in it")}");
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { Log($"\"{terms}\", through its page: {ex.Message}"); }
+        return null;
+    }
+
+    /// <summary>Asks again now, without waiting out the last failure (a game's page or Backlog Boss was opened).</summary>
+    public static void TryAgain() => _awayUntil = default;
+
     /// <summary>The site is answering with web pages instead of results: left alone until then.</summary>
     private static DateTime _awayUntil;
 
+    /// <summary>The site couldn't be asked lately, so "not found" doesn't mean anything now.</summary>
+    public static bool Away => DateTime.UtcNow < _awayUntil;
+
     /// <summary>
     /// The site's answer. It sometimes sends a web page (a "are you a browser" check, or a page for an address that has
-    /// moved) where the results should be: that counts as the site not being reachable, and it's left alone for an hour.
+    /// moved) where the results should be: that counts as the site not being reachable.
     /// </summary>
     private static JsonNode? ReadAnswer(string text)
     {
         try
         {
-            var node = JsonNode.Parse(text);
-            _awayUntil = default;
-            return node;
+            return JsonNode.Parse(text);
         }
         catch (JsonException ex)
         {
-            _awayUntil = DateTime.UtcNow.AddHours(1);
-            throw new HttpRequestException("HowLongToBeat sent a web page instead of results", ex);
+            throw new HttpRequestException("a web page instead of results", ex);
         }
     }
 
@@ -198,7 +261,7 @@ public static class HowLongToBeat
         string? token = null, key = null, value = null;
         try
         {
-            var init = await Http.GetStringAsync(Base + path + "/init?t=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ct).ConfigureAwait(false);
+            var init = await SendAsync(HttpMethod.Get, Base + path + "/init?t=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ct).ConfigureAwait(false);
             if (ReadAnswer(init) is JsonObject auth)
                 foreach (var (field, v) in auth)
                 {
@@ -235,18 +298,15 @@ public static class HowLongToBeat
         };
         if (!string.IsNullOrEmpty(key) && value != null) body[key] = value;
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, Base + path)
+        return ReadAnswer(await SendAsync(HttpMethod.Post, Base + path, ct, request =>
         {
-            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
-        };
+        request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         request.Headers.TryAddWithoutValidation("Accept", "*/*");
-        request.Headers.TryAddWithoutValidation("Origin", Base);
+        request.Headers.TryAddWithoutValidation("Origin", Base.TrimEnd('/'));
         if (token != null) request.Headers.TryAddWithoutValidation("x-auth-token", token);
         if (key != null) request.Headers.TryAddWithoutValidation("x-hp-key", key);
         if (value != null) request.Headers.TryAddWithoutValidation("x-hp-val", value);
-        using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return ReadAnswer(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        }).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -259,7 +319,7 @@ public static class HowLongToBeat
         string found = "api/search/site";
         try
         {
-            var html = await Http.GetStringAsync(Base, ct).ConfigureAwait(false);
+            var html = await SendAsync(HttpMethod.Get, Base, ct).ConfigureAwait(false);
             var scripts = Regex.Matches(html, @"src=""(/_next/static/chunks/[^""]+\.js)""").Select(m => m.Groups[1].Value).Distinct().ToList();
             // The page's own scripts (_app, pages) are the likely ones: look at those first.
             scripts = scripts.OrderBy(s => s.Contains("/pages/") || s.Contains("_app") ? 0 : 1).Take(40).ToList();
@@ -269,7 +329,7 @@ public static class HowLongToBeat
             {
                 ct.ThrowIfCancellationRequested();
                 string js;
-                try { js = await Http.GetStringAsync(Base.TrimEnd('/') + src, ct).ConfigureAwait(false); }
+                try { js = await SendAsync(HttpMethod.Get, Base.TrimEnd('/') + src, ct).ConfigureAwait(false); }
                 catch (HttpRequestException) { continue; }
                 var m = post.Match(js);
                 if (!m.Success) continue;

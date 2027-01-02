@@ -96,6 +96,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        BootShow.Note("  window parts");
         JoinBootShow(); // the startup animation already playing in front
         // Touch: no press-and-hold circle, flick gestures or tap ripples getting in the way of scrolling and tapping.
         System.Windows.Input.Stylus.SetIsPressAndHoldEnabled(this, false);
@@ -126,25 +127,37 @@ public partial class MainWindow : Window
         ApplyHintLabels();
         UiSound.Configure(Settings);
         UiSound.SetLaunchChime(Settings.LaunchChime, Settings.LaunchChimeFile);
+        BootShow.Note("  look and sounds");
         RelocateSavedPaths();
+        BootShow.Note("  saved paths");
         Motion.RegisterTilePulse();
         _gamepad.SummonCombo = Settings.SummonCombo;
         ApplyWallpaper();
+        BootShow.Note("  wallpaper");
         ApplyAvatar();
+        BootShow.Note("  profile picture");
         InitExtras();
+        BootShow.Note("  extras");
         InitMore();
+        BootShow.Note("  more");
         InitFullscreenGuard();
         InitPower();
+        BootShow.Note("  power");
         InitSuspend();
         InitQuickResume(); // 9.4.3, Experimental
+        BootShow.Note("  quick resume");
         ApplyUiStyle();
+        BootShow.Note("  style");
         InitDynamicBackground();
+        BootShow.Note("  moving background");
         InitLeanMode();
         InitRest();
         InitLabs();
+        BootShow.Note("  labs");
 
         GameList.ItemsSource = _view;
         RefreshHomeButtons();
+        BootShow.Note("  home buttons");
         foreach (var b in ButtonRow.Children.OfType<Button>())
         {
             b.MouseEnter += (_, _) => ButtonLabel.Text = b.ToolTip as string ?? "";
@@ -159,6 +172,7 @@ public partial class MainWindow : Window
         _padTimer.Tick += (_, _) => PollGamepad();
         _padTimer.Start();
         _gamepad.StartSampler(); // 9.0.38: quick taps between polls still count
+        BootShow.Note("  controller");
         Deactivated += (_, _) => _gamepad.Reset();
 
         _runningTimer.Tick += (_, _) => PollRunning();
@@ -167,6 +181,7 @@ public partial class MainWindow : Window
         _updateTimer.Tick += (_, _) => RefreshUpdateStates();
         _updateTimer.Start();
         StartSteamWatch(); // games installed or uninstalled in Steam while SquareDeck is open
+        BootShow.Note("  steam watch");
 
         // Wait until the highlight settles before fetching artwork for the background.
         _heroTimer.Tick += (_, _) =>
@@ -181,6 +196,7 @@ public partial class MainWindow : Window
         _connectionTimer.Start();
         UpdateConnections();
 
+        BootShow.Note("  connections");
         Loaded += async (_, _) =>
         {
             _scroll = FindChild<ScrollViewer>(GameList);
@@ -256,6 +272,7 @@ public partial class MainWindow : Window
             // SquareDeck closing: its frame cap goes with it (straight away: the app is about to end).
             if (_capBefore is { } capBefore) { try { AmdAdlx.RestoreCap(capBefore); _capBefore = null; } catch (Exception) { } }
             Screens.PerfOverlay.CloseAll();
+            if (Screens.StreamingScreen.Current?.InPip == true) Screens.StreamingScreen.CloseKept();
             FrameGen.Shutdown();
             _loadCts?.Cancel();
             OnClosedExtras();

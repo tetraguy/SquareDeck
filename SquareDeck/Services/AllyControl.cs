@@ -195,6 +195,10 @@ public static class AllyControl
             ? Brightness.OrderBy(b => Math.Abs(b - lp)).First()
             : ScreenSynced(s) ?? BrightnessPercent(s);
 
+    /// <summary>The lights follow the screen's brightness now: it's on, and the running game's own brightness isn't used instead.</summary>
+    public static bool FollowsScreen(Settings s) =>
+        s.AllyLightSyncScreen && !(_playing && !_gameBrightnessSkipped && _runningProfile?.LightPercent != null);
+
     /// <summary>
     /// 10.6.3: "Match the screen brightness": the screen's level in steps of 5 (never under 5, so the rings stay
     /// visible), or null when it's off or the screen's brightness can't be read.

@@ -28,8 +28,8 @@ namespace SquareDeck.Widget
 
         private static readonly Color AmberColor = Color.FromArgb(255, 0xFF, 0xB0, 0x3B);
 
-        private static readonly string[] CardIds = { "game", "media", "power", "live", "ally", "notes", "launch", "favorites", "resume", "quick" };
-        private static readonly string[] CardNames = { "Game", "Now playing", "Power", "Live", "ROG Ally", "Game notes", "Launch", "Favorites", "Quick Resume", "Quick" };
+        private static readonly string[] CardIds = { "game", "media", "power", "record", "live", "ally", "notes", "launch", "favorites", "resume", "quick" };
+        private static readonly string[] CardNames = { "Game", "Now playing", "Power", "Recording", "Live", "ROG Ally", "Game notes", "Launch", "Favorites", "Quick Resume", "Quick" };
 
         private Border CardOf(string id)
         {
@@ -80,6 +80,7 @@ namespace SquareDeck.Widget
         {
             BuildPowerExtras();
             BuildThermal();
+            BuildRecord(cards); // WidgetPage.Record.cs
             BuildNotes(cards);
             BuildLaunch(cards);
             BuildFavorites(cards);
@@ -708,6 +709,7 @@ namespace SquareDeck.Widget
             // Which experimental cards show.
             Guard("showing the cards", () =>
             {
+                ApplyRecord(s);
                 ShowCard("notes", _labs.Contains("wnotes") && running.Length > 0);
                 ShowCard("launch", _labs.Contains("wapps"));
                 ShowCard("favorites", _labs.Contains("wfavorites"));

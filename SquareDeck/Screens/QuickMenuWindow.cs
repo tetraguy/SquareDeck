@@ -77,7 +77,7 @@ public sealed partial class QuickMenuWindow : Window
         public required TextBlock Glyph, Label, Value;
         public required Border Dot;
         public required ScaleTransform Scale;
-        public required Action Run;
+        public required Action Run { get; set; }
         public Func<bool?>? On;
         public Func<string?>? Text;
         /// <summary>Why it can't be chosen right now (null when it can): shown instead of running it.</summary>
@@ -223,10 +223,13 @@ public sealed partial class QuickMenuWindow : Window
         private bool _focused;
         private int? _pending;
         private DateTime _pendingAt;
+        private readonly Func<int, string>? _icon; // the icon for a value (the speaker's waves)
+        private readonly SunIcon? _sun;            // or a sun with more rays the higher it is
 
         public SliderRow(QuickMenuWindow menu, string glyph, string name, int min, int max, int step, Func<int?> get, Action<int> set, Func<int, string> label,
-            Action? accept = null, string? acceptName = null, string? tip = null)
+            Action? accept = null, string? acceptName = null, string? tip = null, Func<int, string>? icon = null, bool sun = false)
         {
+            _icon = icon;
             _menu = menu; _get = get; _set = set; _label = label; _min = min; _max = Math.Max(min + 1, max); _step = step;
             _accept = accept; _acceptName = acceptName; _tip = tip;
             _glyph = Glyph(glyph, 20);
@@ -236,7 +239,8 @@ public sealed partial class QuickMenuWindow : Window
             _valuePill = new Border { Child = _value, CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 3, 10, 4), HorizontalAlignment = HorizontalAlignment.Right };
             var top = new Grid();
             var left = new StackPanel { Orientation = Orientation.Horizontal };
-            left.Children.Add(_glyph);
+            if (sun) left.Children.Add(_sun = new SunIcon(24) { Margin = new Thickness(-2, 0, 10, 0) });
+            else left.Children.Add(_glyph);
             left.Children.Add(_title);
             top.Children.Add(left);
             top.Children.Add(_valuePill);
@@ -307,6 +311,8 @@ public sealed partial class QuickMenuWindow : Window
             _fill.Width = w <= 0 ? 0 : Math.Max(10, w * part);
             _thumb.Margin = new Thickness(w <= 0 ? 0 : Math.Clamp(w * part - 10, 0, Math.Max(0, w - 20)), 0, 0, 0);
             _glyph.Foreground = Solid(_focused ? _menu._accent : _menu._subtle);
+            if (_icon != null) _glyph.Text = _icon(v);
+            _sun?.Show(part, Solid(_focused ? _menu._accent : _menu._subtle));
         }
     }
 
@@ -329,6 +335,10 @@ public sealed partial class QuickMenuWindow : Window
     private readonly TextBlock _battery = Label("", 14, bold: true);
     private readonly TextBlock _batteryGlyph = Glyph("\uE83F", 18);
     private readonly TextBlock _wifiGlyph = Glyph("\uE701", 17);
+    private readonly ContentControl _batteryFace = new() { Focusable = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0), Visibility = Visibility.Collapsed };
+    private (string, int, bool) _batteryDrawn;
+    private readonly TextBlock _phones = Label("", 14, bold: true), _phonesGlyph = Glyph("\uE7F6", 16);
+    private readonly Border _phonesPill = new() { CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 5, 12, 6), Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
     private readonly Border _batteryPill = new() { CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 5, 12, 6) };
     private readonly Border _closeButton = new() { Width = 38, Height = 38, CornerRadius = new CornerRadius(19), Margin = new Thickness(10, 0, 0, 0), Cursor = Cursors.Hand };
     private readonly TextBlock _tip = Label("", 13);
@@ -339,9 +349,10 @@ public sealed partial class QuickMenuWindow : Window
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _disarm = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly List<Item> _list = new();
-    private readonly List<(string Name, string Glyph)> _tabs = new() { ("Details", "\uE946"), ("Game", "\uE7FC"), ("Performance", "\uEC4A"), ("Settings", "\uE9E9"), ("Device", "\uE7F8") };
+    private readonly List<(int Id, string Key, string Name, string Glyph)> _tabs = new(); // the ones shown, in order (SetTabs)
     private const int GameTab = 1;
-    private int _tab = GameTab, _focus = -1;
+    private int _tab = GameTab, _focus = -1; // _tab is the tab's number in QuickMenuTabs, wherever it stands
+    private int TabAt => Math.Max(0, _tabs.FindIndex(t => t.Id == _tab));
     private JsonObject _state = new();
     private string _shape = "";
     private IntPtr _previous;
@@ -353,6 +364,7 @@ public sealed partial class QuickMenuWindow : Window
     private DropShadowEffect? _glow, _glowRed;
     private string? _shownTip, _shownHints;
     private readonly CpuMeter _cpu = new();
+    private readonly GpuMeter _gpu = new();
 
     public bool IsOpen { get; private set; }
 
@@ -394,7 +406,14 @@ public sealed partial class QuickMenuWindow : Window
         _batteryGlyph.Margin = new Thickness(0, 0, 6, 0);
         batteryRow.Children.Add(_batteryGlyph);
         batteryRow.Children.Add(_battery);
+        batteryRow.Children.Insert(1, _batteryFace);
         _batteryPill.Child = batteryRow;
+        var phonesRow = new StackPanel { Orientation = Orientation.Horizontal };
+        _phonesGlyph.Margin = new Thickness(0, 0, 6, 0);
+        phonesRow.Children.Add(_phonesGlyph);
+        phonesRow.Children.Add(_phones);
+        _phonesPill.Child = phonesRow;
+        status.Children.Add(_phonesPill);
         status.Children.Add(_batteryPill);
         _closeButton.Child = new TextBlock { Text = "\uE711", FontFamily = IconFont, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _closeButton.ToolTip = "Back to the game";
@@ -474,13 +493,14 @@ public sealed partial class QuickMenuWindow : Window
 
     // ---------------------------------------------------------------- opening and closing
 
-    /// <summary>Opens on the Game tab (10.9.9), or on <paramref name="tab"/>.</summary>
+    /// <summary>Opens on the tab chosen in Settings (Game, another one, or the one it was left on), or on <paramref name="tab"/>.</summary>
     public void OpenMenu(int? tab = null)
     {
         if (IsOpen && !_closing) return;
         _closing = false;
         SetTabs();
-        _tab = Math.Clamp(tab ?? GameTab, 0, _tabs.Count - 1);
+        _tab = tab ?? QuickMenuTabs.Start(_host.Settings);
+        if (_tabs.All(t => t.Id != _tab)) _tab = GameTab;
         _soundsOn = _host.Settings.QuickMenuSounds;
         HidePreview();
         _previous = WindowActivator.Foreground();
@@ -504,10 +524,12 @@ public sealed partial class QuickMenuWindow : Window
         RefreshClock();
         bool takes = _host.Settings.QuickMenuFocus;
         SetNoActivate(!takes);
+        RecordingOverlay.KeepOut(this, Recording);
         ShowActivated = takes;
         if (!IsVisible) Show();
         if (takes) WindowActivator.ShowOnTop(this); else WindowActivator.KeepOnTop(this);
         IsOpen = true;
+        _gpu.Restart();
         _tick.Start();
         PlaceTabPill(animate: false);
         // Slides in from its side with a little settle; the scrim fades in behind.
@@ -522,7 +544,15 @@ public sealed partial class QuickMenuWindow : Window
         else _companion.Visibility = Visibility.Collapsed; // it's there for the game
         Sound(UiSound.Select); _host.QuickMenuRumble("select");
         // Paused every time the menu opens (Device > This menu), when the game allows it.
-        if (_host.Settings.QuickMenuPause) _ = PauseAsync(quiet: true);
+        // Taking the focus isn't enough for every game: many read the controller whether they're in front or not. Held still
+        // while the menu is open, they can't react to it, so this is on from the start (it can be turned off there).
+        if (!_host.Settings.QuickMenuPauseSet)
+        {
+            _host.Settings.QuickMenuPauseSet = true;
+            _host.Settings.QuickMenuPause = true;
+            _host.Settings.Save();
+        }
+        if (_host.Settings.QuickMenuPause && takes) _ = PauseAsync(quiet: true);
     }
 
     /// <summary>Slides away; the game (or whatever was in front) gets the focus back unless <paramref name="restore"/> is false.</summary>
@@ -531,6 +561,8 @@ public sealed partial class QuickMenuWindow : Window
         if (!IsOpen || _closing) return;
         _closing = true;
         _tick.Stop();
+        string left = QuickMenuTabs.All.First(t => t.Id == _tab).Key;
+        if (_host.Settings.QuickMenuLastTab != left) { _host.Settings.QuickMenuLastTab = left; _host.Settings.Save(); }
         _companion.Leave();
         HidePreview();
         Disarm();
@@ -642,7 +674,7 @@ public sealed partial class QuickMenuWindow : Window
 
     private void SwitchTab(int delta)
     {
-        _tab = (_tab + delta + _tabs.Count) % _tabs.Count;
+        _tab = _tabs[((TabAt + delta) % _tabs.Count + _tabs.Count) % _tabs.Count].Id;
         Sound(UiSound.Page); _host.QuickMenuRumble("tab");
         _shape = "";
         BuildTab(keepFocus: false);
@@ -700,6 +732,9 @@ public sealed partial class QuickMenuWindow : Window
     private void RefreshState()
     {
         if (!IsOpen) return;
+        // The game took the focus back by itself (some do a moment later): the menu keeps it while it's open.
+        // (Not while it's paused: a window that can't answer shouldn't be asked for anything, and it can't hear the controller.)
+        if (!_closing && _host.Settings.QuickMenuFocus && !_host.QuickMenuPaused && !WindowActivator.IsInFront(this)) WindowActivator.ShowOnTop(this);
         _state = SafeState();
         _cpu.Sample();
         RefreshClock();
@@ -724,6 +759,32 @@ public sealed partial class QuickMenuWindow : Window
         var low = pct is < 20 && !plugged;
         _batteryGlyph.Foreground = Solid(low ? Red : plugged ? Green : _text);
         _batteryPill.Background = Solid(low ? Color.FromArgb(0x40, Red.R, Red.G, Red.B) : _card);
+        // The battery look chosen in Settings (Top bar), here too.
+        string style = _host.Settings.BatteryIcon;
+        bool drawn = pct is int && style != "classic" && BatteryFace.Styles.Any(f => f.Id == style);
+        _batteryGlyph.Visibility = drawn ? Visibility.Collapsed : Visibility.Visible;
+        _batteryFace.Visibility = drawn ? Visibility.Visible : Visibility.Collapsed;
+        bool inside = drawn && BatteryFace.HasNumber(style);
+        _battery.Visibility = inside ? Visibility.Collapsed : Visibility.Visible;
+        _batteryFace.Margin = new Thickness(0, 0, inside ? 0 : 7, 0);
+        if (drawn && _batteryDrawn != (style, pct!.Value, plugged))
+        {
+            _batteryDrawn = (style, pct.Value, plugged);
+            var face = BatteryFace.Build(style, pct.Value, plugged);
+            face.LayoutTransform = new ScaleTransform(0.8, 0.8);
+            _batteryFace.Content = face;
+        }
+        // Bluetooth headphones, beside it.
+        var phones = _host.QuickMenuHeadphones();
+        _phonesPill.Visibility = phones == null ? Visibility.Collapsed : Visibility.Visible;
+        if (phones is { } on)
+        {
+            _phones.Text = on.Percent + "%";
+            _phonesPill.ToolTip = $"{on.Name}: {on.Percent}% battery";
+            _phonesPill.Background = Solid(on.Percent <= 15 ? Color.FromArgb(0x40, Red.R, Red.G, Red.B) : _card);
+            _phones.Foreground = Solid(_text);
+            _phonesGlyph.Foreground = Solid(on.Percent <= 15 ? Red : _text);
+        }
         _wifiGlyph.Text = Bool("toggles.airplane") == true ? "\uE709" : "\uE701";
         _wifiGlyph.Foreground = Solid(Bool("toggles.wifi") == false && Bool("toggles.airplane") != true ? _off : _subtle);
     }
@@ -757,7 +818,7 @@ public sealed partial class QuickMenuWindow : Window
     /// <summary>What decides a tab's layout; when it changes the tab is laid out again.</summary>
     private string Shape() => string.Join("|", _tab, Node("game") != null, Str("game.key"), Bool("tdp.ready"), Bool("tdp.profile"), Node("media") != null,
         Node("brightness") != null, Node("ally") != null, Node("fpscap") != null, (Node("rates") as JsonArray)?.Count, (Node("quick") as JsonArray)?.Count, Node("toggles.cpuboost") != null,
-        _tab == GameTab ? string.Join(",", Suspended().Select(g => g.Key)) : "", _tab == 0 ? _detailsVersion : 0, SpShape());
+        _tab == GameTab ? string.Join(",", Suspended().Select(g => g.Key)) : "", _tab == 0 ? _detailsVersion : 0, SpShape(), Str("record.state"), StreamingScreen.Current?.InPip == true);
 
     // ---------------------------------------------------------------- the tabs
 
@@ -799,7 +860,7 @@ public sealed partial class QuickMenuWindow : Window
         _tabPill.Effect = new DropShadowEffect { Color = _accent, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.5 };
         for (int i = 0; i < _tabs.Count; i++)
         {
-            bool on = i == _tab;
+            bool on = _tabs[i].Id == _tab;
             _tabCells.ColumnDefinitions.Add(new ColumnDefinition { Width = on ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
             var glyph = Glyph(_tabs[i].Glyph, 15);
             glyph.Foreground = Solid(on ? _bg : _subtle);
@@ -814,7 +875,7 @@ public sealed partial class QuickMenuWindow : Window
             }
             var cell = new Border { Child = row, Padding = new Thickness(on ? 16 : 6, 8, on ? 16 : 6, 9), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = _tabs[i].Name };
             int index = i;
-            cell.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (index != _tab) SwitchTab(index - _tab); };
+            cell.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (index != TabAt) SwitchTab(index - TabAt); };
             Grid.SetColumn(cell, i);
             _tabCells.Children.Add(cell);
         }
@@ -825,10 +886,11 @@ public sealed partial class QuickMenuWindow : Window
         // The pill sits under the chosen tab's column (laid out first, since the chosen one is as wide as its name).
         _tabCells.UpdateLayout();
         var cols = _tabCells.ColumnDefinitions;
-        if (_tabTrack.ActualWidth <= 0 || cols.Count <= _tab) return;
-        double width = cols[_tab].ActualWidth;
+        int at = TabAt;
+        if (_tabTrack.ActualWidth <= 0 || cols.Count <= at) return;
+        double width = cols[at].ActualWidth;
         double to = 0;
-        for (int i = 0; i < _tab; i++) to += cols[i].ActualWidth;
+        for (int i = 0; i < at; i++) to += cols[i].ActualWidth;
         if (!animate || Theme.ReduceMotion || _tabPill.ActualWidth <= 0)
         {
             _tabPill.BeginAnimation(WidthProperty, null);
@@ -1405,8 +1467,16 @@ public sealed partial class QuickMenuWindow : Window
         _list.Add(new Static(hero, Hero));
 
         // The main choices, biggest first.
-        var resume = MakeCell("\uE768", game ? "Resume" : "Close menu", () => CloseMenu(), primary: true, tall: true, weight: 1.35,
-            tip: game ? "Back to the game. B or the menu button do the same." : "Back to what you were doing.");
+        // The running game comes to the front, whatever the menu was opened over. Asked for while the menu still has the
+        // focus (Windows lets it hand that on), and once more when it has gone.
+        void BackToGame()
+        {
+            if (!library) { CloseMenu(); return; }
+            bool there = _host.QuickMenuBringGame();
+            CloseMenu(restore: !there, () => { if (_host.QuickMenuBringGame()) return; if (there) WindowActivator.Focus(_previous); });
+        }
+        var resume = MakeCell("\uE768", game ? "Resume" : "Close menu", BackToGame, primary: true, tall: true, weight: 1.35,
+            tip: library ? "Brings the game to the front." : game ? "Back to the game. B or the menu button do the same." : "Back to what you were doing.");
         if (library)
         {
             string? blocker() => !_host.QuickMenuQuickResumeOn ? null : _host.QuickMenuSuspendBlocker();
@@ -1460,11 +1530,53 @@ public sealed partial class QuickMenuWindow : Window
             Header("Recently Played");
             Row(118, recent.Select(g => MakeGameCell(g.Key, g.Name)).ToArray());
         }
+        // The apps opened last (off until turned on: Settings > In-game menu, or Device > This menu).
+        if (_host.Settings.QuickMenuApps && _host.QuickMenuRecentApps() is { Count: > 0 } apps)
+        {
+            Header("Apps");
+            Row(118, apps.Count < 4 ? 4 : 0, apps.Select(a =>
+            {
+                var cell = MakeGameCell(a.Key, a.Name);
+                cell.Run = () => Then(() => _host.QuickMenuOpenApp(a.Key), 120, restore: false);
+                cell.Tip = "Opens " + a.Name + ". The game keeps running.";
+                return cell;
+            }).ToArray());
+        }
+
+        // A streaming service in the small window: its remote.
+        if (StreamingScreen.Current is { InPip: true } show)
+        {
+            var s = _host.Settings;
+            Header("Picture in Picture", show.Service.Name);
+            Row(84, MakeCell("\uE768", "Play / pause", () => show.PipToggle(), text: () => show.NowPlaying ? "Playing" : "Paused", tip: show.NowTitle.Length > 0 ? show.NowTitle : show.Service.Name),
+                    MakeCell("\uE8A7", "Corner", () =>
+                    {
+                        s.StreamingPipCorner = StreamingPip.Corners[(Array.FindIndex(StreamingPip.Corners, c => c.Id == s.StreamingPipCorner) + 1) % StreamingPip.Corners.Length].Id;
+                        s.Save();
+                        show.PipPlace();
+                        foreach (var item in _list) item.Refresh();
+                    }, text: () => StreamingPip.Corners.FirstOrDefault(c => c.Id == s.StreamingPipCorner).Name, tip: "Moves it to the next corner."),
+                    MakeCell("\uE740", "Size", () =>
+                    {
+                        s.StreamingPipSize = StreamingPip.Sizes[(Array.FindIndex(StreamingPip.Sizes, c => c.Id == s.StreamingPipSize) + 1) % StreamingPip.Sizes.Length].Id;
+                        s.Save();
+                        show.PipPlace();
+                        foreach (var item in _list) item.Refresh();
+                    }, text: () => StreamingPip.Sizes.FirstOrDefault(c => c.Id == s.StreamingPipSize).Name, tip: "Small, medium or large."),
+                    MakeCell("\uE711", "Close", () => { show.PipClose(); RefreshState(); }, danger: true, tip: "Closes " + show.Service.Name + "."));
+        }
 
         Header("Capture and tools");
         Row(84, MakeCell("\uE722", "Screenshot", () => Then(() => _host.QuickMenuAction("screenshot"), 350), tip: "Takes a screenshot once the menu is out of the way. X does it from anywhere in the menu."),
-                MakeCell("\uE7C8", "Record", () => Then(() => _host.QuickMenuAction("record"), 350), tip: "Starts or stops recording the game."),
+                RecordCell(),
                 MakeCell("\uE765", "Keyboard", () => Then(() => _host.QuickMenuAction("keyboard"), 200), tip: "Opens the on-screen keyboard over the game."));
+        if (Str("record.state") is "on" or "paused")
+        {
+            bool held = Str("record.state") == "paused";
+            Row(72, MakeCell(held ? "\uE768" : "\uE769", held ? "Resume recording" : "Pause recording",
+                () => { if (held) Then(() => Request("recordpause"), 350); else Request("recordpause"); }, bar: true, text: RecordTime,
+                tip: held ? "Goes on with the recording once the menu is out of the way." : "What happens until you resume isn't in the video."));
+        }
         Row(84, MakeCell("\uE9F5", "Task Manager", () => Then(() => _host.QuickMenuAction("taskmanager"), 150, restore: false), tip: "Opens Task Manager, for an app that's stuck."),
                 MakeCell("\uE7C4", "Desktop", () => Then(() => _host.QuickMenuAction("desktop"), 150, restore: false), tip: "Shows the Windows desktop."),
                 MakeCell("\uE8A9", "Game Bar", () => Then(() => _host.QuickMenuAction("gamebar"), 200), tip: "Opens the Xbox Game Bar."));
@@ -1515,14 +1627,16 @@ public sealed partial class QuickMenuWindow : Window
     private void BuildPerformance()
     {
         // Live readings, as tiles with big numbers.
-        var stats = new UniformGrid3();
+        var stats = new UniformGrid3 { Wide = _panel.Width >= 520 };
         void Stats()
         {
             var tiles = new List<(string Glyph, string Value, string Name)>();
             if (Int("fps") is int fps) tiles.Add(("\uE7F4", fps.ToString(), "FPS"));
             if (_cpu.Percent is double cpu) tiles.Add(("\uE950", $"{cpu:0}%", "CPU"));
+            _gpu.Sample(); // read while this tab is open only; the number is there from the next second
+            if (_gpu.Known) tiles.Add(("\uE9D9", _gpu.Percent is double gpu ? $"{gpu:0}%" : "\u2026", "GPU"));
             if (_cpu.MemoryPercent is double mem) tiles.Add(("\uE964", $"{mem:0}%", "Memory"));
-            if (Int("tdp.watts") is int w && Bool("tdp.ready") == true) tiles.Add(("\uE945", w + " W", "Power limit"));
+            if (Int("tdp.watts") is int w && Bool("tdp.ready") == true) tiles.Add(("\uE945", w + " W", "TDP"));
             if ((Int("ally.rpm") ?? Int("fan")) is int rpm) tiles.Add(("\uE9CA", rpm.ToString(), "Fan RPM"));
             if (Int("battery") is int bat) tiles.Add(("\uE83F", bat + "%", Bool("plugged") == true ? "Charging" : "Battery"));
             stats.Fill(tiles.Select(t => StatTile(t.Glyph, t.Value, t.Name)));
@@ -1537,7 +1651,7 @@ public sealed partial class QuickMenuWindow : Window
             _list.Add(new SliderRow(this, "\uE945", "TDP", min, max, 1, () => Int("tdp.watts"), w => Request("tdp", new JsonObject { ["watts"] = w }),
                 w => w + " W" + (Bool("tdp.profile") == true ? "  ·  game profile" : Bool("tdp.session") == true ? "  ·  this session" : ""),
                 tip: "How much power the processor may use. Lower lasts longer on battery; higher runs games faster."));
-            // The five presets of a game's profile: each sets the limit, CPU boost and Windows' power mode.
+            // The presets of a game's profile: each sets the limit, CPU boost and Windows' power mode.
             if (TdpControl.Chip is { } presetChip)
                 Rows(PowerPresets.For(presetChip).Select(p => MakeCell(p.Glyph, p.Name, () => Request("powerpreset", new JsonObject { ["id"] = p.Id }), on: () => Str("tdp.preset") == p.Id,
                     text: () => p.Watts + " W", tip: Loc.T(p.About) + ". " + Loc.T(p.Boost ? "CPU boost is on." : "CPU boost is off."))), 3, 84);
@@ -1605,10 +1719,12 @@ public sealed partial class QuickMenuWindow : Window
     private sealed class UniformGrid3
     {
         public readonly System.Windows.Controls.Primitives.UniformGrid View = new() { Columns = 3, Margin = new Thickness(0, 0, -8, 4) };
+        public bool Wide; // room for four tiles on a row
         public void Fill(IEnumerable<Border> tiles)
         {
             View.Children.Clear();
             foreach (var t in tiles) View.Children.Add(t);
+            View.Columns = Wide && (View.Children.Count is 4 or 7 or 8) ? 4 : 3; // no tile left alone on a row
         }
     }
 
@@ -1625,10 +1741,11 @@ public sealed partial class QuickMenuWindow : Window
     private void BuildQuick()
     {
         _list.Add(new SliderRow(this, Bool("muted") == true ? "\uE74F" : "\uE767", "Volume", 0, 100, 5, () => Int("volume"), v => Request("volume", new JsonObject { ["value"] = v }),
-            v => Bool("muted") == true ? "Muted" : v + "%", accept: () => Request("mute"), acceptName: "Mute", tip: "A mutes or unmutes the sound."));
+            v => Bool("muted") == true ? "Muted" : v + "%", accept: () => Request("mute"), acceptName: "Mute", tip: "A mutes or unmutes the sound.",
+            icon: v => Bool("muted") == true ? "\uE74F" : v switch { 0 => "\uE992", <= 33 => "\uE993", <= 66 => "\uE994", _ => "\uE995" }));
         if (Node("brightness") != null)
             _list.Add(new SliderRow(this, "\uE706", "Brightness", 0, 100, 5, () => Int("brightness"), v => Request("brightness", new JsonObject { ["value"] = v }), v => v + "%",
-                tip: "A dimmer screen lasts longer on battery."));
+                tip: "A dimmer screen lasts longer on battery.", sun: true));
 
         if (Node("media") is JsonObject)
         {
@@ -1663,6 +1780,51 @@ public sealed partial class QuickMenuWindow : Window
         Rows(ids.Where(names.ContainsKey).Select(id => MakeCell(TileGlyphs.GetValueOrDefault(id, "\uE713"), names[id],
             () => Request("action", new JsonObject { ["id"] = id }), on: () => TileOn(id), text: () => TileText(id))), 3, 84);
         NoteText("The same tiles as the widget's Quick card: choose them in Settings > In-game menu and widget > Widget quick settings.");
+        BuildRecordSettings();
+    }
+
+    // ---- recording (MainWindow.Recording.cs)
+
+    private bool Recording => _host.RecordState != "off";
+
+    private string? RecordTime() => Int("record.seconds") is int s ? RecordingOverlay.Clock(TimeSpan.FromSeconds(s)) : null;
+
+    private Cell RecordCell()
+    {
+        string state = Str("record.state") ?? "off";
+        return state switch
+        {
+            // Stopped from in here: the menu isn't in the video, and stays open.
+            "on" or "paused" => MakeCell("\uE71A", "Stop recording", () => Request("record"), on: () => true, text: RecordTime, danger: true, tip: "Ends the recording and saves it with your captures."),
+            "countdown" => MakeCell("\uE711", "Cancel recording", () => Request("record"), tip: "Calls the recording off before it starts."),
+            "saving" => MakeCell("\uE74E", "Saving\u2026", () => { }, blocked: () => "The last recording is still being saved."),
+            _ => MakeCell("\uE7C8", "Record", () => Then(() => _host.QuickMenuAction("record"), 350), tip: "Counts down, then records the game with SquareDeck's own recorder. The shortcuts are in the Settings tab."),
+        };
+    }
+
+    /// <summary>A recording started, paused or ended: shown at once, and the menu stays out of the video.</summary>
+    public void RecordingChanged()
+    {
+        RecordingOverlay.KeepOut(this, Recording);
+        if (IsOpen && !_closing) Dispatcher.BeginInvoke(RefreshState);
+    }
+
+    private void BuildRecordSettings()
+    {
+        Header("Recording");
+        Func<string?> Now(string id) => () =>
+        {
+            foreach (var n in Node("record.settings") as JsonArray ?? new JsonArray())
+                try { if (n?["id"]?.GetValue<string>() == id) return n["now"]?.GetValue<string>(); } catch (Exception) { }
+            return null;
+        };
+        Cell Choice(string id, string glyph, string name, string tip) =>
+            MakeCell(glyph, name, () => Request("recordset", new JsonObject { ["what"] = id }), text: Now(id), bar: true, tip: tip);
+        Row(72, Choice("combo", "\uE7FC", "Controller shortcut", "Hold these buttons for half a second over the game to start or stop recording. A goes to the next choice."),
+                Choice("key", "\uE765", "Keyboard shortcut", "Starts or stops recording from a keyboard. A goes to the next choice."));
+        Row(72, Choice("counter", "\uE7F4", "Counter", "Where the time, Pause and Stop show while recording. They aren't in the video."),
+                Choice("countdown", "\uE916", "Countdown", "How long you have to get ready before it records."));
+        Row(72, Choice("quality", "\uE714", "Quality", "High and Best record the screen's own resolution. Best makes files about twice as big."));
     }
 
     private bool? TileOn(string id) => id switch
@@ -1675,7 +1837,7 @@ public sealed partial class QuickMenuWindow : Window
     private string? TileText(string id) => id switch
     {
         "refresh" => Int("refresh") is int hz ? hz + " Hz" : null,
-        "ledlevel" => Int("toggles.ledlevel") is int l ? (l > 0 ? l + "%" : "Off") : null,
+        "ledlevel" => Int("toggles.ledlevel") is int l ? (Bool("toggles.ledscreen") == true ? "Same as screen" : l > 0 ? l + "%" : "Off") : null,
         _ => null,
     };
 
@@ -1746,13 +1908,23 @@ public sealed partial class QuickMenuWindow : Window
             MakeCell("\uE7F8", "Vibration", () => { s.QuickMenuVibration = !s.QuickMenuVibration; s.Save(); if (s.QuickMenuVibration) _host.QuickMenuRumble("select"); },
                 on: () => s.QuickMenuVibration, bar: true, tip: "The controller's taps and ticks in this menu. How strong they are follows Settings > Controller."));
         Row(72, MakeCell("\uE769", "Pause when opened", () => { s.QuickMenuPause = !s.QuickMenuPause; s.Save(); if (s.QuickMenuPause) _ = PauseAsync(quiet: true); else _host.QuickMenuUnpause(); },
-                on: () => s.QuickMenuPause, bar: true, tip: "Every time this menu opens, the game is paused until it closes (not games with anti-cheat)."),
+                on: () => s.QuickMenuPause, bar: true, tip: "The game is held still while this menu is open, so only the menu reacts to the controller. Games with anti-cheat keep running."),
             MakeCell(s.QuickMenuSide == "right" ? "\uE76B" : "\uE76C", "Side", () =>
             {
                 s.QuickMenuSide = s.QuickMenuSide == "right" ? "left" : "right";
                 s.Save();
                 CloseMenu(restore: false, () => Dispatcher.BeginInvoke(() => OpenMenu(tab: DeviceTab)));
             }, text: () => s.QuickMenuSide == "right" ? "Right" : "Left", bar: true, tip: "Which side of the screen the menu slides in from."));
+        Row(72, MakeCell("\uE8BC", "Opens on", () =>
+            {
+                // Each press goes to the next: the tabs shown, then where it was left.
+                var choices = _tabs.Select(t => t.Key).Append("last").ToList();
+                s.QuickMenuStart = choices[(choices.IndexOf(s.QuickMenuStart) + 1) % choices.Count];
+                s.Save();
+                foreach (var item in _list) item.Refresh();
+            }, text: () => QuickMenuTabs.StartName(s), bar: true, tip: "The tab this menu opens on: always the same one, or the one you left it on. Settings > In-game menu also moves and hides tabs."),
+            MakeCell("\uE71D", "Apps", () => { s.QuickMenuApps = !s.QuickMenuApps; s.Save(); foreach (var item in _list) item.Refresh(); },
+                on: () => s.QuickMenuApps, bar: true, tip: "The four apps you opened last, under Recently Played on the Game tab."));
         Row(72, MakeCell("\uE8D6", "Spotify tab", () =>
             {
                 s.QuickMenuSpotify = !s.QuickMenuSpotify;
@@ -1948,6 +2120,40 @@ public sealed partial class QuickMenuWindow : Window
     }
 
     /// <summary>Processor and memory use, read cheaply once a second while the menu is open.</summary>
+    /// <summary>How busy the graphics chip is, as Task Manager's 3D graph shows it. Read away from the menu's own thread, about once a second.</summary>
+    private sealed class GpuMeter
+    {
+        private HardwareMonitor? _monitor;
+        private bool _busy, _skip;
+        private int _missed;
+        private DateTime _at;
+
+        public double? Percent { get; private set; }
+
+        /// <summary>False once Windows has turned out not to have this reading.</summary>
+        public bool Known => Percent != null || _missed < 5;
+
+        /// <summary>The menu opened: the last number is old, and the first new one would be the average since then.</summary>
+        public void Restart() { Percent = null; _missed = 0; _skip = _monitor != null; _at = default; }
+
+        public async void Sample()
+        {
+            if (_busy || DateTime.UtcNow - _at < TimeSpan.FromMilliseconds(700)) return;
+            _busy = true;
+            _at = DateTime.UtcNow;
+            bool skip = _skip;
+            _skip = false;
+            try
+            {
+                double? use = await Task.Run(() => (_monitor ??= new HardwareMonitor(gpuOnly: true)).Sample().Gpu);
+                if (skip || _skip) return;
+                if (use is double u) { Percent = u; _missed = 0; } else _missed++;
+            }
+            catch (Exception) { _missed++; }
+            finally { _busy = false; }
+        }
+    }
+
     private sealed class CpuMeter
     {
         [DllImport("kernel32.dll")] private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);

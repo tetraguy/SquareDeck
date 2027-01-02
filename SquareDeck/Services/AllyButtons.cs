@@ -48,8 +48,14 @@ public static class AllyButtons
         ("nightlight", "Night light on or off"), ("desktop", "Show the desktop"),
         ("lights", "Ally lights on or off"), ("asusmode", "Next ASUS mode (Silent / Performance / Turbo)"),
         ("fan", "Next fan setting"), ("padmouse", "Controller or mouse mode"),
+        ("perf", "Performance overlay on or off"), ("program", "Open a program\u2026"),
         ("amdoverlay", "Radeon overlay (Alt + R)"), ("amdmetrics", "Radeon performance metrics (Ctrl + Shift + O)")
     };
+
+    /// <summary>What a button's action is called ("Open Discord" for a program), for the lists in Settings.</summary>
+    public static string ActionName(string? action) => string.IsNullOrEmpty(action) ? "Nothing"
+        : OpenProgram.Is(action) ? Loc.F("Open {0}", OpenProgram.NameOf(action!))
+        : Actions.FirstOrDefault(a => a.Id == action).Name ?? "Nothing";
 
     /// <summary>9.4.0: every button does nothing until you give it something (nothing doubles up with Windows or Armoury Crate).</summary>
     public static Dictionary<string, string> DefaultBindings() => new()

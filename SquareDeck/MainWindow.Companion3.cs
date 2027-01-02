@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -366,7 +366,7 @@ public partial class MainWindow
     /// <summary>Every 20 seconds: something cheeky when you've gone quiet, it's very late, or (with the playground) it needs something.</summary>
     private void CompanionWitTick()
     {
-        if (_companion == null || _companionAsleep || _companionNap || Theme.ReduceMotion || _companion.Visibility != Visibility.Visible) return;
+        if (_companion == null || _companionAsleep || Theme.ReduceMotion || _companion.Visibility != Visibility.Visible) return;
         if (_companionAction != null && DateTime.Now < _companionActionUntil) return;
         var now = DateTime.Now;
         var quiet = DateTime.UtcNow - _lastInput;
@@ -455,8 +455,8 @@ public partial class MainWindow
                 CompanionReact("dangle");
             }
             if (!_touchDragging) return;
-            double bx = CompanionBase().X;
-            _companionPos.X = Math.Clamp(_touchStartX + dx, bx - CompanionRange(), bx);
+            var (farLeft, farRight) = CompanionCarryLimits();
+            _companionPos.X = Math.Clamp(_touchStartX + dx, farLeft, farRight);
             _companionMove.BeginAnimation(TranslateTransform.YProperty, null);
             _companionMove.Y = Math.Clamp(dy, -140, 0) - 18;
             CompanionDragMoved(p); // 9.0.17: flings and shakes

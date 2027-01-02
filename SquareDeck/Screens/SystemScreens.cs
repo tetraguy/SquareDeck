@@ -539,7 +539,7 @@ internal static class AllyButtonRows
         foreach (var (key, act) in (s.AllyCodeBindings ??= new()).OrderBy(k => k.Key))
         {
             string k = key;
-            page.RowFor(AllyButtons.DescribeKey(k), AllyButtons.Actions.FirstOrDefault(a => a.Id == act).Name ?? "Nothing", "\uE765",
+            page.RowFor(AllyButtons.DescribeKey(k), AllyButtons.ActionName(act), "\uE765",
                 () => _ = ChooseLearnedAsync(page, host, k), enabled: on);
         }
 
@@ -556,7 +556,7 @@ internal static class AllyButtonRows
             if (xbox && id is "cc" or "mode-cc") name = name.Replace("Command Center button", "Armoury Crate button (Command Center)");
             string button = id, label = name;
             s.AllyBindings.TryGetValue(id, out var action);
-            page.RowFor(name, AllyButtons.Actions.FirstOrDefault(a => a.Id == (action ?? "")).Name ?? "Nothing", id.EndsWith("library") ? "\uE8F1" : "\uE7FC",
+            page.RowFor(name, AllyButtons.ActionName(action), id.EndsWith("library") ? "\uE8F1" : "\uE7FC",
                 () => _ = ChooseAsync(page, host, button, label), enabled: on);
         }
         page.HeaderFor((AllyButtons.Model.Length > 0 ? AllyButtons.Model : "Ally") + " buttons");
@@ -690,7 +690,8 @@ internal static class AllyButtonRows
         int choice = await host.AskAsync(AllyButtons.DescribeKey(key), "What should this button do?", labels.ToArray());
         if (choice < 0) { page.Rebuild(); return; }
         if (choice >= AllyButtons.Actions.Length) s.AllyCodeBindings.Remove(key);
-        else s.AllyCodeBindings[key] = AllyButtons.Actions[choice].Id;
+        else if (await ProgramPickerScreen.FinishAsync(host, AllyButtons.Actions[choice].Id) is { } picked) s.AllyCodeBindings[key] = picked;
+        else { page.Rebuild(); return; }
         s.Save();
         host.ApplyAllyButtons();
         page.Rebuild();
@@ -700,7 +701,8 @@ internal static class AllyButtonRows
     {
         int choice = await host.AskAsync(name, null, AllyButtons.Actions.Select(a => a.Name).ToArray());
         if (choice < 0) return;
-        host.Settings.AllyBindings[button] = AllyButtons.Actions[choice].Id;
+        if (await ProgramPickerScreen.FinishAsync(host, AllyButtons.Actions[choice].Id) is not { } picked) return;
+        host.Settings.AllyBindings[button] = picked;
         host.Settings.Save();
         host.ApplyAllyButtons(); // M1 / M2 are only taken from other apps while they have an action
         page.Rebuild();

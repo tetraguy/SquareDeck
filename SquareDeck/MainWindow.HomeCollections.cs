@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -57,6 +58,7 @@ public partial class MainWindow
     {
         if (_powerLeaving || _bootVideo != null || _boot != null || WakeFromScreensaver() || !FavoritesPicked) return;
         Settings.HomeCollections = !Settings.HomeCollections;
+        _coverLooks = 0;
         Settings.Save();
         UiSound.Page();
         Rumble();
@@ -76,65 +78,162 @@ public partial class MainWindow
             return games;
         }
         _openCollection = null;
-        var row = new List<Game>();
-        bool waiting = false;
-        foreach (var c in Library.Collections)
-        {
-            var games = CollectionsScreen.GamesOf(this, c);
-            var covers = games.Take(4).Select(g => g.Cover).OfType<BitmapSource>().ToList();
-            waiting |= covers.Count < Math.Min(4, games.Count) && string.IsNullOrEmpty(c.CoverPath);
-            string look = string.Join("|", c.Name, c.Icon, c.CoverPath, games.Count, string.Join(",", covers.Select(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode)));
-            if (!_collectionTiles.TryGetValue(c.Id, out var known) || known.Look != look)
-            {
-                var tile = new Game
-                {
-                    Kind = ItemKind.CollectionTile, LaunchId = c.Id, Name = c.Name, OriginalName = c.Name, CollectionIcon = c.Icon,
-                    Subtitle = games.Count == 1 ? Loc.T("1 game") : Loc.F("{0} games", games.Count), Cover = CollectionPicture(c, covers)
-                };
-                _collectionTiles[c.Id] = known = (look, tile);
-            }
-            row.Add(known.Tile);
-        }
-        // Covers still on their way (just after starting): looked at again a few times.
-        if (waiting && _coverLooks < 6)
-        {
-            _coverLooks++;
-            var later = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-            later.Tick += (_, _) =>
-            {
-                later.Stop();
-                if (_mode == HomeView.Favorites && Settings.HomeCollections && _openCollection == null && _screens.Count == 0) ApplyView();
-            };
-            later.Start();
-        }
+        var row = Library.Collections.Select(c => CollectionTile(c).Tile).ToList();
         row.Add(_manageCollectionsTile);
+        // Games you own but haven't installed are only read when something asks for them: a collection can be made of them.
+        if (!_listsApplied && AllGames.Any() && Library.Collections.Any(c => CollectionsScreen.GamesOf(this, c).Count < c.Games.Count))
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                ApplyCachedLists();
+                _coverLooks = 0;
+                RefreshCollages();
+            }));
+        WatchCollages();
         return row;
     }
 
-    /// <summary>The collection's own picture, else its first covers, four to a tile. Null: its symbol is shown.</summary>
-    private static ImageSource? CollectionPicture(GameCollection c, List<BitmapSource> covers)
+    /// <summary>Most games a collage shows.</summary>
+    private const int CollageGames = 12;
+
+    /// <summary>A collection's tile, with its picture, name and count as they are now. Changed: something about it is new.</summary>
+    private (Game Tile, bool Changed, bool Waiting) CollectionTile(GameCollection c)
     {
-        if (!string.IsNullOrEmpty(c.CoverPath) && File.Exists(c.CoverPath) && ImageLoader.FromFile(c.CoverPath, 400) is { } own) return own;
-        if (covers.Count == 0) return null;
+        var games = CollectionsScreen.GamesOf(this, c);
+        bool own = !string.IsNullOrEmpty(c.CoverPath) && File.Exists(c.CoverPath);
+        var shown = games.Take(CollageGames).ToList();
+        bool known = _collectionTiles.TryGetValue(c.Id, out var before);
+        // While a game is played the covers are put away: the collage made before stays.
+        if (known && shown.Any(g => g.Parked)) return (before.Tile, false, false);
+        if (!own) EnsureCovers(shown.Where(g => g.Cover == null).ToList());
+        var ready = shown.Where(g => g.Cover is BitmapSource || g.PortraitCover is BitmapSource).ToList();
+        string shape = Game.Wide ? "wide" : Game.Portrait ? "tall" : "square";
+        int Id(object? o) => o == null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(o);
+        string look = string.Join("|", c.Name, c.Icon, own ? c.CoverPath : "", games.Count, shape, FontFamily.Source, string.Join(",", ready.Select(g => Id(g.Cover) + "-" + Id(g.PortraitCover))));
+        bool waiting = !own && (ready.Count < shown.Count || games.Count < c.Games.Count);
+        if (known && before.Look == look) return (before.Tile, false, waiting);
+        string count = games.Count == 1 ? Loc.T("1 game") : Loc.F("{0} games", games.Count);
+        var tile = known && before.Tile.CollectionIcon == c.Icon ? before.Tile
+            : new Game { Kind = ItemKind.CollectionTile, LaunchId = c.Id, CollectionIcon = c.Icon, OriginalName = c.Name };
+        tile.Name = c.Name;
+        tile.Subtitle = count;
+        var pictures = own && ImageLoader.FromFile(c.CoverPath!, 600) is { } picture ? new List<(ImageSource?, ImageSource?)> { (picture, null) }
+            : ready.Select(g => (g.Cover, g.PortraitCover)).ToList();
+        tile.Cover = Collage(pictures, shape, c.Name, count);
+        _collectionTiles[c.Id] = (look, tile);
+        return (tile, true, waiting);
+    }
+
+    private bool _collageWatch;
+
+    /// <summary>Covers still on their way (just after starting, or after games were added): looked at again until they're in.</summary>
+    private void WatchCollages()
+    {
+        if (_collageWatch || _coverLooks >= 12 || !Library.Collections.Any(c => CollectionTile(c).Waiting)) return;
+        _collageWatch = true;
+        _coverLooks++;
+        var later = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        later.Tick += (_, _) => { later.Stop(); _collageWatch = false; RefreshCollages(); };
+        later.Start();
+    }
+
+    private void RefreshCollages()
+    {
+        if (_mode != HomeView.Favorites || !Settings.HomeCollections || _openCollection != null || _screens.Count > 0) return;
+        bool changed = false;
+        foreach (var c in Library.Collections) changed |= CollectionTile(c).Changed;
+        if (changed) { _coverLooks = 0; ApplyView(); } // which goes on watching
+        else WatchCollages();
+    }
+
+    /// <summary>How many covers go on each line of a collage, for a number of games and the tile's shape.</summary>
+    private static int[] CollageLines(int games, string shape) => shape switch
+    {
+        "tall" => games switch
+        {
+            1 => new[] { 1 }, 2 => new[] { 1, 1 }, 3 => new[] { 1, 2 }, 4 => new[] { 2, 2 }, 5 => new[] { 2, 1, 2 }, 6 => new[] { 2, 2, 2 },
+            7 => new[] { 2, 3, 2 }, 8 => new[] { 3, 2, 3 }, 9 => new[] { 3, 3, 3 }, 10 => new[] { 3, 2, 3, 2 }, 11 => new[] { 3, 3, 2, 3 }, _ => new[] { 3, 3, 3, 3 }
+        },
+        "wide" => games switch
+        {
+            <= 4 => new[] { games }, 5 => new[] { 2, 3 }, 6 => new[] { 3, 3 }, 7 => new[] { 3, 4 }, 8 => new[] { 4, 4 },
+            9 => new[] { 4, 5 }, 10 => new[] { 5, 5 }, 11 => new[] { 5, 6 }, _ => new[] { 6, 6 }
+        },
+        _ => games switch
+        {
+            1 => new[] { 1 }, 2 => new[] { 2 }, 3 => new[] { 1, 2 }, 4 => new[] { 2, 2 }, 5 => new[] { 2, 3 }, 6 => new[] { 3, 3 },
+            7 => new[] { 2, 3, 2 }, 8 => new[] { 3, 2, 3 }, 9 => new[] { 3, 3, 3 }, 10 => new[] { 3, 4, 3 }, 11 => new[] { 4, 3, 4 }, _ => new[] { 4, 4, 4 }
+        }
+    };
+
+    /// <summary>
+    /// The covers of a collection's games (or the one picture you chose for it) put together in the shape of Home's tiles, with its name and number of games
+    /// along the bottom. Null without covers: its symbol is shown.
+    /// </summary>
+    private ImageSource? Collage(List<(ImageSource? Square, ImageSource? Tall)> games, string shape, string name, string count)
+    {
+        if (games.Count == 0) return null;
         try
         {
-            const int Size = 400;
-            int across = covers.Count == 1 ? 1 : 2;
-            double cell = Size / (double)across;
+            var (w, h) = shape switch { "tall" => (400, 600), "wide" => (690, 322), _ => (480, 480) };
+            const double gap = 4;
             var visual = new DrawingVisual();
             RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
             using (var dc = visual.RenderOpen())
             {
-                dc.DrawRectangle(Frozen(Color.FromRgb(0x24, 0x27, 0x30)), null, new Rect(0, 0, Size, Size));
-                for (int i = 0; i < across * across && i < covers.Count; i++)
-                    dc.DrawRectangle(new ImageBrush(covers[i]) { Stretch = Stretch.UniformToFill }, null, new Rect(i % across * cell, i / across * cell, cell, cell));
+                dc.DrawRectangle(Frozen(Color.FromRgb(0x12, 0x14, 0x1A)), null, new Rect(0, 0, w, h));
+                var lines = CollageLines(games.Count, shape);
+                double high = (h - gap * (lines.Length - 1)) / lines.Length;
+                int at = 0;
+                for (int line = 0; line < lines.Length; line++)
+                {
+                    double across = (w - gap * (lines[line] - 1)) / lines[line];
+                    for (int i = 0; i < lines[line] && at < games.Count; i++, at++)
+                    {
+                        // The tall cover where the space is tall, so less of it is cut off.
+                        var g = games[at];
+                        var cover = (across < high * 0.85 ? g.Tall ?? g.Square : g.Square ?? g.Tall)!;
+                        var brush = new ImageBrush(cover) { Stretch = Stretch.UniformToFill };
+                        RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+                        dc.DrawRectangle(brush, null, new Rect(i * (across + gap), line * (high + gap), across, high));
+                    }
+                }
+                // The name, on a shade that rises from the bottom.
+                double size = shape == "tall" ? 38 : 34, side = 22;
+                FormattedText Words(string text, double em, FontWeight weight, int most) => new(text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    new Typeface(FontFamily, FontStyles.Normal, weight, FontStretches.Normal), em, Brushes.White, 1.0)
+                    { MaxTextWidth = w - side * 2, MaxLineCount = most, Trimming = TextTrimming.CharacterEllipsis };
+                var title = Words(name, size, FontWeights.Bold, 2);
+                var small = Words(count, size * 0.62, FontWeights.Normal, 1);
+                double top = h - 20 - small.Height - title.Height;
+                double from = Math.Max(0, top - 90);
+                var shade = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0xE6, 0, 0, 0), 90);
+                shade.GradientStops.Add(new GradientStop(Color.FromArgb(0xB4, 0, 0, 0), 0.45));
+                dc.DrawRectangle(shade, null, new Rect(0, from, w, h - from));
+                dc.DrawText(title, new Point(side, top));
+                dc.PushOpacity(0.85);
+                dc.DrawText(small, new Point(side, top + title.Height));
+                dc.Pop();
             }
-            var picture = new RenderTargetBitmap(Size, Size, 96, 96, PixelFormats.Pbgra32);
+            var picture = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
             picture.Render(visual);
             picture.Freeze();
             return picture;
         }
         catch (Exception) { return null; }
+    }
+
+    /// <summary>X on a collection's tile: its name, its games, its picture, or the whole collection gone.</summary>
+    private async Task ManageCollectionTileAsync(Game tile)
+    {
+        if (Library.Collections.FirstOrDefault(c => c.Id == tile.LaunchId) is not { } c) return;
+        int at = _view.IndexOf(tile);
+        if (!await CollectionsScreen.ManageAsync(this, c)) return;
+        _coverLooks = 0;
+        Library.Save();
+        NotifyLibraryChanged();
+        if (Library.Collections.Contains(c) || _view.Count == 0) return;
+        _collectionTiles.Remove(c.Id);
+        GameList.SelectedItem = _view[Math.Clamp(at, 0, _view.Count - 1)]; // deleted: on to the one that took its place
     }
 
     /// <summary>A on a collection's tile: its games fill the row. On the last tile: the Collections page.</summary>

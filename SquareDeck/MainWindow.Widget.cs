@@ -110,7 +110,7 @@ public partial class MainWindow
             tdp["min"] = chip.Min;
             tdp["max"] = chip.Max;
             // Four limits for a Game Bar widget from before the five presets, which shows nothing else.
-            tdp["presets"] = new JsonArray(presets.Where(p => p.Id != "plus").Select(p => (JsonNode)p.Watts).ToArray());
+            tdp["presets"] = new JsonArray(presets.Where(p => p.Id is not ("plus" or "ultra")).Select(p => (JsonNode)p.Watts).ToArray());
             tdp["profiles"] = new JsonArray(presets.Select(p => (JsonNode)new JsonObject { ["id"] = p.Id, ["name"] = p.Name, ["watts"] = p.Watts, ["boost"] = p.Boost }).ToArray());
             tdp["preset"] = TdpControl.CurrentPreset?.Id ?? "";
             tdp["watts"] = TdpControl.EffectiveWatts;
@@ -180,6 +180,7 @@ public partial class MainWindow
         AddWidgetRadioToggles((JsonObject)state["toggles"]!);
         // The Ally's light brightness, for the LED tile (off, or a percentage).
         if (AllyControl.IsAlly) state["toggles"]!["ledlevel"] = s.AllyLights is "" or "off" ? 0 : AllyControl.EffectivePercent(s);
+        if (AllyControl.IsAlly) state["toggles"]!["ledscreen"] = s.AllyLights is not ("" or "off") && AllyControl.FollowsScreen(s);
         // What SquareDeck plays (Settings > Experimental > Media controls in the widget): read every second or two.
         if (Labs.On("widgetmedia"))
         {
@@ -188,6 +189,8 @@ public partial class MainWindow
         }
         if (_widgetHz is int hz) state["refresh"] = hz;
         if (_widgetRates != null) state["rates"] = _widgetRates.DeepClone();
+        state["record"] = RecordingSnapshot();
+        state["recordcard"] = (s.WidgetSections ?? new List<string>(Settings.WidgetSectionIds)).Contains("record");
         AddWidgetEight(state); // Experimental (8.1): the widget's new cards and their data
         return state;
     }
@@ -198,6 +201,7 @@ public partial class MainWindow
         string? Str(string name) { try { return request[name]?.GetValue<string>(); } catch (Exception) { return null; } }
         bool? Bool(string name) { try { return request[name]?.GetValue<bool>(); } catch (Exception) { return null; } }
         var s = Settings;
+        if (RecordingRequest(op, request)) return; // the screen recorder
         if (WidgetEightRequest(op, request)) return; // Experimental (8.1)
         switch (op)
         {

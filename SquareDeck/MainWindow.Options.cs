@@ -34,6 +34,7 @@ public partial class MainWindow
     public async Task OpenOptionsAsync(Game item)
     {
         item = item.Actual;
+        if (item is { IsCollectionTile: true, LaunchId.Length: > 0 }) { await ManageCollectionTileAsync(item); return; } // also a right click
         if (item.OpensPage) return;
         if (!item.IsInstalled)
         {
@@ -107,6 +108,12 @@ public partial class MainWindow
                 AddAsync(Steam, "Start directly" + (Library.Find(item.Key)?.SteamDirect == true ? "  ·  On" : ""), "\uE756", () => ChooseSteamProgramAsync(item));
         }
 
+        // (Recomp Zone and Retro Lounge games keep copies of their saves on their own pages.)
+        if (item.IsGame && !item.IsRecomp && !item.IsRetro)
+        {
+            Add(Manage, "Game saves", "\uE74E", () => Push(new GameSavesScreen(item)));
+            if (hasFolder) AddAsync(Manage, "Unreal Engine 5 Lighting Fix", "\uE793", () => LumenFixAsync(item));
+        }
         if (item.IsCustom)
         {
             // In SquareDeck's own file explorer, in the folder the game's program is in.

@@ -46,7 +46,7 @@ public sealed partial class SettingsScreen
                 }),
                 new("general", "General", "\uE713", "Personalization, the real-time monitor, device info, storage and ASUS software", new AllyTab[]
                 {
-                    new("personal", "Personalization", "The startup sound and the logo in the corner"),
+                    new("personal", "Personalization", "The BIOS boot sound and the logo in the corner"),
                     new("monitor", "Real-time Monitor", "Live temperatures, fans and power, and the performance overlay over your games"),
                     new("info", "Device Info", "What this device is, its user manual, and what SquareDeck can change on it"),
                     new("storage", "Storage", "Space, cleaning up and the drives"),
@@ -78,9 +78,9 @@ public sealed partial class SettingsScreen
                     new("charging", "Charging", "The battery's health, wear and charge cycles"),
                 }),
                 new("lighting", "Lighting", "\uE781", "The stick lights" + (AllyControl.HasXboxLight ? ", the Xbox button" : "") + " and when they light", lightingTabs.ToArray()),
-                new("audio", "Audio", "\uE767", "SquareDeck EQ, interface sounds and the sound output", new AllyTab[]
+                new("audio", "Audio", "\uE767", "The speakers with the screen off, the BIOS boot sound, SquareDeck EQ and the sound output", new AllyTab[]
                 {
-                    new("audio", "Audio", "SquareDeck EQ, the interface sounds and where sound goes"),
+                    new("audio", "Audio", "The speakers with the screen off, the BIOS boot sound, SquareDeck EQ and where sound goes"),
                 }),
                 new("display", "Display", "\uE7F4", "GameVisual, refresh rate, resolution and brightness", new AllyTab[]
                 {
@@ -583,6 +583,9 @@ public sealed partial class SettingsScreen
 
             // ---- Audio
             case "audio/audio":
+                AddHeader("Speakers");
+                AddRow("Mute the speakers when the screen turns off", OnOff(s.MuteWhenScreenOff), "\uE74F", click: () => Toggle(() => s.MuteWhenScreenOff = !s.MuteWhenScreenOff),
+                    subtitle: "However the screen goes off, sleep included, and back as they were when it's on again. Headphones and TVs keep playing");
                 AddHeader("Sound");
                 AddRow("SquareDeck EQ", null, "\uE9E9", click: () => Host.Push(new EqScreen()), subtitle: "An equalizer for everything you hear (with Equalizer APO)");
                 AddRow("Interface sounds", s.UiSounds ? "On" : "Off", "\uE767", click: () => Host.Push(new SoundsScreen()), subtitle: "SquareDeck's clicks and chimes, and the navigation sound");
@@ -647,10 +650,10 @@ public sealed partial class SettingsScreen
         {
             string key = id;
             string current = bindings.TryGetValue(key, out var a) ? a : "";
-            string label = actions.FirstOrDefault(x => x.Id == current).Name ?? "Nothing";
+            string label = OpenProgram.Is(current) ? AllyButtons.ActionName(current) : actions.FirstOrDefault(x => x.Id == current).Name ?? "Nothing";
             if (current.Length == 0) label = key.StartsWith("msi") ? "MSI Center M decides" : "MSI decides";
             AddRow(name, label, key.StartsWith("msi") ? "\uE8A7" : "\uE713", click: () =>
-                AllyPick(name, actions, x => x.Name, x => bindings[key] = x.Id, () => Host.ApplyClawButtons()),
+                _ = ChooseClawAsync(name, key, actions),
                 subtitle: key switch
                 {
                     "msi" => "Opens MSI Center M out of the box",
@@ -661,6 +664,16 @@ public sealed partial class SettingsScreen
         AddRow("Take over the MSI button", OnOff(s.ClawTakeOver), "\uE7EF", click: () => { s.ClawTakeOver = !s.ClawTakeOver; s.Save(); Host.ApplyClawButtons(); Rebuild(); },
             subtitle: "So MSI Center M doesn't open as well: SquareDeck pauses MSI's launcher while it runs and lets it go when it closes. Nothing of MSI's is changed");
         AddRow("Open MSI Center M", null, "\uE8A7", click: MsiClaw.OpenMsiCenter, subtitle: "MSI's own app, for what SquareDeck doesn't do on the Claw yet (lights, sticks, fans)");
+    }
+
+    private async Task ChooseClawAsync(string name, string key, (string Id, string Name)[] actions)
+    {
+        int choice = await Host.AskAsync(name, null, actions.Select(a => a.Name).ToArray());
+        if (choice < 0 || await ProgramPickerScreen.FinishAsync(Host, actions[choice].Id) is not { } picked) return;
+        Host.Settings.ClawBindings[key] = picked;
+        Host.Settings.Save();
+        Host.ApplyClawButtons();
+        Rebuild();
     }
 
     private void CalibrateRow(CalibrationScreen.Kind kind)

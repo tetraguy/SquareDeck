@@ -193,6 +193,76 @@ public sealed class StreamingScreen : Screen, IPagePad
     // A page of its own kind: its timers keep going (the paused service is put to sleep instead, below).
     protected override bool KeepsTimers => true;
 
+    // ---------------------------------------------------------------- Picture in Picture
+
+    private StreamingPip? _pip;
+    private Grid? _pageHost; // where the page sits on this screen
+
+    /// <summary>It's playing in the small window.</summary>
+    public bool InPip => _pip != null;
+
+    /// <summary>The page goes into the small window and keeps playing. False when it can't.</summary>
+    private bool EnterPip()
+    {
+        if (_pip != null) return true;
+        if (!_ready || _disposed || _pageHost == null || Service.Music) return false;
+        try
+        {
+            _pip = new StreamingPip(Host.Settings);
+            _pageHost.Children.Remove(_web);
+            _pip.Take(_web);
+            _web.Visibility = Visibility.Visible;
+            _pip.Show();
+            _ = Run(PinVideo);
+            Changed();
+            return true;
+        }
+        catch (Exception)
+        {
+            LeavePip();
+            return false;
+        }
+    }
+
+    /// <summary>The page comes back to this screen.</summary>
+    private void LeavePip()
+    {
+        if (_pip is not { } pip) return;
+        _pip = null;
+        try { pip.Release(_web); } catch (Exception) { }
+        try { if (!_disposed && _pageHost is { } home && !home.Children.Contains(_web)) home.Children.Add(_web); } catch (Exception) { }
+        try { pip.Close(); } catch (Exception) { }
+        _ = Run("window.__sdUnpin && window.__sdUnpin();");
+        Changed();
+    }
+
+    // Only the video is wanted in the small window. A player that fills its page already is left alone (so its subtitles
+    // stay); otherwise the video is laid over the page, until it's put back.
+    private const string PinVideo = """
+        (function () {
+          if (window.__sdUnpin) window.__sdUnpin();
+          var v = [].slice.call(document.querySelectorAll('video')).filter(function (x) { return !x.paused; })[0] ||
+                  [].slice.call(document.querySelectorAll('video')).sort(function (a, b) { return b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight; })[0];
+          if (!v) return;
+          var r = v.getBoundingClientRect();
+          if (r.width * r.height > innerWidth * innerHeight * 0.8 && r.top > -innerHeight * 0.1) return;
+          var saved = [];
+          function put(el, css) { saved.push([el, el.getAttribute('style')]); el.style.cssText += css; }
+          put(v, ';position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;object-fit:contain!important;background:#000!important;z-index:2147483645!important;');
+          for (var p = v.parentElement; p && p !== document.documentElement; p = p.parentElement)
+            put(p, ';transform:none!important;filter:none!important;perspective:none!important;contain:none!important;will-change:auto!important;clip-path:none!important;overflow:visible!important;z-index:2147483645!important;');
+          window.__sdUnpin = function () {
+            saved.reverse().forEach(function (s) { if (s[1] === null) s[0].removeAttribute('style'); else s[0].setAttribute('style', s[1]); });
+            window.__sdUnpin = null;
+          };
+        })();
+        """;
+
+    /// <summary>The in-game menu's buttons for the small window.</summary>
+    public void PipToggle() => _ = PlayPauseAsync();
+    public void PipPlace() => _pip?.Place();
+    public void PipClose() => CloseService();
+
     /// <summary>A paused service in the background goes to sleep (not a music service, which keeps playing).</summary>
     public static void SleepKept()
     {
@@ -202,13 +272,22 @@ public sealed class StreamingScreen : Screen, IPagePad
     private async void Sleep()
     {
         await Task.Delay(1500); // let the pause land first
-        if (_disposed || Service.Music || Host?.IsTop(this) == true) return;
+        if (_disposed || Service.Music || InPip || Host?.IsTop(this) == true) return;
         try { if (_web.CoreWebView2 is { IsSuspended: false } core) await core.TrySuspendAsync(); } catch (Exception) { }
     }
 
     private void Wake()
     {
         try { if (_web.CoreWebView2 is { IsSuspended: true } core) core.Resume(); } catch (Exception) { }
+    }
+
+    /// <summary>
+    /// A game started, or SquareDeck went out of sight: the service kept in the background is closed to free its memory.
+    /// Not one that's playing in the small window: that's what it's for.
+    /// </summary>
+    public static void CloseIdle()
+    {
+        if (Current?.InPip != true) CloseKept();
     }
 
     /// <summary>Closes the service kept in the background (when a game starts, or from the Multimedia page).</summary>
@@ -280,6 +359,7 @@ public sealed class StreamingScreen : Screen, IPagePad
         _status.Text = "Opening " + service.Name + "…";
         page.Children.Add(_status);
         page.Children.Add(_web);
+        _pageHost = page;
         Grid.SetRow(page, 1);
         root.Children.Add(page);
         Grid.SetRow(_footer, 2);
@@ -296,6 +376,7 @@ public sealed class StreamingScreen : Screen, IPagePad
         Changed();
         if (_started)
         {
+            LeavePip(); // from the small window, back to full size
             Wake();
             _web.Visibility = _ready && _revealed && _introHost.Children.Count == 0 ? Visibility.Visible : Visibility.Hidden;
             _ = Run("document.querySelectorAll('video').forEach(function(v){ if(v.dataset.sdPaused==='1'){ v.dataset.sdPaused=''; v.play(); } });");
@@ -344,6 +425,14 @@ public sealed class StreamingScreen : Screen, IPagePad
     public override void OnClosed()
     {
         if (_disposed) return;
+        // Left while something plays, with Picture in Picture on: it goes on in the small window.
+        if (!Service.Music && (_pipAsked || Host.Settings.StreamingPip && NowPlaying) && EnterPip())
+        {
+            _pipAsked = false;
+            Host.ShowToast("STREAMING", Service.Name + " plays in the corner", "Picture in Picture. The in-game menu moves, pauses and closes it.", "\uE714", "info", remember: false);
+            return;
+        }
+        _pipAsked = false;
         _web.Visibility = Visibility.Hidden;
         if (Service.Music)
         {
@@ -358,6 +447,8 @@ public sealed class StreamingScreen : Screen, IPagePad
         Host.ShowToast("STREAMING", Service.Name + " is still open", "Paused. Go back to it from Multimedia > Streaming.", "\uE714", "info");
         Sleep(); // paused and asleep: it uses nothing until you go back to it
     }
+
+    private bool _pipAsked; // chosen from the service's menu
 
     private async Task StartAsync()
     {
@@ -552,6 +643,7 @@ public sealed class StreamingScreen : Screen, IPagePad
         };
         if (Service.Id == "youtube")
             options.Add((_tvLayout ? "Use the normal YouTube layout" : "Use YouTube's TV layout (made for controllers)", "\uE7F4", ToggleTvLayout));
+        if (Host.Settings.StreamingPip && !Service.Music) options.Add(("Picture in Picture", "\uE8A7", () => { _pipAsked = true; Host.Pop(this); }));
         options.Add(("Another service…", "\uE8B2", () => _ = PickAnotherAsync()));
         options.Add(("Back to the launcher (keep it open)", "\uE80F", () => Host.Pop(this)));
         options.Add(("Close " + Service.Name, "\uE711", CloseService));
@@ -593,7 +685,10 @@ public sealed class StreamingScreen : Screen, IPagePad
         if (_disposed) return;
         _disposed = true;
         _blockedTimer.Stop();
+        var pip = _pip;
+        _pip = null;
         try { _web.Dispose(); } catch (Exception) { }
+        try { pip?.Close(); } catch (Exception) { }
         if (ReferenceEquals(_current, this)) _current = null;
         Changed();
     }
@@ -789,7 +884,7 @@ public sealed class StreamingView : StackPanel
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             var name = Ui.Text(open.Service.Name + " is open", 22, bold: true);
             name.Foreground = Brushes.White;
-            var sub = Ui.Text("Paused in the background. Resume where you left off, or close it to free its memory.", 15);
+            var sub = Ui.Text(open.InPip ? "Playing in the small window. Resume brings it back to full size." : "Paused in the background. Resume where you left off, or close it to free its memory.", 15);
             sub.Foreground = new SolidColorBrush(Color.FromArgb(0xDD, 0xFF, 0xFF, 0xFF));
             sub.TextWrapping = TextWrapping.Wrap;
             text.Children.Add(name);

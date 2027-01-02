@@ -44,7 +44,17 @@ public partial class MainWindow
 
         _updateReminder.Tick += (_, _) => _ = CheckWindowsUpdateAsync(atLaunch: false);
         _updateReminder.Start();
-        SourceInitialized += (_, _) => { ApplySummonKey(); ApplyMainDisplay(); ApplyAllyButtons(); };
+        // Each step noted in startup.log: started by Xbox mode, something between here and the window being open has taken 15 seconds.
+        SourceInitialized += (_, _) =>
+        {
+            BootShow.Note("window made");
+            ApplySummonKey();
+            ApplyMainDisplay();
+            BootShow.Note("shortcuts and display");
+            ApplyAllyButtons();
+            BootShow.Note("device buttons");
+        };
+        ContentRendered += (_, _) => BootShow.Note("first picture of the launcher");
         Loaded += (_, _) => ApplyMainDisplay(); // again once shown, in case Windows placed it elsewhere
 
         PreviewTouchDown += OnTouchDown;
@@ -59,6 +69,7 @@ public partial class MainWindow
 
     private void OnClosedExtras()
     {
+        EndRecordingNow(); // the video is finished before anything else
         UnregisterSummonKey();
         UnregisterBackKeys();
         AllyControl.Shutdown(); // built-in controller on, game mode, M1/M2 as ASUS ships them
@@ -219,6 +230,7 @@ public partial class MainWindow
             _hotkeySource?.AddHook(HotkeyHook);
         }
         UnregisterSummonKey();
+        ApplyRecordKey();
 
         const uint Alt = 1, Control = 2, Shift = 4, NoRepeat = 0x4000;
         (uint Modifiers, uint Key)? combo = Settings.SummonKey switch
@@ -258,6 +270,11 @@ public partial class MainWindow
         {
             handled = true;
             Summon();
+        }
+        else if (message == WmHotkey && wParam.ToInt32() == RecordHotkeyId)
+        {
+            handled = true;
+            ToggleRecording();
         }
         else if (message == WmHotkey && (wParam.ToInt32() == M1HotkeyId || wParam.ToInt32() == M2HotkeyId))
         {
@@ -422,6 +439,13 @@ public partial class MainWindow
 
     private void RunAllyAction(string action)
     {
+        if (OpenProgram.Is(action))
+        {
+            string program = OpenProgram.NameOf(action);
+            _ = Task.Run(() => OpenProgram.Run(action)).ContinueWith(t =>
+                Note(t.Status == TaskStatus.RanToCompletion && t.Result != "failed" ? program : "Couldn't open " + program), TaskScheduler.FromCurrentSynchronizationContext());
+            return;
+        }
         const ushort Win = 0x5B, Tab = 0x09, D = 0x44;
         switch (action)
         {
@@ -437,7 +461,7 @@ public partial class MainWindow
             case "commandcenter": ProcessUtil.Open("ms-gamebar://launchForeground/activate/B9ECED6F.ASUSCommandCenter_qmba6cd70vzyy_App_Widget"); break;
             case "armourycrate": ProcessUtil.Open("asusac://"); break;
             case "screenshot": TakeScreenshot(); break; // SquareDeck's own (MainWindow.Screenshots.cs)
-            case "record": CaptureGame("IHKID_TOGGLE_GAME_RECORDING"); break;
+            case "record": ToggleRecording(); break; // SquareDeck's own too (MainWindow.Recording.cs)
             case "mic": ProcessUtil.Open("ms-gamebar://hotkey/?ihkid=IHKID_ALT_TOGGLE_MICROPHONE_CAPTURE&source=GbEm"); break;
             case "keyboard":
                 var tabTip = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles), "microsoft shared", "ink", "TabTip.exe");
@@ -482,21 +506,23 @@ public partial class MainWindow
             }
             case "ledlevel" when AllyControl.IsAlly:
             {
-                // Off, 2, 5, 30, 60, 100, off… (2% when they come back on; 9.3.0 added 2%).
+                // Off, 2, 5, 30, 60, 100, the same as the screen, off… (2% when they come back on; 9.3.0 added 2%).
+                const int Screen = -1;
                 var s = Settings;
-                int now = s.AllyLights is "" or "off" ? 0 : AllyControl.EffectivePercent(s);
-                int next = now switch { 0 => 2, < 5 => 5, < 30 => 30, < 60 => 60, < 100 => 100, _ => 0 };
+                int now = s.AllyLights is "" or "off" ? 0 : AllyControl.FollowsScreen(s) ? Screen : AllyControl.EffectivePercent(s);
+                int next = now switch { Screen => 0, 0 => 2, < 5 => 5, < 30 => 30, < 60 => 60, < 100 => 100, _ => Brightness.Supported == false ? 0 : Screen }; // no such step where the screen's brightness can't be read
+                s.AllyLightSyncScreen = next == Screen;
                 if (next == 0) { s.AllyLightsLastOn = s.AllyLights; s.AllyLights = "off"; }
                 else
                 {
                     if (s.AllyLights is "" or "off") s.AllyLights = s.AllyLightsLastOn is { Length: > 0 } last && last != "off" ? last : "solid";
-                    s.AllyLightPercent = next;
+                    if (next == Screen) Brightness.Prefetch(); else s.AllyLightPercent = next;
                     AllyControl.SkipGameBrightness(); // the game profile's own brightness steps aside until it closes
                     AllyControl.WakeLights(s);
                 }
                 s.Save();
                 AllyControl.ApplyLights(force: true);
-                Note(next == 0 ? "Lights off" : $"Lights {next}%");
+                Note(next == 0 ? "Lights off" : next == Screen ? "Lights follow the screen brightness" : $"Lights {next}%");
                 break;
             }
             // ---- the quick menu's extra buttons
@@ -607,7 +633,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Asks Game Bar for a recording of the game in front (or a screenshot, when SquareDeck's own couldn't be taken).
+    /// Asks Game Bar for a recording or a screenshot of the game in front, when SquareDeck's own couldn't be made.
     /// </summary>
     private void CaptureGame(string hotkey)
     {
@@ -1238,6 +1264,39 @@ public partial class MainWindow
             BuildWishlist();
             WishlistState = "ready";
         }
+    }
+
+    private DateTime _listsAskedAt;
+
+    /// <summary>
+    /// The games you own and the wishlist, for every look of the library: the saved copies at once, then asked for again
+    /// when they're hours old, aren't there yet, or their section was just opened. (Only the oldest library page asked
+    /// Steam, so in the others "Not installed" stayed empty on a new device and never learned of new games.)
+    /// </summary>
+    public void FreshenLists(bool opened = false)
+    {
+        ApplyCachedLists();
+        var now = DateTime.Now;
+        if (now - _listsAskedAt < TimeSpan.FromMinutes(opened ? 2 : 30)) return;
+        bool old = now - _lists.OwnedAt > TimeSpan.FromHours(6) || OwnedGamesState != "ready";
+        if (!opened && !old) return;
+        _listsAskedAt = now;
+        _ = LoadOwnedGamesAsync(refresh: true);
+        _ = LoadWishlistAsync(refresh: true);
+        if (opened) _ = LoadAccountGamesAsync();
+    }
+
+    /// <summary>Why Steam's games that aren't installed are missing from the library, or null when they're there. With true: the Steam key has to be added.</summary>
+    public (string Text, bool NeedsKey)? NotInstalledProblem()
+    {
+        if (SteamLibrary.FindSteamPath() == null) return NotInstalledGames.Count > 0 ? null : ("Sign in to Epic Games or Xbox in Settings, or install Steam, to see the games you own here.", false);
+        return OwnedGamesState switch
+        {
+            "nokey" => ("To list the Steam games you own but haven't installed, add your Steam Web API key. It's free at steamcommunity.com/dev/apikey and is stored only on this PC.", true),
+            "loading" => ("Getting your Steam library\u2026", false),
+            "failed" => ("Steam didn't return your library. Check the API key in Settings, and that \u201CGame details\u201D in your Steam profile's privacy settings is not set to Private.", true),
+            _ => null
+        };
     }
 
     /// <summary>

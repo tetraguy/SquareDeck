@@ -286,7 +286,7 @@ public abstract class S2PlayScreen : Screen
 
     /// <summary>A flat row on a thin line: a picture, the name with a line under it, and a value in blue on the right.</summary>
     protected Button Row(string uid, string name, string? sub, string? value, Action? click, ImageSource? pic = null, string? url = null,
-                         string? glyph = null, object? tag = null, IEnumerable<UIElement>? badges = null, double? progress = null, Panel? into = null)
+                         string? glyph = null, object? tag = null, IEnumerable<UIElement>? badges = null, double? progress = null, Panel? into = null, bool person = false)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -294,7 +294,7 @@ public abstract class S2PlayScreen : Screen
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         if (pic != null || url != null || glyph != null)
         {
-            var p = Picture(52, 52, pic, url, glyph ?? "\uE7FC");
+            var p = Picture(52, 52, pic, url, glyph ?? "\uE7FC", person ? 26 : 10); // people are round
             if (p is Grid pg) { pg.Margin = new Thickness(0, 0, 18, 0); pg.VerticalAlignment = VerticalAlignment.Center; }
             grid.Children.Add(p);
         }
@@ -693,6 +693,17 @@ public sealed class S2BossScreen : S2PlayScreen
     {
         Load();
         base.OnShown();
+        Host.WarmHltbNow(); // the real times replace the estimates as they come in
+        _times.Tick += (_, _) => { int was = Minions.Count(m => m.Estimated); if (was == 0) { _times.Stop(); return; } Load(); if (Minions.Count(m => m.Estimated) != was && Host.IsTop(this)) Rebuild(FocusTo.Keep); };
+        _times.Start();
+    }
+
+    private readonly System.Windows.Threading.DispatcherTimer _times = new() { Interval = TimeSpan.FromSeconds(12) };
+
+    public override void OnClosed()
+    {
+        _times.Stop();
+        base.OnClosed();
     }
 
     public override void OnResumed()
@@ -739,8 +750,9 @@ public sealed class S2BossScreen : S2PlayScreen
         if (b == null || (b.Games == 0 && b.Finished.Count == 0))
         {
             Title("No boss yet");
-            Note("The boss is made from installed games that aren't marked Finished or Dropped and have a How Long To Beat time. " +
-                 "Open a few games' pages so their times are looked up, then come back to fight.");
+            Note(Host.AllGames.Any(g => g.IsGame && g.IsInstalled)
+                ? "Nothing left to fight: every installed game is finished, dropped or played past its story. Install something new and the boss is back."
+                : "The boss is made from your installed games. Install one and come back to fight.");
             return;
         }
         switch (Section)
@@ -846,6 +858,9 @@ public sealed class S2BossScreen : S2PlayScreen
         Stats((H(b.HoursLeft), "Health left", "\uE95E"), (b.Games.ToString(), "Games in it", "\uE7FC"), (b.Finished.Count.ToString(), "Defeated", "\uE73E"),
               (pace > 0.1 ? H(pace) : "-", "Your hours a week", "\uE916"));
 
+        if (Minions.Count(m => m.Estimated) is > 0 and var guesses)
+            Note(guesses == b.Games ? "How Long To Beat's times aren't in yet, so each game counts as a usual length until they are." : $"{guesses} of them have no How Long To Beat time yet, so a usual length stands in.");
+
         // How long at your pace.
         if (b.HoursLeft > 0)
         {
@@ -889,7 +904,7 @@ public sealed class S2BossScreen : S2PlayScreen
     private void MinionRow(Labs.Minion m)
     {
         var genre = GenreCache.Of(m.Game);
-        Row("m:" + m.Game.Key, m.Game.Name, $"{H(m.Played)} played of {H(m.Main)}" + (genre != null ? "  ·  " + genre : ""), H(m.Left) + " left", () => Choose(m), m.Game.Cover,
+        Row("m:" + m.Game.Key, m.Game.Name, $"{H(m.Played)} played of {(m.Estimated ? "about " : "")}{H(m.Main)}" + (genre != null ? "  ·  " + genre : ""), H(m.Left) + " left", () => Choose(m), m.Game.Cover,
             tag: m.Game, progress: m.Main <= 0 ? 0 : 1 - m.Left / m.Main,
             badges: m.Left <= 2 ? new[] { Pill("Almost there") } : null);
     }
@@ -1189,7 +1204,7 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
         // The podium: the top three on steps, first in the middle.
         if (list.Count >= 2)
         {
-            var podium = new Grid { Height = 200, Margin = new Thickness(6, 10, 6, 6) };
+            var podium = new Grid { Height = 276, Margin = new Thickness(6, 10, 6, 6) };
             for (int i = 0; i < 3; i++) podium.ColumnDefinitions.Add(new ColumnDefinition());
             int[] place = { 1, 0, 2 };
             double[] height = { 90, 130, 64 };
@@ -1199,6 +1214,11 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
                 if (idx >= list.Count) continue;
                 var p = list[idx];
                 var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(10, 0, 10, 0) };
+                double face = idx == 0 ? 72 : 60;
+                var photo = Picture(face, face, null, p.Picture, "\uE77B", face / 2);
+                photo.HorizontalAlignment = HorizontalAlignment.Center;
+                photo.Margin = new Thickness(0, 0, 0, 6);
+                stack.Children.Add(photo);
                 var name = Ui.Text(p.Name + (p.IsYou ? " (you)" : ""), 18, p.IsYou ? "AccentBrush" : "FgBrush");
                 name.HorizontalAlignment = HorizontalAlignment.Center;
                 name.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -1238,7 +1258,7 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
             if (p.IsYou) badges.Add(Pill("You"));
             if (shared > 0) badges.Add(Pill($"{shared} in common", false));
             Row("pl:" + p.Name, $"{rank++}.  {p.Name}", $"{top}  ·  {p.Games.Count} {(p.Games.Count == 1 ? "game" : "games")}", H(p.Hours), () => OpenPlayer(player.Name),
-                glyph: p.IsYou ? "\uE77B" : "\uE716", badges: badges, progress: p.Hours / max);
+                url: p.Picture, glyph: "\uE77B", badges: badges, progress: p.Hours / max, person: true);
         }
         if (Me is { } me && list.IndexOf(me) is var mine and > 0)
         {
@@ -1247,6 +1267,9 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
         }
         Note("Hours from the last two weeks (the period Steam reports). Friends whose game details are private don't appear.");
     }
+
+    private static string? Icon(string game) => Labs.GameIcons.TryGetValue(game, out var address) ? address : null;
+    private string? PictureOf(string name) => _players?.FirstOrDefault(p => p.Name == name)?.Picture;
 
     private void OpenPlayer(string name)
     {
@@ -1271,7 +1294,7 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
             Row("g:" + x.Game, x.Game, string.Join(", ", x.Players.Take(4)) + (x.Players.Count > 4 ? $" and {x.Players.Count - 4} more" : ""),
                 $"{x.Players.Count} {(x.Players.Count == 1 ? "friend" : "friends")}  ·  {H(x.Hours)}",
                 () => { if (owned != null) Host.Push(new DetailsScreen(owned)); else ProcessUtil.Open("https://store.steampowered.com/search/?term=" + Uri.EscapeDataString(game)); },
-                owned?.Cover, glyph: "\uE7FC", tag: owned, badges: badges);
+                owned?.Cover, url: Icon(x.Game), glyph: "\uE7FC", tag: owned, badges: badges);
         }
     }
 
@@ -1291,7 +1314,7 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
                 bool ahead = x.Yours >= x.Theirs;
                 var friend = x.Name;
                 Row("t:" + x.Game + x.Name, x.Name, $"You {H(x.Yours)}  ·  {friend} {H(x.Theirs)}", ahead ? "You lead" : $"{H(x.Theirs - x.Yours)} behind",
-                    () => OpenPlayer(friend), owned?.Cover, glyph: "\uE716", tag: owned, progress: x.Yours / Math.Max(0.01, x.Yours + x.Theirs));
+                    () => OpenPlayer(friend), url: PictureOf(friend), glyph: "\uE77B", tag: owned, person: true, progress: x.Yours / Math.Max(0.01, x.Yours + x.Theirs));
             }
         }
     }
@@ -1305,7 +1328,7 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
         {
             if (who == null) return;
             var name = who.Name;
-            Row("aw:" + title, title, why, name + (who.IsYou ? " (you)" : ""), () => OpenPlayer(name), glyph: glyph, badges: who.IsYou ? new[] { Pill("You!") } : null);
+            Row("aw:" + title, title, why, name + (who.IsYou ? " (you)" : ""), () => OpenPlayer(name), url: who.Picture, glyph: glyph, person: who.Picture.Length > 0, badges: who.IsYou ? new[] { Pill("You!") } : null);
         }
         var most = friends.OrderByDescending(p => p.Hours).First();
         Award("\uE7EF", "Most hours", most, H(most.Hours) + " in two weeks");
@@ -1347,7 +1370,7 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
             foreach (var (game, hours) in me.Games)
             {
                 var owned = Labs.Owned(game, Host.AllGames);
-                Row("y:" + game, game, null, H(hours), owned != null ? () => Host.Push(new DetailsScreen(owned)) : null, owned?.Cover, glyph: "\uE7FC", tag: owned, progress: hours / max);
+                Row("y:" + game, game, null, H(hours), owned != null ? () => Host.Push(new DetailsScreen(owned)) : null, owned?.Cover, url: Icon(game), glyph: "\uE7FC", tag: owned, progress: hours / max);
             }
         }
     }
@@ -1374,7 +1397,7 @@ public sealed class S2LeaderboardScreen : S2PlayScreen
             var g = game;
             Row("pg:" + game, game, null, H(hours),
                 () => { if (owned != null) Host.Push(new DetailsScreen(owned)); else ProcessUtil.Open("https://store.steampowered.com/search/?term=" + Uri.EscapeDataString(g)); },
-                owned?.Cover, glyph: "\uE7FC", tag: owned, badges: badges, progress: hours / max);
+                owned?.Cover, url: Icon(game), glyph: "\uE7FC", tag: owned, badges: badges, progress: hours / max);
         }
     }
 }

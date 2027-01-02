@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -31,8 +31,8 @@ public partial class MainWindow
     {
         HookLock();
         LearnDrawTest();
-        if (new WindowInteropHelper(this).Handle != IntPtr.Zero) HookCompanionNap();
-        else SourceInitialized += (_, _) => HookCompanionNap();
+        if (new WindowInteropHelper(this).Handle != IntPtr.Zero) HookDisplayState();
+        else SourceInitialized += (_, _) => HookDisplayState();
     }
 
     /// <summary>The device woke, its screen came on or it was unlocked: draws now and a few more times over the next ten seconds.</summary>
@@ -47,19 +47,18 @@ public partial class MainWindow
         CheckPictureAfterWake();
         try
         {
-            // First without the graphics card (it may not be ready), then on a fresh surface with it.
-            SetDrawing(software: true);
+            // Only told, nothing made anew: with the graphics card still busy, each new surface can hold the window up for
+            // seconds. When the picture really stands still, CheckPictureAfterWake makes one. And never drawn without the
+            // card: a whole screen of blurs and shadows takes the processor seconds a picture.
             TellWindowsAwake();
             foreach (int wait in new[] { 500, 1000, 1500, 3000, 4000 })
             {
                 await Task.Delay(wait);
                 if (turn != _wakeDraw) return;
-                if (wait == 1000) SetDrawing(software: false);
                 TellWindowsAwake();
             }
         }
         catch (Exception ex) { CrashLog.Write("Drawing after sleep", ex); }
-        finally { if (turn == _wakeDraw) SetDrawing(software: false); }
     }
 
     /// <summary>The first press since waking: the user is looking, so it's made sure that what they see is current.</summary>
@@ -71,13 +70,17 @@ public partial class MainWindow
         DrawAfterWake("press");
     }
 
-    private void SetDrawing(bool software)
+    /// <summary>Has WPF make the surface it draws on anew. Both changes happen before anything is drawn.</summary>
+    private void FreshSurface()
     {
         try
         {
             if (_gpuSaving) return; // behind a game it draws without the graphics card anyway
             if (PresentationSource.FromVisual(this) is HwndSource { CompositionTarget: { } target })
-                target.RenderMode = software ? RenderMode.SoftwareOnly : RenderMode.Default;
+            {
+                target.RenderMode = RenderMode.SoftwareOnly;
+                target.RenderMode = RenderMode.Default;
+            }
         }
         catch (Exception) { }
     }

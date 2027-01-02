@@ -393,7 +393,7 @@ public static class SteamStoreClient
                 foreach (var g in list.EnumerateArray())
                     if (g.TryGetProperty("appid", out var id) && id.TryGetInt32(out var appId) && Str(g, "name").Length > 0)
                         games.Add((appId, Str(g, "name")));
-            return games;
+            return games.Count > 0 ? games : null; // Steam answers with nothing at all when it won't show the library: not an empty one
         }
         catch (Exception)
         {
